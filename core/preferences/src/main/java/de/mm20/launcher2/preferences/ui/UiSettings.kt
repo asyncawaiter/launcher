@@ -1,6 +1,7 @@
 package de.mm20.launcher2.preferences.ui
 
 import de.mm20.launcher2.preferences.ColorScheme
+import de.mm20.launcher2.preferences.DockIconSwipeAction
 import de.mm20.launcher2.preferences.GestureAction
 import de.mm20.launcher2.preferences.IconShape
 import de.mm20.launcher2.preferences.LauncherDataStore
@@ -379,6 +380,34 @@ class UiSettings internal constructor(
     fun setDockShowBackground(show: Boolean) {
         launcherDataStore.update {
             it.copy(dockShowBackground = show)
+        }
+    }
+
+    val dockSwipeUpActions
+        get() = launcherDataStore.data.map {
+            it.dockSwipeUpActions
+        }.distinctUntilChanged()
+
+    fun setDockSwipeUpAction(appKey: String, action: DockIconSwipeAction?) {
+        launcherDataStore.update { data ->
+            val updated = data.dockSwipeUpActions.toMutableMap()
+            if (action == null || action == DockIconSwipeAction.ShortcutsPopup) {
+                updated.remove(appKey)
+            } else {
+                updated[appKey] = action
+            }
+            data.copy(dockSwipeUpActions = updated)
+        }
+    }
+
+    val homeScreenGoogleBar
+        get() = launcherDataStore.data.map {
+            it.homeScreenGoogleBar
+        }.distinctUntilChanged()
+
+    fun setHomeScreenGoogleBar(enabled: Boolean) {
+        launcherDataStore.update {
+            it.copy(homeScreenGoogleBar = enabled)
         }
     }
 

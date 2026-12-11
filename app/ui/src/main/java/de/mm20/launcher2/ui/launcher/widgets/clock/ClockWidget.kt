@@ -250,14 +250,21 @@ fun ClockWidget(
                 val activeDockProvider = remember(showDock, coverDockProvider) {
                     if (!showDock) null else coverDockProvider ?: FavoritesPartProvider()
                 }
-                if (activeDockProvider != null) {
-                    Box(
+                val showGoogleBar by viewModel.showGoogleBar.collectAsState()
+                if (activeDockProvider != null || showGoogleBar) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp),
-                        contentAlignment = Alignment.BottomCenter,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        activeDockProvider.Component(false)
+                        if (activeDockProvider != null) {
+                            activeDockProvider.Component(false)
+                        }
+                        if (showGoogleBar) {
+                            PersistentGoogleSearchBar()
+                        }
                     }
                 }
             }

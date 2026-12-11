@@ -66,6 +66,8 @@ data class LauncherSettingsData internal constructor(
     val homeScreenWidgets: Boolean = false,
     val dockApps: List<String> = emptyList(),
     val dockShowBackground: Boolean = true,
+    val dockSwipeUpActions: Map<String, DockIconSwipeAction> = emptyMap(),
+    val homeScreenGoogleBar: Boolean = true,
 
     val favoritesEnabled: Boolean = true,
     val favoritesFrequentlyUsed: Boolean = true,
@@ -521,4 +523,34 @@ enum class BatteryStatusVisibility {
     @SerialName("hide") Hide,
     @SerialName("show") Show,
     @SerialName("always") Always
+}
+
+@Serializable
+sealed interface DockIconSwipeAction {
+    @Serializable
+    @SerialName("shortcuts_popup")
+    data object ShortcutsPopup : DockIconSwipeAction
+
+    @Serializable
+    @SerialName("shortcut")
+    data class LaunchShortcut(
+        val packageName: String,
+        val shortcutId: String,
+        val shortcutKey: String,
+        val label: String,
+    ) : DockIconSwipeAction
+
+    @Serializable
+    @SerialName("app")
+    data class LaunchApp(
+        val appKey: String,
+    ) : DockIconSwipeAction
+
+    @Serializable
+    @SerialName("app_info")
+    data object OpenAppInfo : DockIconSwipeAction
+
+    @Serializable
+    @SerialName("none")
+    data object None : DockIconSwipeAction
 }

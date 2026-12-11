@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
 import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.preferences.ui.ClockWidgetSettings
+import de.mm20.launcher2.preferences.ui.UiSettings
 import de.mm20.launcher2.ui.launcher.widgets.clock.parts.AlarmPartProvider
 import de.mm20.launcher2.ui.launcher.widgets.clock.parts.BatteryPartProvider
 import de.mm20.launcher2.ui.launcher.widgets.clock.parts.DatePartProvider
@@ -27,6 +28,7 @@ import org.koin.core.component.inject
 
 class ClockWidgetVM : ViewModel(), KoinComponent {
     private val settings: ClockWidgetSettings by inject()
+    private val uiSettings: UiSettings by inject()
 
     private val partProviders = settings.parts.combine(settings.useSmartspacer) { p, s ->
         p to s
@@ -72,6 +74,9 @@ class ClockWidgetVM : ViewModel(), KoinComponent {
     val dockProvider = settings.dock
         .map { if (it) FavoritesPartProvider() else null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+
+    val showGoogleBar = uiSettings.homeScreenGoogleBar
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
 
     fun updateTime(time: Long) {
         partProviders.value.forEach { it.setTime(time) }

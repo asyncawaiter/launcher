@@ -138,6 +138,13 @@ class HomescreenSettingsScreenVM(
         uiSettings.setDockRows(rows)
     }
 
+    val homeScreenGoogleBar = uiSettings.homeScreenGoogleBar
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
+
+    fun setHomeScreenGoogleBar(enabled: Boolean) {
+        uiSettings.setHomeScreenGoogleBar(enabled)
+    }
+
     val fixedRotation = uiSettings.orientation.map { it != ScreenOrientation.Auto }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 

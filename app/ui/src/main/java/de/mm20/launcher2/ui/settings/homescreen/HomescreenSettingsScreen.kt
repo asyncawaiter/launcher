@@ -71,6 +71,7 @@ fun HomescreenSettingsScreen() {
 
     val dock by viewModel.dock.collectAsStateWithLifecycle(null)
     val dockRows by viewModel.dockRows.collectAsStateWithLifecycle(1)
+    val homeScreenGoogleBar by viewModel.homeScreenGoogleBar.collectAsStateWithLifecycle(true)
     var showConfigureDockSheet by remember { mutableStateOf(false) }
     val fixedRotation by viewModel.fixedRotation.collectAsStateWithLifecycle(null)
     val widgetsOnHomeScreen by viewModel.widgetsOnHomeScreen.collectAsStateWithLifecycle(null)
@@ -139,6 +140,14 @@ fun HomescreenSettingsScreen() {
                         )
                     }
                 }
+                SwitchPreference(
+                    title = stringResource(R.string.preference_home_google_bar),
+                    summary = stringResource(R.string.preference_home_google_bar_summary),
+                    value = homeScreenGoogleBar,
+                    onValueChanged = {
+                        viewModel.setHomeScreenGoogleBar(it)
+                    },
+                )
                 SwitchPreference(
                     title = stringResource(R.string.preference_widgets_on_home_screen),
                     summary = stringResource(R.string.preference_widgets_on_home_screen_summary),

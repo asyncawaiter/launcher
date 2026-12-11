@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Voice waveform bars (left & center) -->
+    <path
+        android:fillColor="#1f1f1f"
+        android:pathData="M4,10.5C4,9.67 4.67,9 5.5,9C6.33,9 7,9.67 7,10.5V15.5C7,16.33 6.33,17 5.5,17C4.67,17 4,16.33 4,15.5V10.5Z" />
+    <path
+        android:fillColor="#1f1f1f"
+        android:pathData="M9.25,7.5C9.25,6.67 9.92,6 10.75,6C11.58,6 12.25,6.67 12.25,7.5V18.5C12.25,19.33 11.58,20 10.75,20C9.92,20 9.25,19.33 9.25,18.5V7.5Z" />
+    <path
+        android:fillColor="#1f1f1f"
+        android:pathData="M14.5,12.5C14.5,11.67 15.17,11 16,11C16.83,11 17.5,11.67 17.5,12.5V16.5C17.5,17.33 16.83,18 16,18C15.17,18 14.5,17.33 14.5,16.5V12.5Z" />
+    <!-- Signature Gemini 4-point sparkle -->
+    <path
+        android:fillColor="#1f1f1f"
+        android:pathData="M18.2,2.4C18.35,4.9 19.6,6.15 22.1,6.3C19.6,6.45 18.35,7.7 18.2,10.2C18.05,7.7 16.8,6.45 14.3,6.3C16.8,6.15 18.05,4.9 18.2,2.4Z" />
+</vector>
