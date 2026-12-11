@@ -71,9 +71,10 @@ fun AppWidgetHost(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
-                    // Pass Activity context (not applicationContext) so PendingIntent launches,
-                    // BAL privileges, animations, and Fold cover/inner DisplayMetrics work natively.
-                    val view = appWidgetHost.createView(viewContext, widgetId, widgetInfo)
+                    // Must use applicationContext so AppCompatActivity's LayoutInflater does NOT
+                    // swap RemoteViews ImageView/TextView for AppCompatImageView/AppCompatTextView
+                    // (which lack @RemotableViewMethod and crash RemoteViews inflation).
+                    val view = appWidgetHost.createView(viewContext.applicationContext, widgetId, widgetInfo)
                     enableNestedScroll(view)
                     return@AndroidView view
                 },
