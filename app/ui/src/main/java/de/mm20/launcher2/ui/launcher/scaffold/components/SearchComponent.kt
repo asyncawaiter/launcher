@@ -18,11 +18,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.ui.launcher.scaffold.LauncherScaffoldState
 import de.mm20.launcher2.ui.launcher.search.SearchColumn
 import de.mm20.launcher2.ui.launcher.search.SearchVM
+import de.mm20.launcher2.ui.locals.LocalFoldableSettings
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 
 internal class SearchComponent(
     private val reverse: Boolean = false,
@@ -89,6 +92,18 @@ internal class SearchComponent(
             }
         }
 
+        val isUnfolded = LocalIsUnfolded.current
+        val foldableSettings = LocalFoldableSettings.current
+        val contentMaxWidth = if (isUnfolded && foldableSettings.separateLayout) {
+            if (foldableSettings.unfoldedContentMaxWidth > 0) {
+                foldableSettings.unfoldedContentMaxWidth.dp
+            } else {
+                Dp.Infinity
+            }
+        } else {
+            916.dp
+        }
+
         Box(
             modifier = modifier,
             contentAlignment = Alignment.Center
@@ -97,7 +112,7 @@ internal class SearchComponent(
             SearchColumn(
                 modifier = Modifier
                     .nestedScroll(scrollConnection)
-                    .widthIn(max = 916.dp)
+                    .widthIn(max = contentMaxWidth)
                     .fillMaxHeight(),
                 paddingValues = insets,
                 state = lazyListState,

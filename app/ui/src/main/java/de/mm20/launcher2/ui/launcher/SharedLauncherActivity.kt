@@ -30,6 +30,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -118,12 +120,23 @@ abstract class SharedLauncherActivity(
         val bottomSheetManager = LauncherBottomSheetManager(this)
 
         setContent {
+            val configuration = LocalConfiguration.current
+            val density = LocalDensity.current
+            val isUnfolded = configuration.smallestScreenWidthDp >= 600
+            val dynamicWindowSize = remember(configuration.screenWidthDp, configuration.screenHeightDp, density) {
+                with(density) {
+                    Size(
+                        configuration.screenWidthDp.dp.toPx(),
+                        configuration.screenHeightDp.dp.toPx(),
+                    )
+                }
+            }
             val snackbarHostState = remember { SnackbarHostState() }
             val wallpaperColors by wallpaperColorsAsState()
             val dimBackground by viewModel.dimBackground.collectAsState()
             CompositionLocalProvider(
                 LocalEnterHomeTransitionManager provides enterHomeTransitionManager,
-                LocalWindowSize provides windowSize,
+                LocalWindowSize provides dynamicWindowSize,
                 LocalSnackbarHostState provides snackbarHostState,
                 LocalWallpaperColors provides wallpaperColors,
                 LocalPreferDarkContentOverWallpaper provides (!dimBackground && wallpaperColors.supportsDarkText),
@@ -151,17 +164,25 @@ abstract class SharedLauncherActivity(
                         val searchBarColor by viewModel.searchBarColor.collectAsState()
                         val searchBarAutofocus by viewModel.autoFocusSearch.collectAsState(false)
                         val widgetsOnHomeScreen by viewModel.widgetsOnHomeScreen.collectAsState()
+                        val foldableSettings by viewModel.foldableSettings.collectAsState()
                         val wallpaperBlur by viewModel.wallpaperBlur.collectAsState()
                         val wallpaperBlurRadius by viewModel.wallpaperBlurRadius.collectAsState()
 
                         val fixedRotation by viewModel.fixedRotation.collectAsState()
 
+                        val effectiveWidgetsOnHomeScreen = if (isUnfolded && foldableSettings.separateLayout) {
+                            foldableSettings.unfoldedHomeScreenWidgets
+                        } else {
+                            widgetsOnHomeScreen
+                        }
+
                         val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
 
-                        if (gestures == null || widgetsOnHomeScreen == null) return@ProvideCompositionLocals
+                        if (gestures == null || effectiveWidgetsOnHomeScreen == null) return@ProvideCompositionLocals
 
-                        LaunchedEffect(fixedRotation) {
-                            requestedOrientation = if (fixedRotation) {
+                        val shouldLockPortrait = fixedRotation && !(isUnfolded && foldableSettings.separateLayout && foldableSettings.unfoldedAllowRotation)
+                        LaunchedEffect(shouldLockPortrait) {
+                            requestedOrientation = if (shouldLockPortrait) {
                                 ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                             } else {
                                 ActivityInfo.SCREEN_ORIENTATION_USER
@@ -239,7 +260,7 @@ abstract class SharedLauncherActivity(
                                 lightNav,
                                 hideStatus,
                                 hideNav,
-                                widgetsOnHomeScreen,
+                                effectiveWidgetsOnHomeScreen,
                                 searchBarAutofocus,
                                 wallpaperBlur,
                                 wallpaperBlurRadius,
@@ -291,7 +312,7 @@ abstract class SharedLauncherActivity(
                                             )
 
                                             is GestureAction.Widgets ->
-                                                if (widgetsOnHomeScreen == true && action.target == WidgetScreenTarget.Default) {
+                                                if (effectiveWidgetsOnHomeScreen == true && action.target == WidgetScreenTarget.Default) {
                                                     null
                                                 } else {
                                                     ScaffoldGesture(
@@ -352,7 +373,7 @@ abstract class SharedLauncherActivity(
                                     val gestures = gestures!!
 
                                     val config = ScaffoldConfiguration(
-                                        homeComponent = if (widgetsOnHomeScreen == true) {
+                                        homeComponent = if (effectiveWidgetsOnHomeScreen == true) {
                                             ClockAndWidgetsHomeComponent
                                         } else {
                                             ClockHomeComponent

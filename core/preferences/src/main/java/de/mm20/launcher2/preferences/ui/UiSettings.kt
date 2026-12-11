@@ -30,7 +30,9 @@ class UiSettings internal constructor(
     private val launcherDataStore: LauncherDataStore,
 ) {
     val favoritesEnabled
-        get() = launcherDataStore.data.map { it.favoritesEnabled || it.homeScreenDock }
+        get() = launcherDataStore.data.map {
+            it.favoritesEnabled || it.homeScreenDock || (it.foldableSeparateLayout && it.unfoldedHomeScreenDock)
+        }
 
     val iconShape
         get() = launcherDataStore.data.map {

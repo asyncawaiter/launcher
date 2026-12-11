@@ -58,7 +58,9 @@ import de.mm20.launcher2.ui.launcher.search.website.WebsiteResults
 import de.mm20.launcher2.ui.launcher.search.wikipedia.ArticleResults
 import de.mm20.launcher2.ui.launcher.sheets.HiddenItemsSheet
 import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
+import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalGridSettings
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.theme.transparency.transparency
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -76,12 +78,24 @@ fun SearchColumn(
 
     val columns = LocalGridSettings.current.columnCount
     val showList = LocalGridSettings.current.showList
+    val isUnfolded = LocalIsUnfolded.current
+    val foldableSettings = LocalFoldableSettings.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val viewModel: SearchVM = viewModel()
 
     val favoritesVM: SearchFavoritesVM = viewModel()
+    LaunchedEffect(columns, isUnfolded, foldableSettings.separateLayout, foldableSettings.unfoldedFavoritesFrequentlyUsedRows) {
+        favoritesVM.updateLayoutOverrides(
+            columns = columns,
+            frequentlyUsedRows = if (isUnfolded && foldableSettings.separateLayout) {
+                foldableSettings.unfoldedFavoritesFrequentlyUsedRows
+            } else {
+                null
+            },
+        )
+    }
     val favorites by favoritesVM.favorites.collectAsState(emptyList())
 
     val hideFavs by viewModel.hideFavorites

@@ -40,12 +40,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import de.mm20.launcher2.preferences.WidgetScreenTarget
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.scaffold.LauncherScaffoldState
 import de.mm20.launcher2.ui.launcher.widgets.WidgetColumn
+import de.mm20.launcher2.ui.locals.LocalFoldableSettings
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import kotlinx.coroutines.launch
 
 internal class WidgetsComponent(
@@ -110,6 +113,23 @@ internal class WidgetsComponent(
             }
         }
 
+        val isUnfolded = LocalIsUnfolded.current
+        val foldableSettings = LocalFoldableSettings.current
+        val useUnfoldedLayout = isUnfolded && foldableSettings.separateLayout
+        val widgetColumns = if (useUnfoldedLayout) foldableSettings.unfoldedWidgetColumns else 1
+        val columnSpacing = if (useUnfoldedLayout && foldableSettings.unfoldedHingeMargin && widgetColumns == 2) {
+            16.dp
+        } else {
+            8.dp
+        }
+        val maxWidth = if (useUnfoldedLayout) {
+            if (foldableSettings.unfoldedContentMaxWidth > 0) foldableSettings.unfoldedContentMaxWidth.dp else Dp.Infinity
+        } else {
+            900.dp
+        }
+        val separateWidgets = useUnfoldedLayout && foldableSettings.unfoldedSeparateWidgets
+        val activeParentId = target.idForPosture(isUnfolded, separateWidgets).toString()
+
         Column(
             modifier = modifier
                 .nestedScroll(scrollConnection)
@@ -120,13 +140,16 @@ internal class WidgetsComponent(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             WidgetColumn(
-                modifier = Modifier.widthIn(max = 900.dp).fillMaxHeight(),
+                modifier = Modifier.widthIn(max = maxWidth).fillMaxHeight(),
                 editMode = editMode,
                 onEditModeChange = {
                     scope.launch { state.lock(hideSearchBar = true) }
                     editMode = it
                 },
-                parentId = target.id.toString(),
+                parentId = activeParentId,
+                columns = widgetColumns,
+                columnSpacing = columnSpacing,
+                copyFromParentId = if (separateWidgets) target.id.toString() else null,
             )
         }
         if (editMode) {

@@ -102,9 +102,9 @@ fun IconsSettingsScreen() {
                 SliderPreference(
                     title = stringResource(R.string.preference_grid_icon_size),
                     value = grid.iconSize,
-                    step = 8,
+                    step = 4,
                     min = 32,
-                    max = 64,
+                    max = 72,
                     onValueChanged = {
                         viewModel.setIconSize(it)
                     }
@@ -141,7 +141,7 @@ fun IconsSettingsScreen() {
                     title = stringResource(R.string.preference_grid_column_count),
                     value = grid.columnCount,
                     min = 3,
-                    max = 12,
+                    max = 16,
                     onValueChanged = {
                         viewModel.setColumnCount(it)
                     }

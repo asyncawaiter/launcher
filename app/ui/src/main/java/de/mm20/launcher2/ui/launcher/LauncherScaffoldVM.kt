@@ -9,6 +9,8 @@ import de.mm20.launcher2.preferences.GestureAction
 import de.mm20.launcher2.preferences.ScreenOrientation
 import de.mm20.launcher2.preferences.SearchBarColors
 import de.mm20.launcher2.preferences.SearchBarStyle
+import de.mm20.launcher2.preferences.ui.FoldableSettings
+import de.mm20.launcher2.preferences.ui.FoldableSettingsData
 import de.mm20.launcher2.preferences.ui.GestureSettings
 import de.mm20.launcher2.preferences.ui.UiSettings
 import de.mm20.launcher2.search.SavableSearchable
@@ -25,6 +27,7 @@ import org.koin.core.component.inject
 class LauncherScaffoldVM : ViewModel(), KoinComponent {
 
     private val uiSettings: UiSettings by inject()
+    private val foldableSettingsRepo: FoldableSettings by inject()
     private val gestureSettings: GestureSettings by inject()
     private val searchableRepository: SavableSearchableRepository by inject()
 
@@ -68,6 +71,9 @@ class LauncherScaffoldVM : ViewModel(), KoinComponent {
 
     val widgetsOnHomeScreen = uiSettings.homeScreenWidgets
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+
+    val foldableSettings = foldableSettingsRepo
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), FoldableSettingsData())
 
     val autoFocusSearch = uiSettings.openKeyboardOnSearch
 

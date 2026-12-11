@@ -6,10 +6,18 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.mm20.launcher2.preferences.ui.UiSettings
+import de.mm20.launcher2.widgets.AppWidget
+import de.mm20.launcher2.widgets.AppsWidget
+import de.mm20.launcher2.widgets.CalendarWidget
+import de.mm20.launcher2.widgets.MusicWidget
+import de.mm20.launcher2.widgets.NotesWidget
+import de.mm20.launcher2.widgets.WeatherWidget
 import de.mm20.launcher2.widgets.Widget
 import de.mm20.launcher2.widgets.WidgetRepository
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.UUID
@@ -57,6 +65,33 @@ class WidgetsVM(
         val widget = widgets.removeAt(index)
         widgets.add(index + 1, widget)
         widgetRepository.set(widgets, parentId)
+    }
+
+    fun copyBuiltInWidgetsFrom(sourceParentId: String, onDone: (Int) -> Unit = {}) {
+        val sourceId = try {
+            UUID.fromString(sourceParentId)
+        } catch (e: IllegalArgumentException) {
+            onDone(0)
+            return
+        }
+        viewModelScope.launch {
+            val sourceWidgets = widgetRepository.get(parent = sourceId).first()
+            val copies = sourceWidgets.mapNotNull { widget ->
+                when (widget) {
+                    is WeatherWidget -> widget.copy(id = UUID.randomUUID())
+                    is MusicWidget -> widget.copy(id = UUID.randomUUID())
+                    is CalendarWidget -> widget.copy(id = UUID.randomUUID())
+                    is AppsWidget -> widget.copy(id = UUID.randomUUID())
+                    is NotesWidget -> widget.copy(id = UUID.randomUUID())
+                    is AppWidget -> null
+                }
+            }
+            if (copies.isNotEmpty()) {
+                val current = widgets.value
+                widgetRepository.set(current + copies, parentId)
+            }
+            onDone(copies.size)
+        }
     }
 
     companion object : KoinComponent {

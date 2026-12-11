@@ -10,6 +10,7 @@ import androidx.navigation3.runtime.NavKey
 import de.mm20.launcher2.preferences.MeasurementSystem
 import de.mm20.launcher2.preferences.TimeFormat
 import de.mm20.launcher2.preferences.ui.CardStyle
+import de.mm20.launcher2.preferences.ui.FoldableSettingsData
 import de.mm20.launcher2.preferences.ui.GridSettings
 import de.mm20.launcher2.ui.theme.WallpaperColors
 
@@ -24,6 +25,10 @@ val LocalFavoritesEnabled = compositionLocalOf { true }
 val LocalShowAppDetails = compositionLocalOf { false }
 
 val LocalGridSettings = compositionLocalOf { GridSettings() }
+
+val LocalIsUnfolded = compositionLocalOf { false }
+
+val LocalFoldableSettings = compositionLocalOf { FoldableSettingsData() }
 
 
 /**

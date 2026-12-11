@@ -20,9 +20,9 @@ class AppsWidgetVM : FavoritesVM() {
     override val tagsExpanded = widget.map { it?.config?.tagsMultiline == true }
     override val compactTags: Flow<Boolean> = widget.map { it?.config?.compactTags == true }
 
-    private val skipSlots = widget.combine(uiSettings.gridSettings) { widget, grid ->
+    private val skipSlots = combine(widget, uiSettings.gridSettings, activeColumns) { widget, grid, colsOverride ->
         if (widget == null) 0
-        else widget.config.skipRows * grid.columnCount
+        else widget.config.skipRows * (colsOverride ?: grid.columnCount)
     }
 
     override val favorites = super.favorites.combine(skipSlots) { favs, skip ->

@@ -131,6 +131,8 @@ import de.mm20.launcher2.ui.launcher.scaffold.components.SearchComponent
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.filters.KeyboardFilterBar
 import de.mm20.launcher2.ui.launcher.searchbar.LauncherSearchBar
+import de.mm20.launcher2.ui.locals.LocalFoldableSettings
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.theme.transparency.transparency
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -1419,9 +1421,20 @@ internal fun LauncherScaffold(
                             .asPaddingValues()
                     )
             ) {
+                val isUnfolded = LocalIsUnfolded.current
+                val foldableSettings = LocalFoldableSettings.current
+                val searchBarMaxWidth = if (isUnfolded && foldableSettings.separateLayout) {
+                    if (foldableSettings.unfoldedContentMaxWidth > 0) {
+                        foldableSettings.unfoldedContentMaxWidth.dp
+                    } else {
+                        Dp.Infinity
+                    }
+                } else {
+                    916.dp
+                }
                 LauncherSearchBar(
                     modifier = Modifier
-                        .widthIn(max = 916.dp)
+                        .widthIn(max = searchBarMaxWidth)
                         .align(
                             if (config.searchBarPosition == SearchBarPosition.Top) Alignment.TopCenter
                             else Alignment.BottomCenter

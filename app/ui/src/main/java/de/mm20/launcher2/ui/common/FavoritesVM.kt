@@ -33,6 +33,13 @@ abstract class FavoritesVM : ViewModel(), KoinComponent {
     internal val settings: FavoritesSettings by inject()
 
     val selectedTag = MutableStateFlow<String?>(null)
+    protected val activeColumns = MutableStateFlow<Int?>(null)
+    protected val activeFrequentlyUsedRows = MutableStateFlow<Int?>(null)
+
+    fun updateLayoutOverrides(columns: Int, frequentlyUsedRows: Int?) {
+        activeColumns.value = columns.coerceAtLeast(1)
+        activeFrequentlyUsedRows.value = frequentlyUsedRows?.coerceAtLeast(1)
+    }
 
     val showEditButton =
         settings.showEditButton.stateIn(viewModelScope, SharingStarted.Lazily, false)
@@ -53,13 +60,22 @@ abstract class FavoritesVM : ViewModel(), KoinComponent {
             combine(
                 excludeCalendar,
                 settings,
-            ) { (a, b) -> a as Boolean to b as FavoritesSettingsData }
-                .transformLatest {
+                activeColumns,
+                activeFrequentlyUsedRows,
+            ) { excludeCal, favSettings, colsOverride, rowsOverride ->
+                FavoritesQueryConfig(
+                    excludeCalendar = excludeCal,
+                    columns = colsOverride ?: favSettings.columns,
+                    frequentlyUsed = favSettings.frequentlyUsed,
+                    frequentlyUsedRows = rowsOverride ?: favSettings.frequentlyUsedRows,
+                )
+            }
+                .transformLatest { cfg ->
 
-                    val columns = it.second.columns
-                    val excludeCalendar = it.first
-                    val includeFrequentlyUsed = it.second.frequentlyUsed
-                    val frequentlyUsedRows = it.second.frequentlyUsedRows
+                    val columns = cfg.columns.coerceAtLeast(1)
+                    val excludeCalendar = cfg.excludeCalendar
+                    val includeFrequentlyUsed = cfg.frequentlyUsed
+                    val frequentlyUsedRows = cfg.frequentlyUsedRows
 
                     val pinned = favoritesService.getFavorites(
                         excludeTypes = if (excludeCalendar) listOf(
@@ -108,4 +124,11 @@ abstract class FavoritesVM : ViewModel(), KoinComponent {
     }
 
     abstract fun setTagsExpanded(expanded: Boolean)
+
+    private data class FavoritesQueryConfig(
+        val excludeCalendar: Boolean,
+        val columns: Int,
+        val frequentlyUsed: Boolean,
+        val frequentlyUsedRows: Int,
+    )
 }

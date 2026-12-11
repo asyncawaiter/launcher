@@ -122,7 +122,7 @@ fun HomescreenSettingsScreen() {
                         title = stringResource(R.string.preference_clockwidget_dock_rows),
                         value = dockRows,
                         min = 1,
-                        max = 4,
+                        max = 6,
                         onValueChanged = {
                             viewModel.setDockRows(it)
                         }

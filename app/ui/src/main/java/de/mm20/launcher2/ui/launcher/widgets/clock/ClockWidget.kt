@@ -72,7 +72,10 @@ import de.mm20.launcher2.ui.launcher.widgets.clock.clocks.DigitalClock1
 import de.mm20.launcher2.ui.launcher.widgets.clock.clocks.DigitalClock2
 import de.mm20.launcher2.ui.launcher.widgets.clock.clocks.OrbitClock
 import de.mm20.launcher2.ui.launcher.widgets.clock.clocks.SegmentClock
+import de.mm20.launcher2.ui.launcher.widgets.clock.parts.FavoritesPartProvider
 import de.mm20.launcher2.ui.launcher.widgets.clock.parts.PartProvider
+import de.mm20.launcher2.ui.locals.LocalFoldableSettings
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.locals.LocalPreferDarkContentOverWallpaper
 import de.mm20.launcher2.ui.locals.LocalTimeFormat
 import de.mm20.launcher2.ui.settings.clockwidget.ClockWidgetSettingsScreenVM
@@ -233,14 +236,24 @@ fun ClockWidget(
                         }
                     }
                 }
-                val dockProvider by viewModel.dockProvider.collectAsState()
-                if (dockProvider != null) {
+                val isUnfolded = LocalIsUnfolded.current
+                val foldableSettings = LocalFoldableSettings.current
+                val coverDockProvider by viewModel.dockProvider.collectAsState()
+                val showDock = if (isUnfolded && foldableSettings.separateLayout) {
+                    foldableSettings.unfoldedHomeScreenDock
+                } else {
+                    coverDockProvider != null
+                }
+                val activeDockProvider = remember(showDock, coverDockProvider) {
+                    if (!showDock) null else coverDockProvider ?: FavoritesPartProvider()
+                }
+                if (activeDockProvider != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 16.dp)
                     ) {
-                        dockProvider?.Component(false)
+                        activeDockProvider.Component(false)
                     }
                 }
             }

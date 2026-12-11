@@ -225,7 +225,23 @@ data class LauncherSettingsData internal constructor(
      */
     val localeCurrencies: List<String> = emptyList(),
 
-    val feedProviderPackage: String? = null
+    val feedProviderPackage: String? = null,
+
+    // Foldable / large-screen adaptive settings
+    val foldableSeparateLayout: Boolean = true,
+    val unfoldedGridColumnCount: Int = 9,
+    val unfoldedGridIconSize: Int = 48,
+    val unfoldedGridLabels: Boolean = true,
+    val unfoldedHomeScreenDock: Boolean = true,
+    val unfoldedHomeScreenDockRows: Int = 2,
+    val unfoldedHomeScreenWidgets: Boolean = false,
+    val unfoldedSplitHomeLayout: Boolean = true,
+    val unfoldedWidgetColumns: Int = 2,
+    val unfoldedSeparateWidgets: Boolean = true,
+    val unfoldedAllowRotation: Boolean = true,
+    val unfoldedHingeMargin: Boolean = true,
+    val unfoldedContentMaxWidth: Int = 0,
+    val unfoldedFavoritesFrequentlyUsedRows: Int = 2,
 
 
     ) {

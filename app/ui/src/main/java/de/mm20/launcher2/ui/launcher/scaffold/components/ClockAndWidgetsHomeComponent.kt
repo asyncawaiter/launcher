@@ -8,8 +8,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -44,6 +48,8 @@ import de.mm20.launcher2.ui.ktx.toDp
 import de.mm20.launcher2.ui.launcher.scaffold.LauncherScaffoldState
 import de.mm20.launcher2.ui.launcher.widgets.WidgetColumn
 import de.mm20.launcher2.ui.launcher.widgets.clock.ClockWidget
+import de.mm20.launcher2.ui.locals.LocalFoldableSettings
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -94,39 +100,94 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
             }
         }
 
-        Column(
-            modifier = modifier
-                .verticalScroll(scrollState, enabled = !state.isDragged)
-                .padding(horizontal = 8.dp)
-                .padding(top = topPadding)
-                .padding(insets),
-        ) {
-            val bottomPadding by animateDpAsState(
-                if (fillHeight == true && scrollState.value == 0) insets.calculateBottomPadding()
-                else 0.dp
-            )
+        val isUnfolded = LocalIsUnfolded.current
+        val foldableSettings = LocalFoldableSettings.current
+        val useUnfoldedLayout = isUnfolded && foldableSettings.separateLayout
+        val separateWidgets = useUnfoldedLayout && foldableSettings.unfoldedSeparateWidgets
+        val widgetParentId = WidgetScreenTarget.Default.idForPosture(isUnfolded, separateWidgets).toString()
+        val useSplitHome = useUnfoldedLayout && foldableSettings.unfoldedSplitHomeLayout
+        val copySourceId = if (separateWidgets) WidgetScreenTarget.Default.id.toString() else null
 
-            ClockWidget(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    then if (fillHeight == true) {
-                        Modifier
-                            .padding(bottom = bottomPadding)
-                            .height(state.size.height.toDp() - insets.calculateTopPadding() - insets.calculateBottomPadding())
-                } else Modifier,
-                editMode = editMode,
-                fillScreenHeight = fillHeight == true,
-            )
-            WidgetColumn(
-                modifier = Modifier
-                    .padding(top = 16.dp),
-                editMode = editMode,
-                onEditModeChange = {
-                    scope.launch { state.lock(hideSearchBar = true) }
-                    editMode = it
-                },
-                parentId = WidgetScreenTarget.Default.id.toString(),
-            )
+        if (useSplitHome) {
+            val hingeGap = if (foldableSettings.unfoldedHingeMargin) 20.dp else 12.dp
+            Row(
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp)
+                    .padding(top = topPadding)
+                    .padding(insets),
+                horizontalArrangement = Arrangement.spacedBy(hingeGap),
+            ) {
+                ClockWidget(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    editMode = editMode,
+                    fillScreenHeight = true,
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(scrollState, enabled = !state.isDragged),
+                ) {
+                    WidgetColumn(
+                        modifier = Modifier.padding(top = 8.dp),
+                        editMode = editMode,
+                        onEditModeChange = {
+                            scope.launch { state.lock(hideSearchBar = true) }
+                            editMode = it
+                        },
+                        parentId = widgetParentId,
+                        columns = 1,
+                        copyFromParentId = copySourceId,
+                    )
+                }
+            }
+        } else {
+            val widgetColumns = if (useUnfoldedLayout) foldableSettings.unfoldedWidgetColumns else 1
+            val columnSpacing = if (useUnfoldedLayout && foldableSettings.unfoldedHingeMargin && widgetColumns == 2) {
+                16.dp
+            } else {
+                8.dp
+            }
+            Column(
+                modifier = modifier
+                    .verticalScroll(scrollState, enabled = !state.isDragged)
+                    .padding(horizontal = 8.dp)
+                    .padding(top = topPadding)
+                    .padding(insets),
+            ) {
+                val bottomPadding by animateDpAsState(
+                    if (fillHeight == true && scrollState.value == 0) insets.calculateBottomPadding()
+                    else 0.dp
+                )
+
+                ClockWidget(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        then if (fillHeight == true) {
+                            Modifier
+                                .padding(bottom = bottomPadding)
+                                .height(state.size.height.toDp() - insets.calculateTopPadding() - insets.calculateBottomPadding())
+                    } else Modifier,
+                    editMode = editMode,
+                    fillScreenHeight = fillHeight == true,
+                )
+                WidgetColumn(
+                    modifier = Modifier
+                        .padding(top = 16.dp),
+                    editMode = editMode,
+                    onEditModeChange = {
+                        scope.launch { state.lock(hideSearchBar = true) }
+                        editMode = it
+                    },
+                    parentId = widgetParentId,
+                    columns = widgetColumns,
+                    columnSpacing = columnSpacing,
+                    copyFromParentId = copySourceId,
+                )
+            }
         }
         if (editMode) {
             BackHandler {

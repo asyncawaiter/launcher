@@ -10,11 +10,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
 import de.mm20.launcher2.preferences.IconShape
 import de.mm20.launcher2.preferences.MeasurementSystem
 import de.mm20.launcher2.preferences.TimeFormat
+import de.mm20.launcher2.preferences.ui.FoldableSettings
+import de.mm20.launcher2.preferences.ui.FoldableSettingsData
 import de.mm20.launcher2.preferences.ui.GridSettings
 import de.mm20.launcher2.preferences.ui.LocaleSettings
 import de.mm20.launcher2.preferences.ui.SearchUiSettings
@@ -23,6 +26,8 @@ import de.mm20.launcher2.ui.component.ProvideIconShape
 import de.mm20.launcher2.ui.locals.LocalCalendarSystemIds
 import de.mm20.launcher2.ui.locals.LocalCalendarSystems
 import de.mm20.launcher2.ui.locals.LocalFavoritesEnabled
+import de.mm20.launcher2.ui.locals.LocalFoldableSettings
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.locals.LocalShowAppDetails
 import de.mm20.launcher2.ui.locals.LocalGridSettings
 import de.mm20.launcher2.ui.locals.LocalMeasurementSystem
@@ -41,9 +46,17 @@ fun ProvideSettings(
     val context = LocalContext.current
 
     val settings: UiSettings = koinInject()
+    val foldableSettingsRepo: FoldableSettings = koinInject()
     val searchUiSettings: SearchUiSettings = koinInject()
     val widgetRepository: WidgetRepository = koinInject()
     val localeSettings: LocaleSettings = koinInject()
+
+    val configuration = LocalConfiguration.current
+    val isUnfolded = configuration.smallestScreenWidthDp >= 600
+
+    val foldableSettings by remember {
+        foldableSettingsRepo.distinctUntilChanged()
+    }.collectAsState(FoldableSettingsData())
 
     val iconShape by remember {
         settings.iconShape.distinctUntilChanged()
@@ -56,9 +69,21 @@ fun ProvideSettings(
         ) { a, b -> a || b }.distinctUntilChanged()
     }.collectAsState(true)
 
-    val gridSettings by remember {
+    val baseGridSettings by remember {
         settings.gridSettings.distinctUntilChanged()
     }.collectAsState(GridSettings())
+
+    val gridSettings = remember(baseGridSettings, isUnfolded, foldableSettings) {
+        if (isUnfolded && foldableSettings.separateLayout) {
+            baseGridSettings.copy(
+                columnCount = foldableSettings.unfoldedGridColumnCount,
+                iconSize = foldableSettings.unfoldedGridIconSize,
+                showLabels = foldableSettings.unfoldedGridLabels,
+            )
+        } else {
+            baseGridSettings
+        }
+    }
 
     val showAppDetails by remember {
         searchUiSettings.showAppDetails.distinctUntilChanged()
@@ -125,6 +150,8 @@ fun ProvideSettings(
         LocalFavoritesEnabled provides favoritesEnabled,
         LocalShowAppDetails provides showAppDetails,
         LocalGridSettings provides gridSettings,
+        LocalIsUnfolded provides isUnfolded,
+        LocalFoldableSettings provides foldableSettings,
         LocalTimeFormat provides timeFormat!!,
         LocalMeasurementSystem provides measurementSystem!!,
         LocalCalendarSystems provides calendars,
