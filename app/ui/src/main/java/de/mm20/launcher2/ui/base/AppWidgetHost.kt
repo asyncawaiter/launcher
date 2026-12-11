@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import de.mm20.launcher2.crashreporter.CrashReporter
+import de.mm20.launcher2.ui.launcher.widgets.external.LauncherAppWidgetHost
 import kotlinx.coroutines.awaitCancellation
 
 val LocalAppWidgetHost =
@@ -22,10 +23,14 @@ fun ProvideAppWidgetHost(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
-    val widgetHost = remember { AppWidgetHost(context.applicationContext, 44203) }
-    LaunchedEffect(null) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            widgetHost.startListening()
+    val widgetHost = remember { LauncherAppWidgetHost(context.applicationContext, 44203) }
+    LaunchedEffect(widgetHost) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                widgetHost.startListening()
+            } catch (e: Exception) {
+                CrashReporter.logException(e)
+            }
             try {
                 awaitCancellation()
             } finally {

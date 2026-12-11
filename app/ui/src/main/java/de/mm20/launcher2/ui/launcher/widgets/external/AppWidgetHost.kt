@@ -7,6 +7,9 @@ import android.util.SizeF
 import android.util.SparseIntArray
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.AdapterViewAnimator
+import android.widget.HorizontalScrollView
 import android.widget.ListView
 import android.widget.ScrollView
 import androidx.annotation.RequiresApi
@@ -16,10 +19,12 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.ViewCompat
 import androidx.core.view.iterator
 import androidx.core.view.setPadding
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
@@ -42,47 +47,65 @@ fun AppWidgetHost(
     val colorScheme = MaterialTheme.colorScheme
     val appWidgetHost = LocalAppWidgetHost.current
 
+    val colorHash = remember(
+        colorScheme.primary,
+        colorScheme.secondary,
+        colorScheme.tertiary,
+        colorScheme.outline,
+        colorScheme.outlineVariant,
+    ) {
+        var h = colorScheme.primary.toArgb()
+        h = 31 * h + colorScheme.secondary.toArgb()
+        h = 31 * h + colorScheme.tertiary.toArgb()
+        h = 31 * h + colorScheme.outline.toArgb()
+        h = 31 * h + colorScheme.outlineVariant.toArgb()
+        h
+    }
+
     BoxWithConstraints(
         modifier = modifier,
     ) {
-        val maxWidth = maxWidth
-        val maxHeight = maxHeight
+        val widthDp = maxWidth.value.roundToInt()
+        val heightDp = maxHeight.value.roundToInt()
         key(widgetId) {
             AndroidView(
-                modifier = modifier
-                    .fillMaxSize(),
-                factory = {
-                    val view = appWidgetHost.createView(it.applicationContext, widgetId, widgetInfo)
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    // Pass Activity context (not applicationContext) so PendingIntent launches,
+                    // BAL privileges, animations, and Fold cover/inner DisplayMetrics work natively.
+                    val view = appWidgetHost.createView(viewContext, widgetId, widgetInfo)
                     enableNestedScroll(view)
                     return@AndroidView view
                 },
-                update = {
-                    if (isAtLeastApiLevel(29)) {
-                        it.setOnLightBackground(onLightBackground)
-                    }
-                    if (isAtLeastApiLevel(31)) {
-                        if (useThemeColors) {
-                            val colorMapping = getColorMapping(colorScheme)
-                            it.setColorResources(colorMapping)
-                        } else {
-                            it.resetColorResources()
+                update = { view ->
+                    if (view is LauncherAppWidgetHostView) {
+                        view.applyLightBackgroundIfChanged(onLightBackground)
+                        if (isAtLeastApiLevel(31)) {
+                            val colorMapping = if (useThemeColors) getColorMapping(colorScheme) else null
+                            view.applyThemeColorsIfChanged(useThemeColors, colorMapping, colorHash)
                         }
-                        it.updateAppWidgetSize(
-                            Bundle(),
-                            arrayListOf(SizeF(maxWidth.value, maxHeight.value))
-                        )
+                        view.applyWidgetSizeIfChanged(widthDp, heightDp)
+                        view.applyPaddingIfChanged(padding)
                     } else {
-                        it.updateAppWidgetSize(
-                            null,
-                            maxWidth.value.roundToInt(),
-                            maxHeight.value.roundToInt(),
-                            maxWidth.value.roundToInt(),
-                            maxHeight.value.roundToInt(),
-                        )
-                        // Workaround to force update of the widget view
-                        it.updateAppWidgetOptions(Bundle())
+                        if (isAtLeastApiLevel(29)) {
+                            view.setOnLightBackground(onLightBackground)
+                        }
+                        if (isAtLeastApiLevel(31)) {
+                            if (useThemeColors) {
+                                view.setColorResources(getColorMapping(colorScheme))
+                            } else {
+                                view.resetColorResources()
+                            }
+                            view.updateAppWidgetSize(
+                                Bundle(),
+                                arrayListOf(SizeF(widthDp.toFloat(), heightDp.toFloat()))
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            view.updateAppWidgetSize(null, widthDp, heightDp, widthDp, heightDp)
+                        }
+                        view.setPadding(padding)
                     }
-                    it.setPadding(padding)
                 }
             )
         }
@@ -95,7 +118,9 @@ private fun enableNestedScroll(view: View) {
             enableNestedScroll(child)
         }
     }
-    if (view is ListView || view is ScrollView) view.isNestedScrollingEnabled = true
+    if (view is AbsListView || view is ListView || view is ScrollView || view is HorizontalScrollView || view is AdapterViewAnimator) {
+        ViewCompat.setNestedScrollingEnabled(view, true)
+    }
 }
 
 @RequiresApi(Build.VERSION_CODES.S)
