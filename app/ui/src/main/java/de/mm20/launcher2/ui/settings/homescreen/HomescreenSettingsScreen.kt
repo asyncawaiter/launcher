@@ -53,6 +53,7 @@ import de.mm20.launcher2.ui.component.preferences.PreferenceCategory
 import de.mm20.launcher2.ui.component.preferences.PreferenceScreen
 import de.mm20.launcher2.ui.component.preferences.SliderPreference
 import de.mm20.launcher2.ui.component.preferences.SwitchPreference
+import de.mm20.launcher2.ui.launcher.sheets.ConfigureDockSheet
 import de.mm20.launcher2.ui.launcher.widgets.clock.ConfigureClockWidgetSheet
 import de.mm20.launcher2.ui.locals.LocalDarkTheme
 import de.mm20.launcher2.ui.locals.LocalPreferDarkContentOverWallpaper
@@ -70,6 +71,7 @@ fun HomescreenSettingsScreen() {
 
     val dock by viewModel.dock.collectAsStateWithLifecycle(null)
     val dockRows by viewModel.dockRows.collectAsStateWithLifecycle(1)
+    var showConfigureDockSheet by remember { mutableStateOf(false) }
     val fixedRotation by viewModel.fixedRotation.collectAsStateWithLifecycle(null)
     val widgetsOnHomeScreen by viewModel.widgetsOnHomeScreen.collectAsStateWithLifecycle(null)
     val editButton by viewModel.widgetEditButton.collectAsStateWithLifecycle(null)
@@ -120,15 +122,22 @@ fun HomescreenSettingsScreen() {
                     },
                 )
                 AnimatedVisibility(dock == true) {
-                    SliderPreference(
-                        title = stringResource(R.string.preference_clockwidget_dock_rows),
-                        value = dockRows,
-                        min = 1,
-                        max = 6,
-                        onValueChanged = {
-                            viewModel.setDockRows(it)
-                        }
-                    )
+                    Column {
+                        Preference(
+                            title = stringResource(R.string.dock_configure_title),
+                            summary = stringResource(R.string.dock_configure_summary),
+                            onClick = { showConfigureDockSheet = true },
+                        )
+                        SliderPreference(
+                            title = stringResource(R.string.preference_clockwidget_dock_rows),
+                            value = dockRows,
+                            min = 1,
+                            max = 6,
+                            onValueChanged = {
+                                viewModel.setDockRows(it)
+                            }
+                        )
+                    }
                 }
                 SwitchPreference(
                     title = stringResource(R.string.preference_widgets_on_home_screen),
@@ -296,6 +305,10 @@ fun HomescreenSettingsScreen() {
     ConfigureClockWidgetSheet(
         expanded = viewModel.showClockWidgetSheet,
         onDismiss = { viewModel.showClockWidgetSheet = false }
+    )
+    ConfigureDockSheet(
+        expanded = showConfigureDockSheet,
+        onDismiss = { showConfigureDockSheet = false },
     )
 }
 

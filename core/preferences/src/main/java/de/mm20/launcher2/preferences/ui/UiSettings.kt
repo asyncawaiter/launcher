@@ -360,6 +360,28 @@ class UiSettings internal constructor(
         }
     }
 
+    val dockApps
+        get() = launcherDataStore.data.map {
+            it.dockApps
+        }.distinctUntilChanged()
+
+    fun setDockApps(keys: List<String>) {
+        launcherDataStore.update {
+            it.copy(dockApps = keys.distinct())
+        }
+    }
+
+    val dockShowBackground
+        get() = launcherDataStore.data.map {
+            it.dockShowBackground
+        }.distinctUntilChanged()
+
+    fun setDockShowBackground(show: Boolean) {
+        launcherDataStore.update {
+            it.copy(dockShowBackground = show)
+        }
+    }
+
     val homeScreenWidgets
         get() = launcherDataStore.data.map {
             it.homeScreenWidgets

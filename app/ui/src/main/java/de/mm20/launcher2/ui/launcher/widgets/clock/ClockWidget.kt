@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -155,7 +156,9 @@ fun ClockWidget(
                 ConfigureClockWidgetSheet(expanded = configure, onDismiss = { configure = false })
             }
         } else {
-            Column(modifier = modifier) {
+            Column(
+                modifier = modifier.then(if (fillScreenHeight) Modifier.fillMaxHeight() else Modifier)
+            ) {
                 Box(
                     modifier = Modifier
                         .then(if (fillScreenHeight) Modifier.weight(1f) else Modifier)
@@ -251,7 +254,8 @@ fun ClockWidget(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 16.dp)
+                            .padding(bottom = 8.dp),
+                        contentAlignment = Alignment.BottomCenter,
                     ) {
                         activeDockProvider.Component(false)
                     }

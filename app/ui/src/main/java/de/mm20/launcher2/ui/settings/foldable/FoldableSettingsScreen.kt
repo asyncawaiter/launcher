@@ -2,10 +2,14 @@ package de.mm20.launcher2.ui.settings.foldable
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +27,7 @@ import de.mm20.launcher2.ui.component.preferences.PreferenceCategory
 import de.mm20.launcher2.ui.component.preferences.PreferenceScreen
 import de.mm20.launcher2.ui.component.preferences.SliderPreference
 import de.mm20.launcher2.ui.component.preferences.SwitchPreference
+import de.mm20.launcher2.ui.launcher.sheets.ConfigureDockSheet
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -34,6 +39,7 @@ fun FoldableSettingsScreen() {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
+    var showConfigureDockSheet by remember { mutableStateOf(false) }
 
     val isUnfolded = configuration.smallestScreenWidthDp >= 600
     val postureText = stringResource(
@@ -111,13 +117,20 @@ fun FoldableSettingsScreen() {
                         onValueChanged = { viewModel.setUnfoldedHomeScreenDock(it) },
                     )
                     AnimatedVisibility(settings.unfoldedHomeScreenDock) {
-                        SliderPreference(
-                            title = stringResource(R.string.preference_foldable_dock_rows),
-                            value = settings.unfoldedHomeScreenDockRows,
-                            min = 1,
-                            max = 6,
-                            onValueChanged = { viewModel.setUnfoldedHomeScreenDockRows(it) },
-                        )
+                        Column {
+                            Preference(
+                                title = stringResource(R.string.dock_configure_title),
+                                summary = stringResource(R.string.dock_configure_summary),
+                                onClick = { showConfigureDockSheet = true },
+                            )
+                            SliderPreference(
+                                title = stringResource(R.string.preference_foldable_dock_rows),
+                                value = settings.unfoldedHomeScreenDockRows,
+                                min = 1,
+                                max = 6,
+                                onValueChanged = { viewModel.setUnfoldedHomeScreenDockRows(it) },
+                            )
+                        }
                     }
                     SwitchPreference(
                         title = stringResource(R.string.preference_foldable_widgets_on_home),
@@ -220,4 +233,9 @@ fun FoldableSettingsScreen() {
             }
         }
     }
+
+    ConfigureDockSheet(
+        expanded = showConfigureDockSheet,
+        onDismiss = { showConfigureDockSheet = false },
+    )
 }

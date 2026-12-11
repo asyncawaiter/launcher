@@ -1191,4 +1191,14 @@
     <string name="favorites_empty_no_tags">No pinned tags yet. Tap the edit button to create and pin custom tags.</string>
     <string name="preference_show_favorites_tab">Show Favorites tab</string>
     <string name="preference_show_favorites_tab_summary">Keep the built-in Favorites tab pinned alongside your custom tags in search</string>
+    <string name="dock_setup_action">Set up dock</string>
+    <string name="dock_configure_title">Configure dock</string>
+    <string name="dock_configure_summary">Choose and reorder apps pinned to the home screen dock</string>
+    <string name="dock_pill_background">Dock pill background</string>
+    <string name="dock_pill_background_summary">Show a translucent pill container behind dock icons</string>
+    <string name="dock_search_apps_hint">Search apps…</string>
+    <string name="dock_empty_selection">Tap apps below to add them to your dock</string>
+    <string name="dock_selected_count">%1$d app(s) in dock</string>
+    <string name="dock_move_left">Move left</string>
+    <string name="dock_move_right">Move right</string>
 </resources>

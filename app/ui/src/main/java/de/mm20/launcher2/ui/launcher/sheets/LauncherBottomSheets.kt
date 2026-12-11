@@ -20,4 +20,8 @@ fun LauncherBottomSheets() {
         bottomSheetManager.failedGestureSheetShown.value,
         onDismiss = { bottomSheetManager.dismissFailedGestureSheet() }
     )
+    ConfigureDockSheet(
+        expanded = bottomSheetManager.configureDockSheetShown.value,
+        onDismiss = { bottomSheetManager.dismissConfigureDockSheet() },
+    )
 }
