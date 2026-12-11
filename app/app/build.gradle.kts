@@ -1,9 +1,17 @@
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
+}
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -29,22 +37,32 @@ android {
             minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
         }
     }
-    defaultConfig {
-        applicationId = "de.mm20.launcher2"
-        minSdk = libs.versions.minSdk.get().toInt()
-        targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = System.getenv("VERSION_CODE_OVERRIDE")?.toIntOrNull() ?: 2026121101
-        versionName = "1.42.1-fold.1"
-        signingConfig = signingConfigs.getByName("debug")
-    }
-
     signingConfigs {
+        val localStoreFile = localProps.getProperty("signing.storeFile")?.let { file(it) }
+        if (localStoreFile != null && localStoreFile.exists()) {
+            create("local-persistent") {
+                storeFile = localStoreFile
+                storePassword = localProps.getProperty("signing.storePassword") ?: "android"
+                keyAlias = localProps.getProperty("signing.keyAlias") ?: "androiddebugkey"
+                keyPassword = localProps.getProperty("signing.keyPassword") ?: "android"
+            }
+        }
         create("gh-actions") {
             storeFile = file("${System.getenv("RUNNER_TEMP")}/keystore/keystore.jks")
             storePassword = System.getenv("KEYSTORE_PASSWORD")
             keyAlias = System.getenv("SIGNING_KEY_ALIAS")
             keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
         }
+    }
+
+    defaultConfig {
+        applicationId = "de.mm20.launcher2"
+        minSdk = libs.versions.minSdk.get().toInt()
+        targetSdk = libs.versions.targetSdk.get().toInt()
+        versionCode = System.getenv("VERSION_CODE_OVERRIDE")?.toIntOrNull() ?: 2026121101
+        versionName = "1.42.1-fold.1"
+        signingConfig = signingConfigs.findByName("local-persistent")
+            ?: signingConfigs.getByName("debug")
     }
 
     buildTypes {
