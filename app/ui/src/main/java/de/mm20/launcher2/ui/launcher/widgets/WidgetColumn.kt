@@ -46,6 +46,7 @@ import de.mm20.launcher2.ui.ktx.animateTo
 import de.mm20.launcher2.ui.launcher.sheets.WidgetPickerSheet
 import de.mm20.launcher2.ui.locals.LocalSnackbarHostState
 import de.mm20.launcher2.widgets.AppWidget
+import de.mm20.launcher2.widgets.Widget
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -58,6 +59,9 @@ fun WidgetColumn(
     columns: Int = 1,
     columnSpacing: Dp = 8.dp,
     copyFromParentId: String? = null,
+    pageCount: Int = 1,
+    currentPageIndex: Int = 0,
+    onMoveWidgetToPage: ((Widget, Int) -> Unit)? = null,
 ) {
 
     val context = LocalContext.current
@@ -78,7 +82,7 @@ fun WidgetColumn(
         val scope = rememberCoroutineScope()
         val widgets by viewModel.widgets.collectAsState()
 
-        if (widgets.isEmpty() && copyFromParentId != null && !editMode) {
+        if (widgets.isEmpty() && copyFromParentId != null && !editMode && currentPageIndex == 0) {
             Banner(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -101,6 +105,19 @@ fun WidgetColumn(
                         }
                     ) {
                         Text(stringResource(R.string.foldable_copy_from_cover))
+                    }
+                }
+            )
+        } else if (widgets.isEmpty() && pageCount > 1 && currentPageIndex > 0 && !editMode) {
+            Banner(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                text = stringResource(R.string.widget_empty_page_hint),
+                icon = R.drawable.widgets_add_24px,
+                primaryAction = {
+                    OutlinedButton(onClick = { addNewWidget = true }) {
+                        Text(stringResource(R.string.widget_add_widget))
                     }
                 }
             )
@@ -235,6 +252,11 @@ fun WidgetColumn(
                                 scope.launch {
                                     offsetY.animateTo(0f)
                                 }
+                            },
+                            availablePages = pageCount,
+                            currentPageIndex = currentPageIndex,
+                            onMoveToPage = onMoveWidgetToPage?.let { move ->
+                                { targetPage -> move(widget, targetPage) }
                             },
                         )
                     }

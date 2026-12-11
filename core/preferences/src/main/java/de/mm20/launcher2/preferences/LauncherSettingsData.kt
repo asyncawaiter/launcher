@@ -150,6 +150,7 @@ data class LauncherSettingsData internal constructor(
 
     val widgetsEditButton: Boolean = true,
     val widgetScreenCount: Int = 1,
+    val widgetDrawerPageCount: Int = 2,
 
     val gesturesSwipeDown: GestureAction = GestureAction.Search,
     val gesturesSwipeLeft: GestureAction = GestureAction.NoAction,
@@ -238,6 +239,7 @@ data class LauncherSettingsData internal constructor(
     val unfoldedSplitHomeLayout: Boolean = true,
     val unfoldedWidgetColumns: Int = 2,
     val unfoldedSeparateWidgets: Boolean = true,
+    val unfoldedWidgetDrawerPageCount: Int = 2,
     val unfoldedAllowRotation: Boolean = true,
     val unfoldedHingeMargin: Boolean = true,
     val unfoldedContentMaxWidth: Int = 0,

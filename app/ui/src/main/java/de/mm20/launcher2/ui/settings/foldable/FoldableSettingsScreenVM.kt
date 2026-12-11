@@ -40,6 +40,7 @@ class FoldableSettingsScreenVM(
     fun setUnfoldedSplitHomeLayout(enabled: Boolean) = foldableSettings.setUnfoldedSplitHomeLayout(enabled)
     fun setUnfoldedWidgetColumns(columns: Int) = foldableSettings.setUnfoldedWidgetColumns(columns)
     fun setUnfoldedSeparateWidgets(enabled: Boolean) = foldableSettings.setUnfoldedSeparateWidgets(enabled)
+    fun setUnfoldedWidgetDrawerPageCount(count: Int) = foldableSettings.setUnfoldedWidgetDrawerPageCount(count)
     fun setUnfoldedAllowRotation(enabled: Boolean) = foldableSettings.setUnfoldedAllowRotation(enabled)
     fun setUnfoldedHingeMargin(enabled: Boolean) = foldableSettings.setUnfoldedHingeMargin(enabled)
     fun setUnfoldedContentMaxWidth(maxWidthDp: Int) = foldableSettings.setUnfoldedContentMaxWidth(maxWidthDp)
@@ -50,21 +51,25 @@ class FoldableSettingsScreenVM(
         viewModelScope.launch {
             var copiedTotal = 0
             for (target in WidgetScreenTarget.entries) {
-                val coverWidgets = widgetRepository.get(parent = target.id).first()
-                val copies = coverWidgets.mapNotNull { widget ->
-                    when (widget) {
-                        is WeatherWidget -> widget.copy(id = UUID.randomUUID())
-                        is MusicWidget -> widget.copy(id = UUID.randomUUID())
-                        is CalendarWidget -> widget.copy(id = UUID.randomUUID())
-                        is AppsWidget -> widget.copy(id = UUID.randomUUID())
-                        is NotesWidget -> widget.copy(id = UUID.randomUUID())
-                        is AppWidget -> null
+                for (page in 0 until WidgetScreenTarget.MAX_PAGES) {
+                    val coverParent = target.idForPostureAndPage(false, false, page)
+                    val unfoldedParent = target.idForPostureAndPage(true, true, page)
+                    val coverWidgets = widgetRepository.get(parent = coverParent).first()
+                    val copies = coverWidgets.mapNotNull { widget ->
+                        when (widget) {
+                            is WeatherWidget -> widget.copy(id = UUID.randomUUID())
+                            is MusicWidget -> widget.copy(id = UUID.randomUUID())
+                            is CalendarWidget -> widget.copy(id = UUID.randomUUID())
+                            is AppsWidget -> widget.copy(id = UUID.randomUUID())
+                            is NotesWidget -> widget.copy(id = UUID.randomUUID())
+                            is AppWidget -> null
+                        }
                     }
-                }
-                if (copies.isNotEmpty()) {
-                    val existing = widgetRepository.get(parent = target.unfoldedId).first()
-                    widgetRepository.set(existing + copies, target.unfoldedId)
-                    copiedTotal += copies.size
+                    if (copies.isNotEmpty()) {
+                        val existing = widgetRepository.get(parent = unfoldedParent).first()
+                        widgetRepository.set(existing + copies, unfoldedParent)
+                        copiedTotal += copies.size
+                    }
                 }
             }
             onDone(copiedTotal)

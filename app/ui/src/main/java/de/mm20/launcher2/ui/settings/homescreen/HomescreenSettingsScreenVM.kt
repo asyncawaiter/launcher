@@ -152,6 +152,13 @@ class HomescreenSettingsScreenVM(
         uiSettings.setWidgetEditButton(editButton)
     }
 
+    val widgetDrawerPageCount = uiSettings.widgetDrawerPageCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), 2)
+
+    fun setWidgetDrawerPageCount(count: Int) {
+        uiSettings.setWidgetDrawerPageCount(count)
+    }
+
     val chargingAnimation = uiSettings.chargingAnimation
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 

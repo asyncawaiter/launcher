@@ -67,6 +67,13 @@ class WidgetsVM(
         widgetRepository.set(widgets, parentId)
     }
 
+    fun moveWidgetToParent(widget: Widget, targetParentId: UUID, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            widgetRepository.moveWidget(widget, targetParentId)
+            onDone()
+        }
+    }
+
     fun copyBuiltInWidgetsFrom(sourceParentId: String, onDone: (Int) -> Unit = {}) {
         val sourceId = try {
             UUID.fromString(sourceParentId)

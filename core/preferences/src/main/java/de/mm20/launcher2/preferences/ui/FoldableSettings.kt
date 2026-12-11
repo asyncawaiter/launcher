@@ -1,6 +1,7 @@
 package de.mm20.launcher2.preferences.ui
 
 import de.mm20.launcher2.preferences.LauncherDataStore
+import de.mm20.launcher2.preferences.WidgetScreenTarget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -16,6 +17,7 @@ data class FoldableSettingsData(
     val unfoldedSplitHomeLayout: Boolean = true,
     val unfoldedWidgetColumns: Int = 2,
     val unfoldedSeparateWidgets: Boolean = true,
+    val unfoldedWidgetDrawerPageCount: Int = 2,
     val unfoldedAllowRotation: Boolean = true,
     val unfoldedHingeMargin: Boolean = true,
     val unfoldedContentMaxWidth: Int = 0,
@@ -37,6 +39,10 @@ class FoldableSettings internal constructor(
             unfoldedSplitHomeLayout = it.unfoldedSplitHomeLayout,
             unfoldedWidgetColumns = it.unfoldedWidgetColumns,
             unfoldedSeparateWidgets = it.unfoldedSeparateWidgets,
+            unfoldedWidgetDrawerPageCount = it.unfoldedWidgetDrawerPageCount.coerceIn(
+                WidgetScreenTarget.MIN_PAGES,
+                WidgetScreenTarget.MAX_PAGES,
+            ),
             unfoldedAllowRotation = it.unfoldedAllowRotation,
             unfoldedHingeMargin = it.unfoldedHingeMargin,
             unfoldedContentMaxWidth = it.unfoldedContentMaxWidth,
@@ -82,6 +88,17 @@ class FoldableSettings internal constructor(
 
     fun setUnfoldedSeparateWidgets(enabled: Boolean) {
         dataStore.update { it.copy(unfoldedSeparateWidgets = enabled) }
+    }
+
+    fun setUnfoldedWidgetDrawerPageCount(count: Int) {
+        dataStore.update {
+            it.copy(
+                unfoldedWidgetDrawerPageCount = count.coerceIn(
+                    WidgetScreenTarget.MIN_PAGES,
+                    WidgetScreenTarget.MAX_PAGES,
+                )
+            )
+        }
     }
 
     fun setUnfoldedAllowRotation(enabled: Boolean) {

@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import de.mm20.launcher2.preferences.WidgetScreenTarget
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.Banner
 import de.mm20.launcher2.ui.component.preferences.ListPreference
@@ -158,6 +159,15 @@ fun FoldableSettingsScreen() {
                             if (it != null) viewModel.setUnfoldedWidgetColumns(it)
                         },
                     )
+                    AnimatedVisibility(settings.unfoldedSeparateWidgets) {
+                        SliderPreference(
+                            title = stringResource(R.string.preference_foldable_widget_drawer_pages),
+                            value = settings.unfoldedWidgetDrawerPageCount,
+                            min = WidgetScreenTarget.MIN_PAGES,
+                            max = WidgetScreenTarget.MAX_PAGES,
+                            onValueChanged = { viewModel.setUnfoldedWidgetDrawerPageCount(it) },
+                        )
+                    }
                     AnimatedVisibility(settings.unfoldedSeparateWidgets) {
                         Preference(
                             title = stringResource(R.string.preference_foldable_copy_widgets),

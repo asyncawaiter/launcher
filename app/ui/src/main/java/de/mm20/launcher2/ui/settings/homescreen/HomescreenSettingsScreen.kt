@@ -42,6 +42,7 @@ import androidx.navigation3.runtime.NavKey
 import de.mm20.launcher2.preferences.SearchBarColors
 import de.mm20.launcher2.preferences.SearchBarStyle
 import de.mm20.launcher2.preferences.SystemBarColors
+import de.mm20.launcher2.preferences.WidgetScreenTarget
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.DismissableBottomSheet
 import de.mm20.launcher2.ui.component.SearchBar
@@ -72,6 +73,7 @@ fun HomescreenSettingsScreen() {
     val fixedRotation by viewModel.fixedRotation.collectAsStateWithLifecycle(null)
     val widgetsOnHomeScreen by viewModel.widgetsOnHomeScreen.collectAsStateWithLifecycle(null)
     val editButton by viewModel.widgetEditButton.collectAsStateWithLifecycle(null)
+    val widgetDrawerPages by viewModel.widgetDrawerPageCount.collectAsStateWithLifecycle()
     val searchBarStyle by viewModel.searchBarStyle.collectAsStateWithLifecycle(null)
     val searchBarColor by viewModel.searchBarColor.collectAsStateWithLifecycle(null)
     val bottomSearchBar by viewModel.bottomSearchBar.collectAsStateWithLifecycle(null)
@@ -142,6 +144,15 @@ fun HomescreenSettingsScreen() {
                     onValueChanged = {
                         viewModel.setWidgetEditButton(it)
                     })
+                SliderPreference(
+                    title = stringResource(R.string.preference_widget_drawer_pages),
+                    value = widgetDrawerPages,
+                    min = WidgetScreenTarget.MIN_PAGES,
+                    max = WidgetScreenTarget.MAX_PAGES,
+                    onValueChanged = {
+                        viewModel.setWidgetDrawerPageCount(it)
+                    },
+                )
             }
 
         }

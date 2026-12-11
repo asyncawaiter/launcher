@@ -8,6 +8,7 @@ import de.mm20.launcher2.database.entities.WidgetEntity
 import de.mm20.launcher2.ktx.jsonObjectOf
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONException
@@ -20,6 +21,8 @@ interface WidgetRepository: Backupable {
     fun create(widget: Widget, position: Int, parentId: UUID? = null)
     fun delete(widget: Widget)
     fun set(widgets: List<Widget>, parentId: UUID? = null)
+    suspend fun moveWidget(widget: Widget, targetParentId: UUID)
+    suspend fun deletePageAndShift(parentIdsInOrder: List<UUID>, pageIndexToDelete: Int): List<Widget>
 
     fun exists(type: String): Flow<Boolean>
     fun count(type: String): Flow<Int>
@@ -77,6 +80,40 @@ internal class WidgetRepositoryImpl(
                 })
             }
         }
+    }
+
+    override suspend fun moveWidget(widget: Widget, targetParentId: UUID) = withContext(Dispatchers.IO) {
+        val dao = database.widgetDao()
+        database.withWriteTransaction {
+            val existing = dao.queryByParent(targetParentId, 100, 0).first()
+            val nextPosition = (existing.maxOfOrNull { it.position } ?: -1) + 1
+            dao.update(widget.toDatabaseEntity(position = nextPosition, parentId = targetParentId))
+        }
+    }
+
+    override suspend fun deletePageAndShift(
+        parentIdsInOrder: List<UUID>,
+        pageIndexToDelete: Int,
+    ): List<Widget> = withContext(Dispatchers.IO) {
+        if (pageIndexToDelete !in parentIdsInOrder.indices) return@withContext emptyList()
+        val dao = database.widgetDao()
+        var deleted: List<Widget> = emptyList()
+        database.withWriteTransaction {
+            val targetParent = parentIdsInOrder[pageIndexToDelete]
+            deleted = dao.queryByParent(targetParent, 100, 0)
+                .first()
+                .mapNotNull { Widget.fromDatabaseEntity(it) }
+            dao.deleteByParent(targetParent)
+            for (i in (pageIndexToDelete + 1)..parentIdsInOrder.lastIndex) {
+                val fromParent = parentIdsInOrder[i]
+                val toParent = parentIdsInOrder[i - 1]
+                val entities = dao.queryByParent(fromParent, 100, 0).first()
+                if (entities.isNotEmpty()) {
+                    dao.update(entities.map { it.copy(parentId = toParent) })
+                }
+            }
+        }
+        deleted
     }
 
     override fun exists(type: String): Flow<Boolean> {

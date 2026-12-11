@@ -381,4 +381,15 @@ class UiSettings internal constructor(
             it.copy(widgetsEditButton = editButton)
         }
     }
+
+    val widgetDrawerPageCount
+        get() = launcherDataStore.data.map {
+            it.widgetDrawerPageCount.coerceIn(WidgetScreenTarget.MIN_PAGES, WidgetScreenTarget.MAX_PAGES)
+        }.distinctUntilChanged()
+
+    fun setWidgetDrawerPageCount(count: Int) {
+        launcherDataStore.update {
+            it.copy(widgetDrawerPageCount = count.coerceIn(WidgetScreenTarget.MIN_PAGES, WidgetScreenTarget.MAX_PAGES))
+        }
+    }
 }

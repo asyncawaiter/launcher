@@ -42,10 +42,39 @@ enum class WidgetScreenTarget {
         return if (unfolded && separateUnfoldedWidgets) unfoldedId else id
     }
 
+    /**
+     * Deterministic parent UUID for a specific posture and 0-based page index inside
+     * the swipe-up widget drawer.
+     *
+     * Page 0 matches [idForPosture] exactly so all existing widgets remain untouched.
+     */
+    fun idForPostureAndPage(
+        unfolded: Boolean,
+        separateUnfoldedWidgets: Boolean,
+        pageIndex: Int,
+    ): UUID {
+        val safePage = pageIndex.coerceAtLeast(0)
+        if (safePage == 0) {
+            return idForPosture(unfolded, separateUnfoldedWidgets)
+        }
+        val targetNumber = when (this) {
+            Widgets1 -> 1L
+            Widgets2 -> 2L
+            Widgets3 -> 3L
+            Widgets4 -> 4L
+        }
+        val postureBits = if (unfolded && separateUnfoldedWidgets) (1L shl 48) else 0L
+        val pageBits = safePage.toLong() shl 8
+        return UUID(0L, postureBits or pageBits or targetNumber)
+    }
+
     companion object {
         /**
          * The default widget screen target
          */
         val Default = Widgets1
+
+        const val MIN_PAGES = 1
+        const val MAX_PAGES = 8
     }
 }

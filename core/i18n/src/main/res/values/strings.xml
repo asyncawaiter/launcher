@@ -1176,4 +1176,16 @@
     <string name="foldable_empty_unfolded_widgets">Separate unfolded widget screen is empty</string>
     <string name="foldable_copy_from_cover">Copy from cover</string>
     <string name="widget_config_appwidget_full_width">Full width (auto-fit screen)</string>
+    <string name="widget_page_label">Page %1$d</string>
+    <string name="widget_page_counter">Page %1$d of %2$d</string>
+    <string name="widget_page_add">Add page</string>
+    <string name="widget_page_remove">Remove page</string>
+    <string name="widget_page_remove_confirm_title">Remove page %1$d?</string>
+    <string name="widget_page_remove_confirm_message">This will remove %1$d widget(s) on this page.</string>
+    <string name="widget_move_to_page">Move to page</string>
+    <string name="widget_move_to_page_item">Move to page %1$d</string>
+    <string name="widget_moved_to_page">Moved to page %1$d</string>
+    <string name="widget_empty_page_hint">Empty widget page — swipe between pages or add widgets here</string>
+    <string name="preference_widget_drawer_pages">Widget drawer pages</string>
+    <string name="preference_foldable_widget_drawer_pages">Unfolded widget drawer pages</string>
 </resources>

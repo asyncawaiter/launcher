@@ -8,9 +8,12 @@ import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,11 +59,15 @@ fun WidgetItem(
     onWidgetUpdate: (widget: Widget) -> Unit = {},
     onWidgetRemove: () -> Unit = {},
     draggableState: DraggableState = rememberDraggableState {},
-    onDragStopped: () -> Unit = {}
+    onDragStopped: () -> Unit = {},
+    availablePages: Int = 1,
+    currentPageIndex: Int = 0,
+    onMoveToPage: ((Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
     var configure by rememberSaveable { mutableStateOf(false) }
+    var showMoveMenu by remember { mutableStateOf(false) }
 
     var isDragged by remember { mutableStateOf(false) }
     val elevation by animateDpAsState(if (isDragged) 8.dp else 0.dp)
@@ -106,6 +113,33 @@ fun WidgetItem(
                         overflow = TextOverflow.Ellipsis,
                         maxLines = 1
                     )
+                    if (availablePages > 1 && onMoveToPage != null) {
+                        Box {
+                            IconButton(onClick = { showMoveMenu = true }) {
+                                Icon(
+                                    painterResource(R.drawable.swap_horiz_24px),
+                                    contentDescription = stringResource(R.string.widget_move_to_page)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showMoveMenu,
+                                onDismissRequest = { showMoveMenu = false },
+                            ) {
+                                for (targetPage in 0 until availablePages) {
+                                    if (targetPage == currentPageIndex) continue
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(stringResource(R.string.widget_move_to_page_item, targetPage + 1))
+                                        },
+                                        onClick = {
+                                            showMoveMenu = false
+                                            onMoveToPage(targetPage)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     IconButton(onClick = {
                         configure = true
                     }) {
