@@ -1188,4 +1188,7 @@
     <string name="widget_empty_page_hint">Empty widget page — swipe between pages or add widgets here</string>
     <string name="preference_widget_drawer_pages">Widget drawer pages</string>
     <string name="preference_foldable_widget_drawer_pages">Unfolded widget drawer pages</string>
+    <string name="favorites_empty_no_tags">No pinned tags yet. Tap the edit button to create and pin custom tags.</string>
+    <string name="preference_show_favorites_tab">Show Favorites tab</string>
+    <string name="preference_show_favorites_tab_summary">Keep the built-in Favorites tab pinned alongside your custom tags in search</string>
 </resources>

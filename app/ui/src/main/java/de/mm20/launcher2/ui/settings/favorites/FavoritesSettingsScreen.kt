@@ -83,7 +83,17 @@ fun FavoritesSettingsScreen() {
         item {
             val editButton by viewModel.editButton.collectAsState()
             val compactTags by viewModel.compactTags.collectAsState()
+            val showFavoritesTab by viewModel.showFavoritesTab.collectAsState()
             PreferenceCategory {
+                SwitchPreference(
+                    title = stringResource(R.string.preference_show_favorites_tab),
+                    summary = stringResource(R.string.preference_show_favorites_tab_summary),
+                    value = showFavoritesTab,
+                    onValueChanged = {
+                        viewModel.setShowFavoritesTab(it)
+                    },
+                    icon = R.drawable.star_24px,
+                )
                 SwitchPreference(
                     title = stringResource(R.string.preference_edit_button),
                     summary = stringResource(R.string.preference_favorites_edit_button_summary),

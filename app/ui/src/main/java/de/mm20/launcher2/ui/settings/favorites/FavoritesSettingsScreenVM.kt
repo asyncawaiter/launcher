@@ -45,4 +45,10 @@ class FavoritesSettingsScreenVM: ViewModel(), KoinComponent {
     fun setCompactTags(compactTags: Boolean) {
         favoritesSettings.setCompactTags(compactTags)
     }
+
+    val showFavoritesTab = favoritesSettings.showFavoritesTab
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
+    fun setShowFavoritesTab(show: Boolean) {
+        favoritesSettings.setShowFavoritesTab(show)
+    }
 }

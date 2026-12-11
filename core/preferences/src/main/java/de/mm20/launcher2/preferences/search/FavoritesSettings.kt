@@ -48,4 +48,11 @@ class FavoritesSettings internal constructor(
     fun setCompactTags(compactTags: Boolean) {
         dataStore.update { it.copy(favoritesCompactTags = compactTags) }
     }
+
+    val showFavoritesTab: Flow<Boolean>
+        get() = dataStore.data.map { it.favoritesShowFavoritesTab }.distinctUntilChanged()
+
+    fun setShowFavoritesTab(show: Boolean) {
+        dataStore.update { it.copy(favoritesShowFavoritesTab = show) }
+    }
 }

@@ -132,10 +132,11 @@ fun SearchColumn(
     val hasProfilesPermission by viewModel.hasProfilesPermission.collectAsState(false)
 
     val pinnedTags by favoritesVM.pinnedTags.collectAsState(emptyList())
-    val selectedTag by favoritesVM.selectedTag.collectAsState(null)
+    val selectedTag by favoritesVM.effectiveSelectedTag.collectAsState(null)
     val compactTags by favoritesVM.compactTags.collectAsState(false)
     val favoritesEditButton by favoritesVM.showEditButton.collectAsState(false)
     val favoritesTagsExpanded by favoritesVM.tagsExpanded.collectAsState(false)
+    val showFavoritesTab by favoritesVM.showFavoritesTab.collectAsState(false)
 
     val expandedCategory: SearchCategory? by viewModel.expandedCategory
 
@@ -219,7 +220,8 @@ fun SearchColumn(
                             favoritesVM.setTagsExpanded(it)
                         },
                         compactTags = compactTags,
-                        editButton = favoritesEditButton
+                        editButton = favoritesEditButton,
+                        showFavoritesTab = showFavoritesTab,
                     )
                 } else {
                     // Empty item to maintain scroll position

@@ -31,7 +31,12 @@ fun LazyListScope.SearchFavorites(
     onSelectTag: (String?) -> Unit,
     editButton: Boolean,
     reverse: Boolean,
+    showFavoritesTab: Boolean = false,
 ) {
+    if (!showFavoritesTab && pinnedTags.isEmpty() && !editButton) {
+        item(key = "favorites") {}
+        return
+    }
     item(
         key = "favorites",
     ) {
@@ -57,9 +62,13 @@ fun LazyListScope.SearchFavorites(
                     Banner(
                         modifier = Modifier.padding(16.dp),
                         text = stringResource(
-                            if (selectedTag == null) R.string.favorites_empty else R.string.favorites_empty_tag
+                            when {
+                                !showFavoritesTab && selectedTag == null -> R.string.favorites_empty_no_tags
+                                selectedTag == null -> R.string.favorites_empty
+                                else -> R.string.favorites_empty_tag
+                            }
                         ),
-                        icon = if (selectedTag == null) R.drawable.star_24px else R.drawable.tag_24px,
+                        icon = if (selectedTag == null && showFavoritesTab) R.drawable.star_24px else R.drawable.tag_24px,
                     )
                 }
                 if (pinnedTags.isNotEmpty() || editButton) {
@@ -73,7 +82,7 @@ fun LazyListScope.SearchFavorites(
                         expanded = tagsExpanded,
                         compact = compactTags,
                         onExpand = onExpandTags,
-                        showFavorites = true
+                        showFavorites = showFavoritesTab
                     )
                 }
             }

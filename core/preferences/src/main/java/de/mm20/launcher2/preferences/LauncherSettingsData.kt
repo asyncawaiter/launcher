@@ -70,6 +70,7 @@ data class LauncherSettingsData internal constructor(
     val favoritesFrequentlyUsedRows: Int = 1,
     val favoritesEditButton: Boolean = true,
     val favoritesCompactTags: Boolean = false,
+    val favoritesShowFavoritesTab: Boolean = false,
 
     val searchAllApps: Boolean = true,
     val appsShowDetails: Boolean = true,
