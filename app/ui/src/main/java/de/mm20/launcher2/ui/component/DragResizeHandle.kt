@@ -84,6 +84,12 @@ fun DragResizeHandle(
                 .border(1.dp, color = MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
         ) {
             if (resizeAxis == ResizeAxis.Both || resizeAxis == ResizeAxis.Horizontal) {
+                val effectiveMaxWidth = if (maxWidth.isUnspecified || maxWidth == Dp.Infinity) {
+                    measuredWidth
+                } else {
+                    maxWidth.coerceAtMost(measuredWidth)
+                }
+                val effectiveMinWidth = minWidth.coerceAtMost(effectiveMaxWidth)
                 val horizontalDragState = rememberDraggableState {
                     val currentWidth = if (width.isUnspecified) measuredWidth else width
                     val dragDelta =
@@ -93,12 +99,12 @@ fun DragResizeHandle(
                         }
 
                     val newWidth = (currentWidth + with(density) { dragDelta.toDp() }).coerceIn(
-                        minWidth,
-                        maxWidth
+                        effectiveMinWidth,
+                        effectiveMaxWidth
                     )
 
                     if (snapToMeasuredWidth &&
-                        maxWidth >= measuredWidth &&
+                        effectiveMaxWidth >= measuredWidth &&
                         newWidth > measuredWidth - 16.dp &&
                         dragDelta > 0
                     ) {

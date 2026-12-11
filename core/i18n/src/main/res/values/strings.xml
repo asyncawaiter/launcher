@@ -1175,4 +1175,5 @@
     <string name="preference_foldable_content_width_compact">Compact (600 dp)</string>
     <string name="foldable_empty_unfolded_widgets">Separate unfolded widget screen is empty</string>
     <string name="foldable_copy_from_cover">Copy from cover</string>
+    <string name="widget_config_appwidget_full_width">Full width (auto-fit screen)</string>
 </resources>

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -42,10 +44,12 @@ fun AppWidgetHost(
     useThemeColors: Boolean = false,
     onLightBackground: Boolean = false,
 ) {
-    val padding = if (borderless) 0 else 8.dp.toPixels().roundToInt()
+    val paddingDp = if (borderless) 0 else 8
+    val padding = if (borderless) 0 else paddingDp.dp.toPixels().roundToInt()
 
     val colorScheme = MaterialTheme.colorScheme
     val appWidgetHost = LocalAppWidgetHost.current
+    val sizeInvalidationVersion by LauncherAppWidgetHostView.sizeInvalidationVersion.collectAsState()
 
     val colorHash = remember(
         colorScheme.primary,
@@ -65,8 +69,8 @@ fun AppWidgetHost(
     BoxWithConstraints(
         modifier = modifier,
     ) {
-        val widthDp = maxWidth.value.roundToInt()
-        val heightDp = maxHeight.value.roundToInt()
+        val contentWidthDp = (maxWidth.value.roundToInt() - paddingDp * 2).coerceAtLeast(1)
+        val contentHeightDp = (maxHeight.value.roundToInt() - paddingDp * 2).coerceAtLeast(1)
         key(widgetId) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -79,14 +83,17 @@ fun AppWidgetHost(
                     return@AndroidView view
                 },
                 update = { view ->
+                    // Touch sizeInvalidationVersion so closing ConfigureWidgetSheet re-syncs live bounds
+                    @Suppress("UNUSED_EXPRESSION")
+                    sizeInvalidationVersion
                     if (view is LauncherAppWidgetHostView) {
                         view.applyLightBackgroundIfChanged(onLightBackground)
                         if (isAtLeastApiLevel(31)) {
                             val colorMapping = if (useThemeColors) getColorMapping(colorScheme) else null
                             view.applyThemeColorsIfChanged(useThemeColors, colorMapping, colorHash)
                         }
-                        view.applyWidgetSizeIfChanged(widthDp, heightDp)
                         view.applyPaddingIfChanged(padding)
+                        view.applyWidgetSizeIfChanged(contentWidthDp, contentHeightDp)
                     } else {
                         if (isAtLeastApiLevel(29)) {
                             view.setOnLightBackground(onLightBackground)
@@ -99,11 +106,11 @@ fun AppWidgetHost(
                             }
                             view.updateAppWidgetSize(
                                 Bundle(),
-                                arrayListOf(SizeF(widthDp.toFloat(), heightDp.toFloat()))
+                                arrayListOf(SizeF(contentWidthDp.toFloat(), contentHeightDp.toFloat()))
                             )
                         } else {
                             @Suppress("DEPRECATION")
-                            view.updateAppWidgetSize(null, widthDp, heightDp, widthDp, heightDp)
+                            view.updateAppWidgetSize(null, contentWidthDp, contentHeightDp, contentWidthDp, contentHeightDp)
                         }
                         view.setPadding(padding)
                     }

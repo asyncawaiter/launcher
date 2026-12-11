@@ -55,6 +55,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.ui.ktx.toPixels
@@ -65,12 +66,14 @@ import kotlinx.coroutines.CancellationException
 fun DismissableBottomSheet(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    maxSheetWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
     content: @Composable () -> Unit,
 ) {
     DismissableBottomSheet(
         state = expanded,
         expanded = { it },
         onDismissRequest = onDismissRequest,
+        maxSheetWidth = maxSheetWidth,
     ) {
         content()
     }
@@ -90,6 +93,7 @@ fun <T> DismissableBottomSheet(
     state: T,
     expanded: (T) -> Boolean,
     onDismissRequest: () -> Unit,
+    maxSheetWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
     content: @Composable (state: T) -> Unit,
 ) {
 
@@ -242,7 +246,7 @@ fun <T> DismissableBottomSheet(
                             )
                         }
                         .fillMaxWidth()
-                        .widthIn(max = BottomSheetDefaults.SheetMaxWidth)
+                        .widthIn(max = maxSheetWidth)
                         .align(Alignment.BottomCenter)
                         .wrapContentHeight()
                         .heightIn(min = 96.dp, max = maxHeight)

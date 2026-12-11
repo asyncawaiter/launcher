@@ -47,6 +47,7 @@ import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
@@ -58,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -109,7 +111,9 @@ import de.mm20.launcher2.ui.component.preferences.SliderPreference
 import de.mm20.launcher2.ui.component.preferences.SwitchPreference
 import de.mm20.launcher2.ui.ktx.toDp
 import de.mm20.launcher2.ui.launcher.widgets.external.AppWidgetHost
+import de.mm20.launcher2.ui.launcher.widgets.external.LauncherAppWidgetHostView
 import de.mm20.launcher2.ui.locals.LocalDarkTheme
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.locals.LocalPreferDarkContentOverWallpaper
 import de.mm20.launcher2.ui.settings.SettingsActivity
 import de.mm20.launcher2.widgets.AppWidget
@@ -134,9 +138,11 @@ fun ConfigureWidgetSheet(
     onWidgetUpdated: (Widget) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isUnfolded = LocalIsUnfolded.current
     DismissableBottomSheet(
         expanded = expanded,
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        maxSheetWidth = if (isUnfolded && widget is AppWidget) 960.dp else BottomSheetDefaults.SheetMaxWidth,
     ) {
         Column(
             modifier = Modifier
@@ -702,6 +708,14 @@ fun ColumnScope.ConfigureAppWidget(
         return
     }
 
+    DisposableEffect(widget.config.widgetId) {
+        onDispose {
+            // Force the live widget host in the drawer/home screen to immediately re-report its
+            // actual cover/unfolded bounds after closing this configuration sheet.
+            LauncherAppWidgetHostView.invalidateReportedSize(widget.config.widgetId)
+        }
+    }
+
     Column {
         Box(
             modifier = Modifier
@@ -709,11 +723,11 @@ fun ColumnScope.ConfigureAppWidget(
                 .padding(bottom = 64.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
         ) {
-            var resizeWidth by remember {
+            var resizeWidth by remember(widget.config.width) {
                 mutableStateOf(widget.config.width?.dp ?: Dp.Unspecified)
             }
 
-            var resizeHeight by remember {
+            var resizeHeight by remember(widget.config.height) {
                 mutableStateOf(widget.config.height.dp)
             }
 
@@ -740,8 +754,8 @@ fun ColumnScope.ConfigureAppWidget(
             )
 
             val maxWidth = if (isAtLeastApiLevel(31)) {
-                widgetInfo.maxResizeWidth.takeIf { it > 0 }?.toDp() ?: Dp.Unspecified
-            } else Dp.Unspecified
+                widgetInfo.maxResizeWidth.takeIf { it > 0 }?.toDp() ?: Dp.Infinity
+            } else Dp.Infinity
 
             val maxHeight = if (isAtLeastApiLevel(31)) {
                 widgetInfo.maxResizeHeight.takeIf { it > 0 }?.toDp() ?: 2000.dp
@@ -793,6 +807,22 @@ fun ColumnScope.ConfigureAppWidget(
             Column(
                 modifier = Modifier.fillMaxWidth()
             ) {
+                SwitchPreference(
+                    title = stringResource(R.string.widget_config_appwidget_full_width),
+                    iconPadding = false,
+                    value = widget.config.width == null,
+                    onValueChanged = { fullWidth ->
+                        onWidgetUpdated(
+                            widget.copy(
+                                config = widget.config.copy(
+                                    width = if (fullWidth) null else (widget.config.width ?: 360)
+                                )
+                            )
+                        )
+                        LauncherAppWidgetHostView.invalidateReportedSize(widget.config.widgetId)
+                    }
+                )
+                HorizontalDivider()
                 SwitchPreference(
                     title = stringResource(R.string.widget_config_appwidget_borderless),
                     iconPadding = false,
