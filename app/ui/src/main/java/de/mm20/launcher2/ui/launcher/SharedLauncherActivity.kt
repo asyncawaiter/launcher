@@ -317,7 +317,8 @@ abstract class SharedLauncherActivity(
                                                 } else {
                                                     ScaffoldGesture(
                                                         component = WidgetsComponent.forTarget(
-                                                            action.target
+                                                            target = action.target,
+                                                            multiPage = gesture == Gesture.SwipeUp,
                                                         ),
                                                         animation = if (gesture.orientation == null) ScaffoldAnimation.ZoomIn else ScaffoldAnimation.Push,
                                                     )

@@ -84,7 +84,8 @@ import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 internal class WidgetsComponent(
-    private val target: WidgetScreenTarget
+    private val target: WidgetScreenTarget,
+    private val multiPage: Boolean = false,
 ) : ScaffoldComponent() {
 
     companion object {
@@ -92,15 +93,18 @@ internal class WidgetsComponent(
          * Cache for widget component instances.
          * Components are created lazily only when needed.
          */
-        private val componentCache = mutableMapOf<WidgetScreenTarget, WidgetsComponent>()
+        private val componentCache = mutableMapOf<Pair<WidgetScreenTarget, Boolean>, WidgetsComponent>()
 
         /**
-         * Get or create a WidgetsComponent for the given target.
-         * This ensures we reuse the same instance for each target.
+         * Get or create a WidgetsComponent for the given target and paging mode.
+         * Multi-page horizontal swiping is enabled only when opened via Swipe Up.
          */
-        fun forTarget(target: WidgetScreenTarget): WidgetsComponent {
-            return componentCache.getOrPut(target) {
-                WidgetsComponent(target)
+        fun forTarget(
+            target: WidgetScreenTarget,
+            multiPage: Boolean = false,
+        ): WidgetsComponent {
+            return componentCache.getOrPut(target to multiPage) {
+                WidgetsComponent(target, multiPage)
             }
         }
     }
@@ -179,8 +183,12 @@ internal class WidgetsComponent(
         val separateWidgets = useUnfoldedLayout && foldableSettings.unfoldedSeparateWidgets
 
         val coverPageCount by uiSettings.widgetDrawerPageCount.collectAsState(initial = 2)
-        val pageCount = (if (separateWidgets) foldableSettings.unfoldedWidgetDrawerPageCount else coverPageCount)
-            .coerceIn(WidgetScreenTarget.MIN_PAGES, WidgetScreenTarget.MAX_PAGES)
+        val pageCount = if (multiPage) {
+            (if (separateWidgets) foldableSettings.unfoldedWidgetDrawerPageCount else coverPageCount)
+                .coerceIn(WidgetScreenTarget.MIN_PAGES, WidgetScreenTarget.MAX_PAGES)
+        } else {
+            1
+        }
 
         val pagerState = rememberPagerState(
             initialPage = 0,
@@ -260,24 +268,76 @@ internal class WidgetsComponent(
             }
         }
 
-        val showPageIndicator = pageCount > 1 || editMode
+        val showPageIndicator = multiPage && (pageCount > 1 || editMode)
 
         Box(modifier = modifier.fillMaxSize()) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1,
-                key = { page ->
-                    "${target.name}-${if (separateWidgets) "unfolded" else "cover"}-$page"
-                },
-            ) { page ->
-                val pageScrollState = remember(page) { scrollStateFor(page) }
-                val activeParentId = target.idForPostureAndPage(isUnfolded, separateWidgets, page).toString()
-                val copySourceId = if (separateWidgets) {
-                    target.idForPostureAndPage(false, false, page).toString()
-                } else {
-                    null
+            if (multiPage) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 1,
+                    key = { page ->
+                        "${target.name}-${if (separateWidgets) "unfolded" else "cover"}-$page"
+                    },
+                ) { page ->
+                    val pageScrollState = remember(page) { scrollStateFor(page) }
+                    val activeParentId = target.idForPostureAndPage(isUnfolded, separateWidgets, page).toString()
+                    val copySourceId = if (separateWidgets) {
+                        target.idForPostureAndPage(false, false, page).toString()
+                    } else {
+                        null
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(scrollConnection)
+                            .verticalScroll(pageScrollState)
+                            .padding(horizontal = 8.dp)
+                            .padding(top = topPadding)
+                            .padding(insets)
+                            .padding(bottom = if (showPageIndicator) 44.dp else 0.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        WidgetColumn(
+                            modifier = Modifier
+                                .widthIn(max = maxWidth)
+                                .fillMaxHeight(),
+                            editMode = editMode,
+                            onEditModeChange = {
+                                scope.launch { state.lock(hideSearchBar = true) }
+                                editMode = it
+                            },
+                            parentId = activeParentId,
+                            columns = widgetColumns,
+                            columnSpacing = columnSpacing,
+                            copyFromParentId = copySourceId,
+                            pageCount = pageCount,
+                            currentPageIndex = page,
+                            onMoveWidgetToPage = { widget, destinationPage ->
+                                val targetParent = target.idForPostureAndPage(
+                                    isUnfolded,
+                                    separateWidgets,
+                                    destinationPage,
+                                )
+                                scope.launch {
+                                    widgetRepository.moveWidget(widget, targetParent)
+                                    snackbarHostState.showSnackbar(
+                                        message = context.getString(
+                                            R.string.widget_moved_to_page,
+                                            destinationPage + 1,
+                                        ),
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
+            } else {
+                val pageScrollState = remember { scrollStateFor(0) }
+                val activeParentId = target.idForPosture(isUnfolded, separateWidgets).toString()
+                val copySourceId = if (separateWidgets) target.id.toString() else null
 
                 Column(
                     modifier = Modifier
@@ -286,8 +346,7 @@ internal class WidgetsComponent(
                         .verticalScroll(pageScrollState)
                         .padding(horizontal = 8.dp)
                         .padding(top = topPadding)
-                        .padding(insets)
-                        .padding(bottom = if (showPageIndicator) 44.dp else 0.dp),
+                        .padding(insets),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     WidgetColumn(
@@ -303,25 +362,6 @@ internal class WidgetsComponent(
                         columns = widgetColumns,
                         columnSpacing = columnSpacing,
                         copyFromParentId = copySourceId,
-                        pageCount = pageCount,
-                        currentPageIndex = page,
-                        onMoveWidgetToPage = { widget, destinationPage ->
-                            val targetParent = target.idForPostureAndPage(
-                                isUnfolded,
-                                separateWidgets,
-                                destinationPage,
-                            )
-                            scope.launch {
-                                widgetRepository.moveWidget(widget, targetParent)
-                                snackbarHostState.showSnackbar(
-                                    message = context.getString(
-                                        R.string.widget_moved_to_page,
-                                        destinationPage + 1,
-                                    ),
-                                    duration = SnackbarDuration.Short,
-                                )
-                            }
-                        },
                     )
                 }
             }
@@ -365,7 +405,7 @@ internal class WidgetsComponent(
                     title = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(stringResource(R.string.menu_edit_widgets))
-                            if (pageCount > 1) {
+                            if (multiPage && pageCount > 1) {
                                 Text(
                                     text = stringResource(
                                         R.string.widget_page_counter,
@@ -392,7 +432,7 @@ internal class WidgetsComponent(
                         }
                     },
                     actions = {
-                        if (pageCount < WidgetScreenTarget.MAX_PAGES) {
+                        if (multiPage && pageCount < WidgetScreenTarget.MAX_PAGES) {
                             IconButton(onClick = { addPage() }) {
                                 Icon(
                                     painterResource(R.drawable.add_24px),
@@ -400,7 +440,7 @@ internal class WidgetsComponent(
                                 )
                             }
                         }
-                        if (pageCount > WidgetScreenTarget.MIN_PAGES) {
+                        if (multiPage && pageCount > WidgetScreenTarget.MIN_PAGES) {
                             IconButton(onClick = { requestRemoveCurrentPage() }) {
                                 Icon(
                                     painterResource(R.drawable.delete_24px),
