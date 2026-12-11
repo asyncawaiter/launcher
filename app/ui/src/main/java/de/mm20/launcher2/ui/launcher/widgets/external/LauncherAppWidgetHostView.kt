@@ -28,9 +28,9 @@ import kotlin.math.roundToInt
 
 /**
  * Custom [AppWidgetHost] that creates [LauncherAppWidgetHostView] instances
- * with proper touch/scroll handling and memoized size/color updates so
+ * with proper touch/scroll handling and debounced, memoized size/color updates so
  * interactive widgets (RemoteViews, Glance, collections, checkboxes, buttons)
- * work reliably inside Jetpack Compose without re-inflation loops.
+ * work reliably inside Jetpack Compose without flooding Android's broadcast queue.
  */
 class LauncherAppWidgetHost(
     context: Context,
@@ -62,6 +62,7 @@ class LauncherAppWidgetHostView(
     private var appliedLightBackground: Boolean? = null
     private var appliedUseThemeColors: Boolean? = null
     private var appliedColorHash: Int = 0
+    private var allowSizeReporting: Boolean = true
     private var pendingSizeReport: Runnable? = null
 
     override fun updateAppWidget(remoteViews: RemoteViews?) {
@@ -78,23 +79,39 @@ class LauncherAppWidgetHostView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) {
-            scheduleSizeSyncFromMeasuredBounds()
+        if (w > 0 && h > 0 && allowSizeReporting) {
+            scheduleSizeSyncFromMeasuredBounds(SIZE_DEBOUNCE_MS)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (width > 0 && height > 0 && allowSizeReporting) {
+            scheduleSizeSyncFromMeasuredBounds(SIZE_DEBOUNCE_MS)
         }
     }
 
     override fun onDetachedFromWindow() {
-        pendingSizeReport?.let { removeCallbacks(it) }
-        pendingSizeReport = null
+        cancelPendingSizeReport()
         super.onDetachedFromWindow()
+    }
+
+    fun setAllowSizeReporting(allow: Boolean) {
+        if (allowSizeReporting == allow) return
+        allowSizeReporting = allow
+        if (!allow) {
+            cancelPendingSizeReport()
+        } else if (isAttachedToWindow && width > 0 && height > 0) {
+            scheduleSizeSyncFromMeasuredBounds(SIZE_DEBOUNCE_MS)
+        }
     }
 
     fun applyPaddingIfChanged(paddingPx: Int) {
         if (appliedPaddingPx == paddingPx) return
         appliedPaddingPx = paddingPx
         setPadding(paddingPx, paddingPx, paddingPx, paddingPx)
-        if (width > 0 && height > 0) {
-            scheduleSizeSyncFromMeasuredBounds()
+        if (isAttachedToWindow && width > 0 && height > 0 && allowSizeReporting) {
+            scheduleSizeSyncFromMeasuredBounds(SIZE_DEBOUNCE_MS)
         }
     }
 
@@ -123,57 +140,108 @@ class LauncherAppWidgetHostView(
         }
     }
 
-    fun applyWidgetSizeIfChanged(contentWidthDp: Int, contentHeightDp: Int, force: Boolean = false) {
-        if (contentWidthDp <= 0 || contentHeightDp <= 0) return
-        val id = appWidgetId
-        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
-
-        val last = lastReportedSizeByWidgetId[id]
-        if (!force && last != null &&
-            abs(last.first - contentWidthDp) <= 1 &&
-            abs(last.second - contentHeightDp) <= 1
-        ) {
+    /**
+     * Schedules a debounced widget size sync. Always coalesces rapid changes (drag resizing,
+     * fold/unfold transitions, animations) into a single APPWIDGET_UPDATE_OPTIONS broadcast
+     * using the settled inner view bounds so the widget's BroadcastQueue never backs up.
+     */
+    fun applyWidgetSizeIfChanged(contentWidthDp: Int, contentHeightDp: Int) {
+        if (!allowSizeReporting) {
+            cancelPendingSizeReport()
             return
         }
-
-        lastReportedSizeByWidgetId[id] = contentWidthDp to contentHeightDp
-
-        val options = Bundle().apply {
-            putInt(
-                AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
-                AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
-            )
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, contentWidthDp)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, contentWidthDp)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, contentHeightDp)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, contentHeightDp)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            updateAppWidgetSize(
-                options,
-                arrayListOf(SizeF(contentWidthDp.toFloat(), contentHeightDp.toFloat())),
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            updateAppWidgetSize(options, contentWidthDp, contentHeightDp, contentWidthDp, contentHeightDp)
-        }
+        if (contentWidthDp <= 0 || contentHeightDp <= 0) return
+        scheduleSizeSync(contentWidthDp, contentHeightDp, SIZE_DEBOUNCE_MS)
     }
 
-    private fun scheduleSizeSyncFromMeasuredBounds() {
+    private fun cancelPendingSizeReport() {
         pendingSizeReport?.let { removeCallbacks(it) }
+        pendingSizeReport = null
+    }
+
+    private fun scheduleSizeSyncFromMeasuredBounds(delayMs: Long) {
+        scheduleSizeSync(fallbackWidthDp = null, fallbackHeightDp = null, delayMs = delayMs)
+    }
+
+    private fun scheduleSizeSync(
+        fallbackWidthDp: Int?,
+        fallbackHeightDp: Int?,
+        delayMs: Long,
+    ) {
+        cancelPendingSizeReport()
         val runnable = Runnable {
             pendingSizeReport = null
-            if (!isAttachedToWindow) return@Runnable
+            if (!isAttachedToWindow || !allowSizeReporting) return@Runnable
+            val id = appWidgetId
+            if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return@Runnable
+
             val density = resources.displayMetrics.density
-            if (density <= 0f) return@Runnable
-            val innerW = ((width - paddingLeft - paddingRight) / density).roundToInt()
-            val innerH = ((height - paddingTop - paddingBottom) / density).roundToInt()
-            if (innerW > 0 && innerH > 0) {
-                applyWidgetSizeIfChanged(innerW, innerH)
+            val measuredW = if (width > 0 && density > 0f) {
+                ((width - paddingLeft - paddingRight) / density).roundToInt()
+            } else {
+                fallbackWidthDp ?: 0
+            }
+            val measuredH = if (height > 0 && density > 0f) {
+                ((height - paddingTop - paddingBottom) / density).roundToInt()
+            } else {
+                fallbackHeightDp ?: 0
+            }
+            if (measuredW <= 0 || measuredH <= 0) return@Runnable
+
+            val last = lastReportedSizeByWidgetId[id]
+            if (last != null &&
+                abs(last.first - measuredW) <= 1 &&
+                abs(last.second - measuredH) <= 1
+            ) {
+                return@Runnable
+            }
+
+            // Also check system-persisted options so restarts or sheet closes don't send
+            // redundant APPWIDGET_UPDATE_OPTIONS broadcasts when dimensions already match.
+            val currentOptions = try {
+                AppWidgetManager.getInstance(context).getAppWidgetOptions(id)
+            } catch (_: Exception) {
+                null
+            }
+            if (currentOptions != null) {
+                val curMinW = currentOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, -1)
+                val curMaxW = currentOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, -1)
+                val curMinH = currentOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, -1)
+                val curMaxH = currentOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, -1)
+                if (abs(curMinW - measuredW) <= 1 &&
+                    abs(curMaxW - measuredW) <= 1 &&
+                    abs(curMinH - measuredH) <= 1 &&
+                    abs(curMaxH - measuredH) <= 1
+                ) {
+                    lastReportedSizeByWidgetId[id] = measuredW to measuredH
+                    return@Runnable
+                }
+            }
+
+            lastReportedSizeByWidgetId[id] = measuredW to measuredH
+
+            val options = Bundle().apply {
+                putInt(
+                    AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
+                    AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
+                )
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, measuredW)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, measuredW)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, measuredH)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, measuredH)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                updateAppWidgetSize(
+                    options,
+                    arrayListOf(SizeF(measuredW.toFloat(), measuredH.toFloat())),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                updateAppWidgetSize(options, measuredW, measuredH, measuredW, measuredH)
             }
         }
         pendingSizeReport = runnable
-        post(runnable)
+        postDelayed(runnable, delayMs)
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -281,12 +349,13 @@ class LauncherAppWidgetHostView(
     }
 
     companion object {
+        private const val SIZE_DEBOUNCE_MS = 280L
         private val lastReportedSizeByWidgetId = ConcurrentHashMap<Int, Pair<Int, Int>>()
         val sizeInvalidationVersion = MutableStateFlow(0L)
 
         /**
          * Clears the last reported size for [widgetId] so active hosts (e.g. after
-         * closing ConfigureWidgetSheet) immediately re-report their true unfolded/cover bounds.
+         * closing ConfigureWidgetSheet) sync once to their true settled cover/unfolded bounds.
          */
         fun invalidateReportedSize(widgetId: Int) {
             lastReportedSizeByWidgetId.remove(widgetId)

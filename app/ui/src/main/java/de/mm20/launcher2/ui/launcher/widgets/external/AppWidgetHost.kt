@@ -43,6 +43,7 @@ fun AppWidgetHost(
     borderless: Boolean = false,
     useThemeColors: Boolean = false,
     onLightBackground: Boolean = false,
+    allowSizeReporting: Boolean = true,
 ) {
     val paddingDp = if (borderless) 0 else 8
     val padding = if (borderless) 0 else paddingDp.dp.toPixels().roundToInt()
@@ -87,6 +88,7 @@ fun AppWidgetHost(
                     @Suppress("UNUSED_EXPRESSION")
                     sizeInvalidationVersion
                     if (view is LauncherAppWidgetHostView) {
+                        view.setAllowSizeReporting(allowSizeReporting)
                         view.applyLightBackgroundIfChanged(onLightBackground)
                         if (isAtLeastApiLevel(31)) {
                             val colorMapping = if (useThemeColors) getColorMapping(colorScheme) else null

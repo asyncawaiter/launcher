@@ -731,6 +731,8 @@ fun ColumnScope.ConfigureAppWidget(
                 mutableStateOf(widget.config.height.dp)
             }
 
+            var isDraggingResize by remember { mutableStateOf(false) }
+
             AppWidgetHost(
                 widgetInfo = widgetInfo,
                 widgetId = widget.config.widgetId,
@@ -750,7 +752,8 @@ fun ColumnScope.ConfigureAppWidget(
                     },
                 borderless = widget.config.borderless,
                 useThemeColors = widget.config.themeColors,
-                onLightBackground = (!LocalDarkTheme.current && widget.config.background) || LocalPreferDarkContentOverWallpaper.current
+                onLightBackground = (!LocalDarkTheme.current && widget.config.background) || LocalPreferDarkContentOverWallpaper.current,
+                allowSizeReporting = !isDraggingResize,
             )
 
             val maxWidth = if (isAtLeastApiLevel(31)) {
@@ -782,11 +785,15 @@ fun ColumnScope.ConfigureAppWidget(
                 maxWidth = maxWidth,
                 maxHeight = maxHeight,
                 snapToMeasuredWidth = true,
+                onResizeStarted = {
+                    isDraggingResize = true
+                },
                 onResize = { w, h ->
                     resizeWidth = w
                     resizeHeight = h
                 },
                 onResizeStopped = {
+                    isDraggingResize = false
                     onWidgetUpdated(
                         widget.copy(
                             config = widget.config.copy(

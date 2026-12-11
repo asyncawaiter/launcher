@@ -61,6 +61,7 @@ fun DragResizeHandle(
     snapToMeasuredHeight: Boolean = false,
     width: Dp = Dp.Unspecified,
     height: Dp = Dp.Unspecified,
+    onResizeStarted: () -> Unit = { },
     onResize: (width: Dp, height: Dp) -> Unit,
     onResizeStopped: () -> Unit = { },
 ) {
@@ -126,6 +127,7 @@ fun DragResizeHandle(
                             orientation = Orientation.Horizontal,
                             onDragStarted = {
                                 dragging = true
+                                onResizeStarted()
                             },
                             onDragStopped = {
                                 onResizeStopped()
@@ -183,6 +185,7 @@ fun DragResizeHandle(
                             orientation = Orientation.Vertical,
                             onDragStarted = {
                                 dragging = true
+                                onResizeStarted()
                             },
                             onDragStopped = {
                                 onResizeStopped()
