@@ -66,7 +66,7 @@ fun PersistentGoogleSearchBar(
     val haptic = LocalHapticFeedback.current
 
     val isDark = LocalDarkTheme.current
-    val pillShape = RoundedCornerShape(26.dp)
+    val pillShape = RoundedCornerShape(30.dp)
     val surfaceAlpha = (MaterialTheme.transparency.surface * 0.80f).coerceIn(0.56f, 0.88f)
     val baseColor = if (isDark) {
         lerp(Color(0xFF06070A), MaterialTheme.colorScheme.surfaceContainerLowest, 0.22f)
@@ -92,14 +92,14 @@ fun PersistentGoogleSearchBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 600.dp)
                 .fillMaxWidth()
-                .height(52.dp),
+                .height(60.dp),
             shape = pillShape,
             color = surfaceColor,
             border = BorderStroke(1.dp, borderColor),
@@ -117,24 +117,24 @@ fun PersistentGoogleSearchBar(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(26.dp))
                         .clickable(role = Role.Button) {
                             launchGoogleSearch(context)
                         }
-                        .padding(start = 10.dp, end = 8.dp),
+                        .padding(start = 14.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_google_g_20dp),
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(24.dp),
                         tint = Color.Unspecified,
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
                     Text(
                         text = searchDesc,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -145,20 +145,20 @@ fun PersistentGoogleSearchBar(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
                         .width(1.dp)
-                        .height(20.dp)
+                        .height(24.dp)
                         .background(dividerColor)
                 )
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Gemini Voice Mode button (subtle tonal accent circle)
+                    // Gemini Voice Mode button (generous 48dp touch target)
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f))
                             .semantics { contentDescription = geminiDesc }
                             .combinedClickable(
                                 role = Role.Button,
@@ -173,16 +173,20 @@ fun PersistentGoogleSearchBar(
                         Icon(
                             painter = painterResource(R.drawable.ic_gemini_voice_20dp),
                             contentDescription = geminiDesc,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
 
-                    // Google Lens button
+                    // Google Lens button (generous 48dp touch target)
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
+                            .background(
+                                if (isDark) Color.White.copy(alpha = 0.06f)
+                                else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
+                            )
                             .semantics { contentDescription = lensDesc }
                             .clickable(role = Role.Button) {
                                 launchGoogleLens(context)
@@ -192,7 +196,7 @@ fun PersistentGoogleSearchBar(
                         Icon(
                             painter = painterResource(R.drawable.ic_google_lens_20dp),
                             contentDescription = lensDesc,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

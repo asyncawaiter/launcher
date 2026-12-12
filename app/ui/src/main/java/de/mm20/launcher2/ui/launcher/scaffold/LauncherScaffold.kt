@@ -1144,7 +1144,7 @@ internal fun LauncherScaffold(
             0f
         }
         val deckProgress = if (activeScope != CommandScope.All && !isImeVisible) 1f else imeProgress
-        val deckTargetHeight = if (searchQuery.isNotBlank()) 98.dp else 54.dp
+        val deckTargetHeight = if (searchQuery.isNotBlank()) 110.dp else 60.dp
 
         val filterBarHeight by animateDpAsState(if (isFilterBarVisible) deckProgress * deckTargetHeight else 0.dp)
 

@@ -440,7 +440,7 @@ fun ContactItem(
                         )
                     }
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (primaryPhone != null) {
@@ -448,7 +448,7 @@ fun ContactItem(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable {
                                         viewModel.reportUsage(contact)
@@ -463,7 +463,7 @@ fun ContactItem(
                                     painter = painterResource(R.drawable.call_20px),
                                     contentDescription = "Call",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(7.dp),
+                                    modifier = Modifier.padding(9.dp),
                                 )
                             }
 
@@ -473,7 +473,7 @@ fun ContactItem(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(40.dp)
                                         .clip(CircleShape)
                                         .clickable {
                                             viewModel.reportUsage(contact)
@@ -496,14 +496,14 @@ fun ContactItem(
                                         AsyncImage(
                                             model = whatsAppIcon,
                                             contentDescription = "WhatsApp",
-                                            modifier = Modifier.padding(6.dp),
+                                            modifier = Modifier.padding(8.dp),
                                         )
                                     } else {
                                         Icon(
                                             painter = painterResource(R.drawable.sms_24px),
                                             contentDescription = "WhatsApp",
                                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(7.dp),
+                                            modifier = Modifier.padding(9.dp),
                                         )
                                     }
                                 }
@@ -513,7 +513,7 @@ fun ContactItem(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable {
                                         viewModel.reportUsage(contact)
@@ -528,7 +528,7 @@ fun ContactItem(
                                     painter = painterResource(R.drawable.sms_24px),
                                     contentDescription = "SMS",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(7.dp),
+                                    modifier = Modifier.padding(9.dp),
                                 )
                             }
 
@@ -537,7 +537,7 @@ fun ContactItem(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(40.dp)
                                         .clip(CircleShape)
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -548,7 +548,7 @@ fun ContactItem(
                                         painter = painterResource(R.drawable.content_copy_24px),
                                         contentDescription = "Copy number",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(7.dp),
+                                        modifier = Modifier.padding(9.dp),
                                     )
                                 }
                             }
@@ -557,7 +557,7 @@ fun ContactItem(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable {
                                         viewModel.reportUsage(contact)
@@ -570,7 +570,7 @@ fun ContactItem(
                                     painter = painterResource(R.drawable.mail_24px),
                                     contentDescription = "Email",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(7.dp),
+                                    modifier = Modifier.padding(9.dp),
                                 )
                             }
                         }

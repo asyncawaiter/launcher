@@ -197,7 +197,7 @@ private fun ScopePill(
 
     Surface(
         modifier = modifier
-            .height(38.dp)
+            .height(44.dp)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
@@ -213,13 +213,13 @@ private fun ScopePill(
                 Icon(
                     painter = painterResource(scope.iconRes),
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                     tint = if (selected) MaterialTheme.colorScheme.primary else contentColor,
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(scope.labelRes),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = contentColor,
                     maxLines = 1,
@@ -229,7 +229,7 @@ private fun ScopePill(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (count > 99) "99+" else count.toString(),
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -248,15 +248,15 @@ private fun ScopePill(
                     Icon(
                         painter = painterResource(scope.iconRes),
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = if (selected) MaterialTheme.colorScheme.primary else contentColor,
                     )
                     if (count > 0) {
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
                             text = if (count > 9) "9+" else count.toString(),
-                            fontSize = 9.sp,
-                            lineHeight = 10.sp,
+                            fontSize = 10.sp,
+                            lineHeight = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -264,8 +264,8 @@ private fun ScopePill(
                 }
                 Text(
                     text = stringResource(scope.labelRes),
-                    fontSize = 10.sp,
-                    lineHeight = 11.sp,
+                    fontSize = 10.5.sp,
+                    lineHeight = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = contentColor,
                     maxLines = 1,
@@ -295,7 +295,7 @@ private fun DispatchPill(
 
     Surface(
         modifier = modifier
-            .height(34.dp)
+            .height(40.dp)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
@@ -317,13 +317,13 @@ private fun DispatchPill(
             Icon(
                 painter = painterResource(target.iconRes),
                 contentDescription = target.label,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(if (isUnfolded) 17.dp else 15.dp),
                 tint = if (target.tintUnspecified) Color.Unspecified else MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.width(if (isUnfolded) 5.dp else 3.dp))
             Text(
                 text = if (isUnfolded) target.label else target.shortLabel,
-                fontSize = if (isUnfolded) 11.5.sp else 10.sp,
+                fontSize = if (isUnfolded) 12.sp else 10.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = fg,
                 maxLines = 1,

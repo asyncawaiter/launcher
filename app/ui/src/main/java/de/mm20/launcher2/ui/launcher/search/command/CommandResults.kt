@@ -655,14 +655,14 @@ fun LazyListScope.QuickContactsCard(
                             )
                         }
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable { contact.call(context) },
                             ) {
@@ -670,7 +670,7 @@ fun LazyListScope.QuickContactsCard(
                                     painter = painterResource(R.drawable.call_20px),
                                     contentDescription = "Call",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(7.dp),
+                                    modifier = Modifier.padding(9.dp),
                                 )
                             }
                             if (whatsAppIcon != null) {
@@ -678,14 +678,14 @@ fun LazyListScope.QuickContactsCard(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(40.dp)
                                         .clip(CircleShape)
                                         .clickable { contact.whatsApp(context) },
                                 ) {
                                     AsyncImage(
                                         model = whatsAppIcon,
                                         contentDescription = "WhatsApp",
-                                        modifier = Modifier.padding(6.dp),
+                                        modifier = Modifier.padding(8.dp),
                                     )
                                 }
                             }
@@ -693,7 +693,7 @@ fun LazyListScope.QuickContactsCard(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable { contact.sms(context) },
                             ) {
@@ -701,7 +701,7 @@ fun LazyListScope.QuickContactsCard(
                                     painter = painterResource(R.drawable.sms_24px),
                                     contentDescription = "SMS",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(7.dp),
+                                    modifier = Modifier.padding(9.dp),
                                 )
                             }
                         }
