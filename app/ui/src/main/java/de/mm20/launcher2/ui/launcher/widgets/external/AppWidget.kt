@@ -32,6 +32,7 @@ import de.mm20.launcher2.widgets.MusicWidget
 import de.mm20.launcher2.widgets.NotesWidget
 import de.mm20.launcher2.widgets.WeatherWidget
 import de.mm20.launcher2.widgets.Widget
+import de.mm20.launcher2.widgets.WidgetTheme
 
 @Composable
 fun AppWidget(
@@ -41,8 +42,11 @@ fun AppWidget(
 ) {
     val context = LocalContext.current
 
-    val lightBackground =
-        if (widget.config.background) !LocalDarkTheme.current else LocalPreferDarkContentOverWallpaper.current
+    val lightBackground = when (widget.config.theme) {
+        WidgetTheme.Dark -> false
+        WidgetTheme.Light -> true
+        WidgetTheme.Auto -> if (widget.config.background) !LocalDarkTheme.current else LocalPreferDarkContentOverWallpaper.current
+    }
 
     val widgetInfo = remember(widget.config.widgetId) {
         AppWidgetManager.getInstance(context)
@@ -102,6 +106,7 @@ fun AppWidget(
                 borderless = widget.config.borderless,
                 useThemeColors = widget.config.themeColors,
                 onLightBackground = lightBackground,
+                widgetTheme = widget.config.theme,
             )
         }
     }

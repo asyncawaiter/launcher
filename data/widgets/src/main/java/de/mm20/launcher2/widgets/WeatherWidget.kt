@@ -10,12 +10,19 @@ import java.util.UUID
 @Serializable
 data class WeatherWidgetConfig(
     val showForecast: Boolean = true,
+    val theme: WidgetTheme = WidgetTheme.Auto,
 )
 
 data class WeatherWidget(
     override val id: UUID,
     val config: WeatherWidgetConfig = WeatherWidgetConfig(),
 ) : Widget() {
+
+    override val theme: WidgetTheme
+        get() = config.theme
+
+    override fun withTheme(theme: WidgetTheme): WeatherWidget =
+        copy(config = config.copy(theme = theme))
 
     override fun toDatabaseEntity(): PartialWidgetEntity {
         return PartialWidgetEntity(

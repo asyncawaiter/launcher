@@ -19,12 +19,19 @@ data class NotesWidgetConfig(
      * If false, a conflict resolver will be shown if the note content differs from the file content.
      */
     val lastSyncSuccessful: Boolean = false,
+    val theme: WidgetTheme = WidgetTheme.Auto,
 )
 
 data class NotesWidget(
     override val id: UUID,
     val config: NotesWidgetConfig = NotesWidgetConfig(),
 ) : Widget() {
+
+    override val theme: WidgetTheme
+        get() = config.theme
+
+    override fun withTheme(theme: WidgetTheme): NotesWidget =
+        copy(config = config.copy(theme = theme))
 
     override fun toDatabaseEntity(): PartialWidgetEntity {
         return PartialWidgetEntity(

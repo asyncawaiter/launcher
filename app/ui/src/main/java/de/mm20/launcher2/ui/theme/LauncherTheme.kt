@@ -1,10 +1,13 @@
 package de.mm20.launcher2.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import de.mm20.launcher2.preferences.ui.UiSettings
@@ -16,9 +19,38 @@ import de.mm20.launcher2.ui.theme.shapes.shapesOf
 import de.mm20.launcher2.ui.theme.transparency.LocalTransparencyScheme
 import de.mm20.launcher2.ui.theme.transparency.transparencySchemeOf
 import de.mm20.launcher2.ui.theme.typography.typographyOf
+import de.mm20.launcher2.widgets.WidgetTheme
 import kotlinx.coroutines.flow.flatMapLatest
 import org.koin.compose.koinInject
 import de.mm20.launcher2.preferences.ColorScheme as ColorSchemePref
+
+val LocalLightColorScheme = compositionLocalOf<ColorScheme?> { null }
+val LocalDarkColorScheme = compositionLocalOf<ColorScheme?> { null }
+
+@Composable
+fun WidgetThemeOverride(
+    theme: WidgetTheme,
+    content: @Composable () -> Unit,
+) {
+    val overrideScheme = when (theme) {
+        WidgetTheme.Auto -> null
+        WidgetTheme.Light -> LocalLightColorScheme.current
+        WidgetTheme.Dark -> LocalDarkColorScheme.current
+    }
+    if (overrideScheme == null) {
+        content()
+        return
+    }
+    val overrideDark = theme == WidgetTheme.Dark
+    CompositionLocalProvider(LocalDarkTheme provides overrideDark) {
+        MaterialTheme(
+            colorScheme = overrideScheme,
+            typography = MaterialTheme.typography,
+            shapes = MaterialTheme.shapes,
+            content = content,
+        )
+    }
+}
 
 
 @Composable
@@ -62,11 +94,9 @@ fun LauncherTheme(
         return
     }
 
-    val colorScheme = if (darkTheme) {
-        darkColorSchemeOf(themeColors!!)
-    } else {
-        lightColorSchemeOf(themeColors!!)
-    }
+    val lightScheme = lightColorSchemeOf(themeColors!!)
+    val darkScheme = darkColorSchemeOf(themeColors!!)
+    val colorScheme = if (darkTheme) darkScheme else lightScheme
 
     val shapes = shapesOf(themeShapes!!)
     val typography = typographyOf(themeTypography!!)
@@ -76,6 +106,8 @@ fun LauncherTheme(
 
     CompositionLocalProvider(
         LocalDarkTheme provides darkTheme,
+        LocalLightColorScheme provides lightScheme,
+        LocalDarkColorScheme provides darkScheme,
         LocalTransparencyScheme provides transparencyScheme,
     ) {
         MaterialExpressiveTheme(

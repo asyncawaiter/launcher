@@ -43,6 +43,8 @@ import de.mm20.launcher2.ui.launcher.widgets.favorites.AppsWidget
 import de.mm20.launcher2.ui.launcher.widgets.music.MusicWidget
 import de.mm20.launcher2.ui.launcher.widgets.notes.NotesWidget
 import de.mm20.launcher2.ui.launcher.widgets.weather.WeatherWidget
+import de.mm20.launcher2.ui.locals.LocalDarkTheme
+import de.mm20.launcher2.ui.theme.WidgetThemeOverride
 import de.mm20.launcher2.ui.theme.transparency.transparency
 import de.mm20.launcher2.widgets.AppWidget
 import de.mm20.launcher2.widgets.CalendarWidget
@@ -51,6 +53,7 @@ import de.mm20.launcher2.widgets.MusicWidget
 import de.mm20.launcher2.widgets.NotesWidget
 import de.mm20.launcher2.widgets.WeatherWidget
 import de.mm20.launcher2.widgets.Widget
+import de.mm20.launcher2.widgets.WidgetTheme
 
 @Composable
 fun WidgetItem(
@@ -74,16 +77,25 @@ fun WidgetItem(
     var isDragged by remember { mutableStateOf(false) }
     val elevation by animateDpAsState(if (isDragged) 8.dp else 0.dp)
 
+    val parentDarkTheme = LocalDarkTheme.current
+    val isOppositeThemeOverride = (widget.theme == WidgetTheme.Dark && !parentDarkTheme) ||
+        (widget.theme == WidgetTheme.Light && parentDarkTheme)
+    val targetOpacity = when {
+        widget is AppWidget && !widget.config.background && !editMode -> 0f
+        isOppositeThemeOverride -> maxOf(MaterialTheme.transparency.surface, 0.96f)
+        else -> MaterialTheme.transparency.surface
+    }
     val backgroundOpacity by animateFloatAsState(
-        if (widget is AppWidget && !widget.config.background && !editMode) 0f else MaterialTheme.transparency.surface,
+        targetOpacity,
         label = "widgetCardBackgroundOpacity",
     )
 
-    LauncherCard(
-        modifier = modifier.zIndex(if (isDragged) 1f else 0f),
-        elevation = elevation,
-        backgroundOpacity = backgroundOpacity,
-    ) {
+    WidgetThemeOverride(theme = widget.theme) {
+        LauncherCard(
+            modifier = modifier.zIndex(if (isDragged) 1f else 0f),
+            elevation = elevation,
+            backgroundOpacity = backgroundOpacity,
+        ) {
         Column {
             AnimatedVisibility(editMode) {
                 Row(
@@ -196,6 +208,7 @@ fun WidgetItem(
                     }
                 }
             }
+        }
         }
     }
     ConfigureWidgetSheet(

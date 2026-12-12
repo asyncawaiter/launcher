@@ -116,6 +116,7 @@ import de.mm20.launcher2.ui.locals.LocalDarkTheme
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.locals.LocalPreferDarkContentOverWallpaper
 import de.mm20.launcher2.ui.settings.SettingsActivity
+import de.mm20.launcher2.ui.theme.WidgetThemeOverride
 import de.mm20.launcher2.widgets.AppWidget
 import de.mm20.launcher2.widgets.AppsWidget
 import de.mm20.launcher2.widgets.CalendarWidget
@@ -123,6 +124,7 @@ import de.mm20.launcher2.widgets.MusicWidget
 import de.mm20.launcher2.widgets.NotesWidget
 import de.mm20.launcher2.widgets.WeatherWidget
 import de.mm20.launcher2.widgets.Widget
+import de.mm20.launcher2.widgets.WidgetTheme
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
@@ -158,6 +160,13 @@ fun ConfigureWidgetSheet(
                 is AppsWidget -> ConfigureFavoritesWidget(widget, onWidgetUpdated)
                 is MusicWidget -> ConfigureMusicWidget(widget, onWidgetUpdated)
                 is NotesWidget -> ConfigureNotesWidget(widget, onWidgetUpdated)
+            }
+            if (widget !is AppWidget) {
+                WidgetThemeSection(
+                    modifier = Modifier.padding(top = 16.dp),
+                    theme = widget.theme,
+                    onThemeChanged = { onWidgetUpdated(widget.withTheme(it)) },
+                )
             }
         }
 
@@ -717,99 +726,126 @@ fun ColumnScope.ConfigureAppWidget(
     }
 
     Column {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 64.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
-        ) {
-            var resizeWidth by remember(widget.config.width) {
-                mutableStateOf(widget.config.width?.dp ?: Dp.Unspecified)
+        WidgetThemeOverride(theme = widget.config.theme) {
+            val previewLightBackground = when (widget.config.theme) {
+                WidgetTheme.Dark -> false
+                WidgetTheme.Light -> true
+                WidgetTheme.Auto -> (!LocalDarkTheme.current && widget.config.background) || LocalPreferDarkContentOverWallpaper.current
             }
-
-            var resizeHeight by remember(widget.config.height) {
-                mutableStateOf(widget.config.height.dp)
-            }
-
-            var isDraggingResize by remember { mutableStateOf(false) }
-
-            AppWidgetHost(
-                widgetInfo = widgetInfo,
-                widgetId = widget.config.widgetId,
+            Box(
                 modifier = Modifier
-                    .clip(MaterialTheme.shapes.medium)
-                    .then(
-                        if (resizeWidth.isUnspecified) Modifier.fillMaxWidth()
-                        else Modifier.width(resizeWidth)
+                    .fillMaxWidth()
+                    .padding(bottom = 64.dp)
+                    .background(
+                        if (widget.config.background) MaterialTheme.colorScheme.surface
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        MaterialTheme.shapes.medium,
                     )
-                    .height(resizeHeight)
-                    .align(Alignment.TopCenter)
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val event = awaitFirstDown(pass = PointerEventPass.Initial)
-                            event.consume()
-                        }
+            ) {
+                var resizeWidth by remember(widget.config.width) {
+                    mutableStateOf(widget.config.width?.dp ?: Dp.Unspecified)
+                }
+
+                var resizeHeight by remember(widget.config.height) {
+                    mutableStateOf(widget.config.height.dp)
+                }
+
+                var isDraggingResize by remember { mutableStateOf(false) }
+
+                AppWidgetHost(
+                    widgetInfo = widgetInfo,
+                    widgetId = widget.config.widgetId,
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.medium)
+                        .then(
+                            if (resizeWidth.isUnspecified) Modifier.fillMaxWidth()
+                            else Modifier.width(resizeWidth)
+                        )
+                        .height(resizeHeight)
+                        .align(Alignment.TopCenter)
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val event = awaitFirstDown(pass = PointerEventPass.Initial)
+                                event.consume()
+                            }
+                        },
+                    borderless = widget.config.borderless,
+                    useThemeColors = widget.config.themeColors,
+                    onLightBackground = previewLightBackground,
+                    allowSizeReporting = !isDraggingResize,
+                    widgetTheme = widget.config.theme,
+                )
+
+                val maxWidth = if (isAtLeastApiLevel(31)) {
+                    widgetInfo.maxResizeWidth.takeIf { it > 0 }?.toDp() ?: Dp.Infinity
+                } else Dp.Infinity
+
+                val maxHeight = if (isAtLeastApiLevel(31)) {
+                    widgetInfo.maxResizeHeight.takeIf { it > 0 }?.toDp() ?: 2000.dp
+                } else 2000.dp
+
+                val minWidth = if (widgetInfo.minResizeWidth in 1..widgetInfo.minWidth) {
+                    widgetInfo.minResizeWidth.toDp()
+                } else {
+                    widgetInfo.minWidth.toDp()
+                }
+
+                val minHeight = if (widgetInfo.minResizeHeight in 1..widgetInfo.minHeight) {
+                    widgetInfo.minResizeHeight.toDp()
+                } else {
+                    widgetInfo.minHeight.toDp()
+                }
+
+                DragResizeHandle(
+                    alignment = Alignment.TopCenter,
+                    height = resizeHeight,
+                    width = resizeWidth,
+                    minWidth = minWidth,
+                    minHeight = minHeight,
+                    maxWidth = maxWidth,
+                    maxHeight = maxHeight,
+                    snapToMeasuredWidth = true,
+                    onResizeStarted = {
+                        isDraggingResize = true
                     },
-                borderless = widget.config.borderless,
-                useThemeColors = widget.config.themeColors,
-                onLightBackground = (!LocalDarkTheme.current && widget.config.background) || LocalPreferDarkContentOverWallpaper.current,
-                allowSizeReporting = !isDraggingResize,
-            )
-
-            val maxWidth = if (isAtLeastApiLevel(31)) {
-                widgetInfo.maxResizeWidth.takeIf { it > 0 }?.toDp() ?: Dp.Infinity
-            } else Dp.Infinity
-
-            val maxHeight = if (isAtLeastApiLevel(31)) {
-                widgetInfo.maxResizeHeight.takeIf { it > 0 }?.toDp() ?: 2000.dp
-            } else 2000.dp
-
-            val minWidth = if (widgetInfo.minResizeWidth in 1..widgetInfo.minWidth) {
-                widgetInfo.minResizeWidth.toDp()
-            } else {
-                widgetInfo.minWidth.toDp()
-            }
-
-            val minHeight = if (widgetInfo.minResizeHeight in 1..widgetInfo.minHeight) {
-                widgetInfo.minResizeHeight.toDp()
-            } else {
-                widgetInfo.minHeight.toDp()
-            }
-
-            DragResizeHandle(
-                alignment = Alignment.TopCenter,
-                height = resizeHeight,
-                width = resizeWidth,
-                minWidth = minWidth,
-                minHeight = minHeight,
-                maxWidth = maxWidth,
-                maxHeight = maxHeight,
-                snapToMeasuredWidth = true,
-                onResizeStarted = {
-                    isDraggingResize = true
-                },
-                onResize = { w, h ->
-                    resizeWidth = w
-                    resizeHeight = h
-                },
-                onResizeStopped = {
-                    isDraggingResize = false
-                    onWidgetUpdated(
-                        widget.copy(
-                            config = widget.config.copy(
-                                height = resizeHeight.value.roundToInt(),
-                                width = resizeWidth.takeIf { it != Dp.Unspecified }?.value?.roundToInt()
+                    onResize = { w, h ->
+                        resizeWidth = w
+                        resizeHeight = h
+                    },
+                    onResizeStopped = {
+                        isDraggingResize = false
+                        onWidgetUpdated(
+                            widget.copy(
+                                config = widget.config.copy(
+                                    height = resizeHeight.value.roundToInt(),
+                                    width = resizeWidth.takeIf { it != Dp.Unspecified }?.value?.roundToInt()
+                                )
                             )
                         )
-                    )
-                }
-            )
+                    }
+                )
+            }
         }
     }
 
     Column(
         modifier = Modifier.padding(horizontal = 8.dp)
     ) {
+        WidgetThemeSection(
+            modifier = Modifier.padding(bottom = 12.dp),
+            theme = widget.config.theme,
+            onThemeChanged = { newTheme ->
+                val enableBackground = newTheme != WidgetTheme.Auto && !widget.config.background
+                onWidgetUpdated(
+                    widget.copy(
+                        config = widget.config.copy(
+                            theme = newTheme,
+                            background = if (enableBackground) true else widget.config.background,
+                        )
+                    )
+                )
+            },
+        )
         OutlinedCard {
             Column(
                 modifier = Modifier.fillMaxWidth()
@@ -1146,4 +1182,82 @@ fun formatLinkedFileUri(uri: Uri?): String {
         return uri.lastPathSegment ?: ""
     }
     return uri.toString()
+}
+
+@Composable
+private fun WidgetThemeSection(
+    theme: WidgetTheme,
+    onThemeChanged: (WidgetTheme) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedCard(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.widget_config_theme),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.widget_config_theme_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                ToggleButton(
+                    modifier = Modifier.weight(1f),
+                    checked = theme == WidgetTheme.Auto,
+                    onCheckedChange = { if (it) onThemeChanged(WidgetTheme.Auto) },
+                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.auto_awesome_20dp),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = ToggleButtonDefaults.IconSpacing)
+                            .size(ToggleButtonDefaults.IconSize),
+                    )
+                    Text(stringResource(R.string.widget_config_theme_auto))
+                }
+                ToggleButton(
+                    modifier = Modifier.weight(1f),
+                    checked = theme == WidgetTheme.Light,
+                    onCheckedChange = { if (it) onThemeChanged(WidgetTheme.Light) },
+                    shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.light_mode_24px),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = ToggleButtonDefaults.IconSpacing)
+                            .size(ToggleButtonDefaults.IconSize),
+                    )
+                    Text(stringResource(R.string.widget_config_theme_light))
+                }
+                ToggleButton(
+                    modifier = Modifier.weight(1f),
+                    checked = theme == WidgetTheme.Dark,
+                    onCheckedChange = { if (it) onThemeChanged(WidgetTheme.Dark) },
+                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.dark_mode_24px),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = ToggleButtonDefaults.IconSpacing)
+                            .size(ToggleButtonDefaults.IconSize),
+                    )
+                    Text(stringResource(R.string.widget_config_theme_dark))
+                }
+            }
+        }
+    }
 }

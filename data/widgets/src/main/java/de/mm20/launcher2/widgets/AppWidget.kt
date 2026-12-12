@@ -21,12 +21,19 @@ data class AppWidgetConfig(
     val borderless: Boolean = false,
     val background: Boolean = true,
     val themeColors: Boolean = true,
+    val theme: WidgetTheme = WidgetTheme.Auto,
 )
 
 data class AppWidget(
     override val id: UUID,
     val config: AppWidgetConfig,
 ) : Widget() {
+
+    override val theme: WidgetTheme
+        get() = config.theme
+
+    override fun withTheme(theme: WidgetTheme): AppWidget =
+        copy(config = config.copy(theme = theme))
 
     override fun toDatabaseEntity(): PartialWidgetEntity {
         return PartialWidgetEntity(

@@ -1225,4 +1225,9 @@
     <string name="google_bar_app_unavailable">Google app is not available on this device</string>
     <string name="preference_home_google_bar">Persistent Google search bar</string>
     <string name="preference_home_google_bar_summary">Show a sleek Google Search, Gemini Voice, and Lens bar at the bottom of the home screen</string>
+    <string name="widget_config_theme">Widget theme</string>
+    <string name="widget_config_theme_summary">Override this widget\'s background and theme independently of the launcher</string>
+    <string name="widget_config_theme_auto">Auto</string>
+    <string name="widget_config_theme_light">Light</string>
+    <string name="widget_config_theme_dark">Dark</string>
 </resources>

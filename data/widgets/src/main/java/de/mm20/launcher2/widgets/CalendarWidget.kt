@@ -19,11 +19,17 @@ data class CalendarWidgetConfig(
     val completedTasks: Boolean = true,
     val upcomingEventsCount: Int = 3,
     val upcomingTaskCount: Int = 3,
+    val theme: WidgetTheme = WidgetTheme.Auto,
 )
 data class CalendarWidget(
     override val id: UUID,
     val config: CalendarWidgetConfig = CalendarWidgetConfig(),
 ) : Widget() {
+    override val theme: WidgetTheme
+        get() = config.theme
+
+    override fun withTheme(theme: WidgetTheme): CalendarWidget =
+        copy(config = config.copy(theme = theme))
     override fun toDatabaseEntity(): PartialWidgetEntity {
         return PartialWidgetEntity(
             id = id,

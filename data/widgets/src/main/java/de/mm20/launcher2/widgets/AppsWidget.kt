@@ -14,12 +14,19 @@ data class FavoritesWidgetConfig(
     val compactTags: Boolean = false,
     val tagList: List<String> = emptyList(),
     val skipRows: Int = 0,
+    val theme: WidgetTheme = WidgetTheme.Auto,
 )
 
 data class AppsWidget(
     override val id: UUID,
     val config: FavoritesWidgetConfig = FavoritesWidgetConfig(),
 ) : Widget() {
+
+    override val theme: WidgetTheme
+        get() = config.theme
+
+    override fun withTheme(theme: WidgetTheme): AppsWidget =
+        copy(config = config.copy(theme = theme))
 
     override fun toDatabaseEntity(): PartialWidgetEntity {
         return PartialWidgetEntity(

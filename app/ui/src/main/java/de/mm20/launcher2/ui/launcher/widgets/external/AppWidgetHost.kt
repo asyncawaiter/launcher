@@ -1,6 +1,7 @@
 package de.mm20.launcher2.ui.launcher.widgets.external
 
 import android.appwidget.AppWidgetProviderInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
@@ -32,6 +33,7 @@ import androidx.core.view.setPadding
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
 import de.mm20.launcher2.ui.base.LocalAppWidgetHost
 import de.mm20.launcher2.ui.ktx.toPixels
+import de.mm20.launcher2.widgets.WidgetTheme
 import palettes.TonalPalette
 import kotlin.math.roundToInt
 
@@ -44,6 +46,7 @@ fun AppWidgetHost(
     useThemeColors: Boolean = false,
     onLightBackground: Boolean = false,
     allowSizeReporting: Boolean = true,
+    widgetTheme: WidgetTheme = WidgetTheme.Auto,
 ) {
     val paddingDp = if (borderless) 0 else 8
     val padding = if (borderless) 0 else paddingDp.dp.toPixels().roundToInt()
@@ -72,14 +75,28 @@ fun AppWidgetHost(
     ) {
         val contentWidthDp = (maxWidth.value.roundToInt() - paddingDp * 2).coerceAtLeast(1)
         val contentHeightDp = (maxHeight.value.roundToInt() - paddingDp * 2).coerceAtLeast(1)
-        key(widgetId) {
+        key(widgetId, widgetTheme) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
-                    // Must use applicationContext so AppCompatActivity's LayoutInflater does NOT
-                    // swap RemoteViews ImageView/TextView for AppCompatImageView/AppCompatTextView
-                    // (which lack @RemotableViewMethod and crash RemoteViews inflation).
-                    val view = appWidgetHost.createView(viewContext.applicationContext, widgetId, widgetInfo)
+                    // Must use applicationContext (or a ConfigurationContext derived from it) so
+                    // AppCompatActivity's LayoutInflater does NOT swap RemoteViews ImageView/TextView
+                    // for AppCompatImageView/AppCompatTextView (which crash RemoteViews inflation).
+                    val baseContext = viewContext.applicationContext
+                    val hostContext = when (widgetTheme) {
+                        WidgetTheme.Auto -> baseContext
+                        WidgetTheme.Dark, WidgetTheme.Light -> {
+                            val config = Configuration(baseContext.resources.configuration)
+                            val nightMask = if (widgetTheme == WidgetTheme.Dark) {
+                                Configuration.UI_MODE_NIGHT_YES
+                            } else {
+                                Configuration.UI_MODE_NIGHT_NO
+                            }
+                            config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMask
+                            baseContext.createConfigurationContext(config)
+                        }
+                    }
+                    val view = appWidgetHost.createView(hostContext, widgetId, widgetInfo)
                     enableNestedScroll(view)
                     return@AndroidView view
                 },

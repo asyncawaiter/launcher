@@ -8,13 +8,19 @@ import java.util.UUID
 
 @Serializable
 data class MusicWidgetConfig(
-    val interactiveProgressBar: Boolean = false
+    val interactiveProgressBar: Boolean = false,
+    val theme: WidgetTheme = WidgetTheme.Auto,
 )
 
 data class MusicWidget(
     override val id: UUID,
     val config: MusicWidgetConfig = MusicWidgetConfig(),
 ) : Widget() {
+    override val theme: WidgetTheme
+        get() = config.theme
+
+    override fun withTheme(theme: WidgetTheme): MusicWidget =
+        copy(config = config.copy(theme = theme))
     override fun toDatabaseEntity(): PartialWidgetEntity {
         return PartialWidgetEntity(
             id = id,

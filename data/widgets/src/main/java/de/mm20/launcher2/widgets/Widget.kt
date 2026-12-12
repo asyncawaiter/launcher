@@ -4,12 +4,23 @@ import android.content.Context
 import de.mm20.launcher2.database.entities.PartialWidgetEntity
 import de.mm20.launcher2.database.entities.WidgetEntity
 import de.mm20.launcher2.ktx.decodeFromStringOrNull
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
+
+@Serializable
+enum class WidgetTheme {
+    @SerialName("auto") Auto,
+    @SerialName("light") Light,
+    @SerialName("dark") Dark,
+}
 
 sealed class Widget {
 
     abstract val id: UUID
+    abstract val theme: WidgetTheme
+    abstract fun withTheme(theme: WidgetTheme): Widget
     internal fun toDatabaseEntity(position: Int, parentId: UUID? = null): WidgetEntity {
         return toDatabaseEntity().let {
             WidgetEntity(
