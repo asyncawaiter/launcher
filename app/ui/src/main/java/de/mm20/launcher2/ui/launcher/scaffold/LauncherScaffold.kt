@@ -129,6 +129,8 @@ import de.mm20.launcher2.ui.launcher.scaffold.animation.ZoomInScaffoldAnimationC
 import de.mm20.launcher2.ui.launcher.scaffold.components.ScaffoldComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.SearchComponent
 import de.mm20.launcher2.ui.launcher.search.SearchVM
+import de.mm20.launcher2.ui.launcher.search.command.CommandScope
+import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertEngine
 import de.mm20.launcher2.ui.launcher.search.filters.KeyboardFilterBar
 import de.mm20.launcher2.ui.launcher.searchbar.LauncherSearchBar
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
@@ -1121,11 +1123,15 @@ internal fun LauncherScaffold(
             else 104.dp
         )
 
-        val isFilterBarVisible =
+        val activeScope by searchVM.activeScope
+        val searchQuery by searchVM.searchQuery
+        val rawNotifications by searchVM.activeNotifications.collectAsState(emptyList())
+        val isSearchPageOpen =
             (state.currentProgress == 1f && state.currentComponent is SearchComponent ||
-                    state.currentProgress == 0f && config.homeComponent is SearchComponent) &&
-                    filterBar && WindowInsets.isImeVisible
+                    state.currentProgress == 0f && config.homeComponent is SearchComponent)
 
+        val isFilterBarVisible =
+            isSearchPageOpen && filterBar && (WindowInsets.isImeVisible || activeScope != CommandScope.All)
 
         val imeCurrent = WindowInsets.ime.getBottom(LocalDensity.current).toFloat()
         val imeSource = WindowInsets.imeAnimationSource.getBottom(LocalDensity.current).toFloat()
@@ -1133,8 +1139,10 @@ internal fun LauncherScaffold(
         val imeProgress = (imeCurrent /
                 (imeSource - imeTarget).absoluteValue.coerceAtLeast(imeCurrent))
             .coerceIn(0f, 1f)
+        val deckProgress = if (activeScope != CommandScope.All && !WindowInsets.isImeVisible) 1f else imeProgress
+        val deckTargetHeight = if (searchQuery.isNotBlank()) 98.dp else 54.dp
 
-        val filterBarHeight by animateDpAsState(if (isFilterBarVisible) imeProgress * 50.dp else 0.dp)
+        val filterBarHeight by animateDpAsState(if (isFilterBarVisible) deckProgress * deckTargetHeight else 0.dp)
 
         LaunchedEffect(state) {
             config.homeComponent.onPreActivate(state)
@@ -1461,17 +1469,31 @@ internal fun LauncherScaffold(
                 )
             }
             if (isFilterBarVisible) {
+                val alertCount = remember(rawNotifications, searchQuery) {
+                    NotificationAlertEngine.buildItems(rawNotifications, activity, searchQuery).size
+                }
+                val scopeCounts = mapOf(
+                    CommandScope.Apps to (searchVM.appResults.size + searchVM.appShortcutResults.size),
+                    CommandScope.People to searchVM.contactResults.size,
+                    CommandScope.Calendar to searchVM.calendarResults.size,
+                    CommandScope.Files to searchVM.fileResults.size,
+                    CommandScope.Settings to searchVM.systemSettingResults.size,
+                    CommandScope.Alerts to alertCount,
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .offset(y = (1f - imeProgress) * 50.dp)
-                        .alpha(imeProgress),
+                        .offset(y = (1f - deckProgress) * deckTargetHeight)
+                        .alpha(deckProgress),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     KeyboardFilterBar(
-                        filters = filters,
-                        onFiltersChange = { searchVM.setFilters(it) },
-                        items = filterBarItems
+                        query = searchQuery,
+                        activeScope = activeScope,
+                        scopeCounts = scopeCounts,
+                        onScopeSelected = { nextScope ->
+                            searchVM.setScope(nextScope, activity)
+                        },
                     )
                 }
             }

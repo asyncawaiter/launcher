@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -102,6 +103,7 @@ import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
 import de.mm20.launcher2.ui.launcher.sheets.describeDockSwipeAction
 import de.mm20.launcher2.ui.launcher.transitions.EnterHomeTransitionParams
 import de.mm20.launcher2.ui.launcher.transitions.HandleEnterHomeTransition
+import de.mm20.launcher2.ui.locals.LocalDarkTheme
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalGridSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
@@ -284,16 +286,23 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
             }
         }
 
+        val isDark = LocalDarkTheme.current
         val pillShape = RoundedCornerShape(28.dp)
-        val surfaceAlpha = (MaterialTheme.transparency.surface * 0.78f).coerceIn(0.45f, 0.88f)
+        val surfaceAlpha = (MaterialTheme.transparency.surface * 0.78f).coerceIn(0.54f, 0.86f)
+        val darkPillBase = lerp(Color(0xFF06070A), MaterialTheme.colorScheme.surfaceContainerLowest, 0.22f)
+        val activePillBase = if (isDark) darkPillBase else MaterialTheme.colorScheme.surfaceContainerHigh
         val pillColor = if (showBackground || isRearranging) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = surfaceAlpha)
+            activePillBase.copy(alpha = surfaceAlpha)
         } else {
             Color.Transparent
         }
         val pillBorder = when {
             isRearranging -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
-            showBackground -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            showBackground -> BorderStroke(
+                1.dp,
+                if (isDark) Color.White.copy(alpha = 0.11f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
             else -> null
         }
 
@@ -313,7 +322,7 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                 val selectedIndex = selectedRearrangeKey?.let { dockKeys.indexOf(it) }?.takeIf { it >= 0 }
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                    color = activePillBase.copy(alpha = 0.92f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     tonalElevation = 4.dp,
                     shadowElevation = 4.dp,
@@ -431,8 +440,12 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                                 },
                             ),
                         shape = pillShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = surfaceAlpha),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        color = activePillBase.copy(alpha = surfaceAlpha),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isDark) Color.White.copy(alpha = 0.11f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        ),
                         tonalElevation = 2.dp,
                         shadowElevation = 2.dp,
                     ) {

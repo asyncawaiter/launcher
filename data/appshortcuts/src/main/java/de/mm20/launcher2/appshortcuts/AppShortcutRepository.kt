@@ -211,7 +211,7 @@ internal class AppShortcutRepositoryImpl(
     }.flowOn(Dispatchers.Default)
 
     override fun search(query: String, allowNetwork: Boolean): Flow<ImmutableList<AppShortcut>> {
-        if (query.length < 3) {
+        if (query.length < 2) {
             return flowOf(persistentListOf())
         }
 

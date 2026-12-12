@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.locals.LocalDarkTheme
 import de.mm20.launcher2.ui.theme.transparency.transparency
 
 private const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
@@ -63,11 +65,25 @@ fun PersistentGoogleSearchBar(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
+    val isDark = LocalDarkTheme.current
     val pillShape = RoundedCornerShape(26.dp)
-    val surfaceAlpha = (MaterialTheme.transparency.surface * 0.80f).coerceIn(0.48f, 0.90f)
-    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = surfaceAlpha)
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+    val surfaceAlpha = (MaterialTheme.transparency.surface * 0.80f).coerceIn(0.56f, 0.88f)
+    val baseColor = if (isDark) {
+        lerp(Color(0xFF06070A), MaterialTheme.colorScheme.surfaceContainerLowest, 0.22f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val surfaceColor = baseColor.copy(alpha = surfaceAlpha)
+    val borderColor = if (isDark) {
+        Color.White.copy(alpha = 0.11f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
+    }
+    val dividerColor = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+    }
 
     val searchDesc = stringResource(R.string.google_bar_search_hint)
     val geminiDesc = stringResource(R.string.google_bar_gemini_voice)

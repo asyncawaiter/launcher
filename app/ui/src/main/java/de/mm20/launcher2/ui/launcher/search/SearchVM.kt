@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import de.mm20.launcher2.calendar.CalendarRepository
 import de.mm20.launcher2.devicepose.DevicePoseProvider
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
+import de.mm20.launcher2.notifications.NotificationRepository
 import de.mm20.launcher2.permissions.PermissionGroup
 import de.mm20.launcher2.permissions.PermissionsManager
 import de.mm20.launcher2.preferences.search.CalendarSearchSettings
@@ -42,6 +44,14 @@ import de.mm20.launcher2.searchable.SavableSearchableRepository
 import de.mm20.launcher2.searchable.VisibilityLevel
 import de.mm20.launcher2.searchactions.actions.SearchAction
 import de.mm20.launcher2.services.favorites.FavoritesService
+import de.mm20.launcher2.ui.launcher.search.command.CommandParser
+import de.mm20.launcher2.ui.launcher.search.command.CommandScope
+import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertItem
+import de.mm20.launcher2.ui.launcher.search.command.ParsedCommand
+import de.mm20.launcher2.ui.launcher.search.command.RecentMediaItem
+import de.mm20.launcher2.ui.launcher.search.command.SystemSettingEntry
+import de.mm20.launcher2.ui.launcher.search.command.SystemSettingsIndex
+import de.mm20.launcher2.ui.launcher.search.command.loadRecentMediaFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
@@ -61,6 +71,8 @@ class SearchVM : ViewModel(), KoinComponent {
     private val searchableRepository: SavableSearchableRepository by inject()
     private val permissionsManager: PermissionsManager by inject()
     private val profileManager: ProfileManager by inject()
+    private val notificationRepository: NotificationRepository by inject()
+    private val calendarRepository: CalendarRepository by inject()
 
     private val fileSearchSettings: FileSearchSettings by inject()
     private val contactSearchSettings: ContactSearchSettings by inject()
@@ -111,6 +123,14 @@ class SearchVM : ViewModel(), KoinComponent {
     val searchActionResults = mutableStateListOf<SearchAction>()
     val locationResults = mutableStateListOf<Location>()
 
+    // Power-user Command Palette state
+    val activeScope = mutableStateOf(CommandScope.All)
+    val parsedCommand = mutableStateOf<ParsedCommand?>(null)
+    val systemSettingResults = mutableStateListOf<SystemSettingEntry>()
+    val upcomingCalendarEvents = mutableStateListOf<CalendarEvent>()
+    val recentMediaFiles = mutableStateListOf<RecentMediaItem>()
+    val activeNotifications = notificationRepository.notifications
+
     var previousResults: SearchResults? = null
 
     val hiddenResultsButton = searchUiSettings.hiddenItemsButton
@@ -141,6 +161,14 @@ class SearchVM : ViewModel(), KoinComponent {
     }
 
     fun launchBestMatchOrAction(context: Context) {
+        parsedCommand.value?.let {
+            it.execute(context)
+            return
+        }
+        if (activeScope.value == CommandScope.Settings && systemSettingResults.isNotEmpty()) {
+            systemSettingResults.first().launch(context)
+            return
+        }
         val bestMatch = bestMatch.value
         if (bestMatch is SavableSearchable) {
             bestMatch.launch(context, null)
@@ -150,6 +178,115 @@ class SearchVM : ViewModel(), KoinComponent {
             bestMatch.start(context)
             return
         }
+        if (systemSettingResults.isNotEmpty()) {
+            systemSettingResults.first().launch(context)
+        }
+    }
+
+    fun setScope(scope: CommandScope, context: Context? = null) {
+        activeScope.value = scope
+        val mappedFilters = when (scope) {
+            CommandScope.All -> defaultFilters.value
+            CommandScope.Apps -> SearchFilters(
+                allowNetwork = defaultFilters.value.allowNetwork,
+                hiddenItems = defaultFilters.value.hiddenItems,
+                apps = true,
+                shortcuts = true,
+                websites = false,
+                articles = false,
+                places = false,
+                files = false,
+                contacts = false,
+                events = false,
+                tools = false,
+            )
+            CommandScope.People -> SearchFilters(
+                allowNetwork = defaultFilters.value.allowNetwork,
+                hiddenItems = defaultFilters.value.hiddenItems,
+                apps = false,
+                shortcuts = false,
+                websites = false,
+                articles = false,
+                places = false,
+                files = false,
+                contacts = true,
+                events = false,
+                tools = false,
+            )
+            CommandScope.Calendar -> SearchFilters(
+                allowNetwork = defaultFilters.value.allowNetwork,
+                hiddenItems = defaultFilters.value.hiddenItems,
+                apps = false,
+                shortcuts = false,
+                websites = false,
+                articles = false,
+                places = false,
+                files = false,
+                contacts = false,
+                events = true,
+                tools = false,
+            )
+            CommandScope.Files -> SearchFilters(
+                allowNetwork = defaultFilters.value.allowNetwork,
+                hiddenItems = defaultFilters.value.hiddenItems,
+                apps = false,
+                shortcuts = false,
+                websites = false,
+                articles = false,
+                places = false,
+                files = true,
+                contacts = false,
+                events = false,
+                tools = false,
+            )
+            CommandScope.Settings, CommandScope.Alerts -> SearchFilters(
+                allowNetwork = false,
+                hiddenItems = false,
+                apps = false,
+                shortcuts = false,
+                websites = false,
+                articles = false,
+                places = false,
+                files = false,
+                contacts = false,
+                events = false,
+                tools = false,
+            )
+        }
+        filters.value = mappedFilters
+        if (context != null) {
+            refreshZeroQueryScope(scope, context)
+        }
+        search(searchQuery.value, forceRestart = true)
+    }
+
+    private var zeroQueryJob: Job? = null
+    fun refreshZeroQueryScope(scope: CommandScope, context: Context) {
+        zeroQueryJob?.cancel()
+        when (scope) {
+            CommandScope.Files -> {
+                zeroQueryJob = viewModelScope.launch {
+                    val files = loadRecentMediaFiles(context)
+                    recentMediaFiles.updateItems(files)
+                }
+            }
+            CommandScope.Calendar -> {
+                zeroQueryJob = viewModelScope.launch {
+                    val now = System.currentTimeMillis()
+                    calendarRepository.findMany(
+                        from = now,
+                        to = now + 14L * 24 * 60 * 60 * 1000L,
+                    ).collectLatest { events ->
+                        upcomingCalendarEvents.updateItems(events)
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun dismissNotification(item: NotificationAlertItem) {
+        notificationRepository.cancelNotification(item.notification)
     }
 
     fun setFilters(filters: SearchFilters) {
@@ -163,8 +300,10 @@ class SearchVM : ViewModel(), KoinComponent {
 
     fun reset() {
         closeFilters()
+        activeScope.value = CommandScope.All
+        parsedCommand.value = null
         filters.value = defaultFilters.value
-        search("")
+        search("", forceRestart = true)
     }
 
     private var searchJob: Job? = null
@@ -173,11 +312,20 @@ class SearchVM : ViewModel(), KoinComponent {
         if (searchQuery.value != query) {
             showFilters.value = false
         }
-        if (query.isEmpty() && searchQuery.value.isNotEmpty()) {
+        if (query.isEmpty() && searchQuery.value.isNotEmpty() && activeScope.value == CommandScope.All) {
             filters.value = defaultFilters.value
         }
         searchQuery.value = query
         isSearchEmpty.value = query.isEmpty()
+        parsedCommand.value = CommandParser.parse(query)
+
+        val scope = activeScope.value
+        val matchedSettings = when {
+            scope == CommandScope.Settings -> SystemSettingsIndex.search(query)
+            scope == CommandScope.All && query.trim().length >= 2 -> SystemSettingsIndex.search(query).take(4)
+            else -> emptyList()
+        }
+        systemSettingResults.updateItems(matchedSettings)
 
         val filters = filters.value
 
@@ -269,9 +417,10 @@ class SearchVM : ViewModel(), KoinComponent {
                         privateSpaceAppResults.clear()
 
                         appResults.updateItems(
-                            results.apps
-                            ?.filterNot { hiddenKeys.contains(it.key) }
-                            ?.applyRanking(query)
+                            if (scope == CommandScope.Settings || scope == CommandScope.Alerts) emptyList()
+                            else results.apps
+                                ?.filterNot { hiddenKeys.contains(it.key) }
+                                ?.applyRanking(query)
                         )
                         appShortcutResults.updateItems(
                             results.shortcuts

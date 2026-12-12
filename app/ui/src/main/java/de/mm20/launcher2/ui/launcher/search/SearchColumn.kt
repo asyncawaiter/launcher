@@ -46,6 +46,13 @@ import de.mm20.launcher2.ui.component.LauncherCard
 import de.mm20.launcher2.ui.launcher.search.apps.AppResults
 import de.mm20.launcher2.ui.launcher.search.calculator.CalculatorResults
 import de.mm20.launcher2.ui.launcher.search.calendar.CalendarResults
+import de.mm20.launcher2.ui.launcher.search.command.CommandScope
+import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertEngine
+import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertResults
+import de.mm20.launcher2.ui.launcher.search.command.ParsedCommandCard
+import de.mm20.launcher2.ui.launcher.search.command.RecentFilesCard
+import de.mm20.launcher2.ui.launcher.search.command.SystemSettingsResults
+import de.mm20.launcher2.ui.launcher.search.command.TopAppInlineShortcuts
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactResults
 import de.mm20.launcher2.ui.launcher.search.favorites.SearchFavorites
 import de.mm20.launcher2.ui.launcher.search.favorites.SearchFavoritesVM
@@ -123,6 +130,28 @@ fun SearchColumn(
 
     val query by viewModel.searchQuery
     val isSearchEmpty by viewModel.isSearchEmpty
+    val activeScope by viewModel.activeScope
+    val parsedCommand by viewModel.parsedCommand
+    val systemSettings = viewModel.systemSettingResults
+    val upcomingEvents = viewModel.upcomingCalendarEvents
+    val recentMediaFiles = viewModel.recentMediaFiles
+    val rawNotifications by viewModel.activeNotifications.collectAsState(emptyList())
+
+    val alertItems = remember(rawNotifications, query) {
+        NotificationAlertEngine.buildItems(rawNotifications, context, query)
+    }
+    val recentOtpAlerts = remember(rawNotifications) {
+        val cutoff = System.currentTimeMillis() - 5L * 60 * 1000L
+        NotificationAlertEngine.buildItems(rawNotifications, context, "")
+            .filter { it.otpCode != null && it.notification.postTime >= cutoff }
+            .take(2)
+    }
+
+    LaunchedEffect(activeScope, isSearchEmpty) {
+        if (isSearchEmpty && (activeScope == CommandScope.Files || activeScope == CommandScope.Calendar)) {
+            viewModel.refreshZeroQueryScope(activeScope, context)
+        }
+    }
 
     val missingCalendarPermission by viewModel.missingCalendarPermission.collectAsState(false)
     val missingShortcutsPermission by viewModel.missingAppShortcutPermission.collectAsState(false)
@@ -208,7 +237,7 @@ fun SearchColumn(
                 contentPadding = paddingValues,
                 reverseLayout = reverse,
             ) {
-                if (!hideFavs && favoritesEnabled) {
+                if (!hideFavs && favoritesEnabled && activeScope == CommandScope.All) {
                     SearchFavorites(
                         favorites = favorites,
                         selectedTag = selectedTag,
@@ -229,7 +258,86 @@ fun SearchColumn(
                     }
                 }
 
-                if (isSearchEmpty && profiles.size > 1 && allAppsEnabled) {
+                // 1. Top-priority keyboard bang / OS command card (press Enter to fire)
+                ParsedCommandCard(command = parsedCommand)
+
+                // 2. Auto-pinned fresh OTP banner (within 5 min) on idle All view
+                if (isSearchEmpty && activeScope == CommandScope.All && recentOtpAlerts.isNotEmpty()) {
+                    NotificationAlertResults(
+                        alerts = recentOtpAlerts,
+                        onDismissNotification = { viewModel.dismissNotification(it) },
+                    )
+                }
+
+                // 3. Zero-query live scope browse views
+                if (isSearchEmpty && activeScope != CommandScope.All) {
+                    when (activeScope) {
+                        CommandScope.Calendar -> {
+                            CalendarResults(
+                                events = upcomingEvents,
+                                missingPermission = missingCalendarPermission,
+                                onPermissionRequest = {
+                                    viewModel.requestCalendarPermission(context as AppCompatActivity)
+                                },
+                                onPermissionRequestRejected = {
+                                    viewModel.disableCalendarSearch()
+                                },
+                                reverse = reverse,
+                                selectedIndex = selectedCalendarIndex,
+                                onSelect = { selectedCalendarIndex = it },
+                                highlightedItem = null,
+                                truncate = false,
+                                onShowAll = {},
+                            )
+                        }
+
+                        CommandScope.Files -> {
+                            RecentFilesCard(
+                                files = recentMediaFiles,
+                                showEmptyState = true,
+                            )
+                        }
+
+                        CommandScope.Settings -> {
+                            SystemSettingsResults(
+                                settings = systemSettings,
+                                showHeader = true,
+                            )
+                        }
+
+                        CommandScope.Alerts -> {
+                            NotificationAlertResults(
+                                alerts = alertItems,
+                                onDismissNotification = { viewModel.dismissNotification(it) },
+                                showEmptyState = true,
+                            )
+                        }
+
+                        CommandScope.People -> {
+                            ContactResults(
+                                contacts = contacts,
+                                missingPermission = missingContactsPermission,
+                                onPermissionRequest = {
+                                    viewModel.requestContactsPermission(context as AppCompatActivity)
+                                },
+                                onPermissionRequestRejected = {
+                                    viewModel.disableContactsSearch()
+                                },
+                                reverse = reverse,
+                                selectedIndex = selectedContactIndex,
+                                onSelect = { selectedContactIndex = it },
+                                highlightedItem = null,
+                                truncate = false,
+                                onShowAll = {},
+                            )
+                        }
+
+                        CommandScope.Apps, CommandScope.All -> Unit
+                    }
+                }
+
+                val showAppsList = activeScope == CommandScope.All || activeScope == CommandScope.Apps
+                if (showAppsList && isSearchEmpty && profiles.size > 1 && allAppsEnabled) {
                     val visibleProfiles by derivedStateOf {
                         profiles.filter { profileStates[it.type]?.hidden == false }
                     }
@@ -258,7 +366,22 @@ fun SearchColumn(
                         selectedIndex = selectedAppIndex,
                         onSelect = { selectedAppIndex = it },
                     )
-                } else if (!isSearchEmpty || allAppsEnabled) {
+                } else if (showAppsList && (!isSearchEmpty || allAppsEnabled)) {
+                    // When searching, surface instant math/unit results above apps
+                    if (!isSearchEmpty && activeScope == CommandScope.All) {
+                        UnitConverterResults(
+                            converters = unitConverter,
+                            reverse = reverse,
+                            truncate = expandedCategory != SearchCategory.UnitConverter,
+                            onShowAll = {
+                                viewModel.expandCategory(SearchCategory.UnitConverter)
+                            }
+                        )
+                        CalculatorResults(
+                            calculator,
+                            reverse = reverse
+                        )
+                    }
                     AppResults(
                         apps = apps,
                         highlightedItem = bestMatch as? Application,
@@ -268,9 +391,27 @@ fun SearchColumn(
                         selectedIndex = selectedAppIndex,
                         onSelect = { selectedAppIndex = it },
                     )
+                    if (!isSearchEmpty && apps.isNotEmpty()) {
+                        TopAppInlineShortcuts(topApp = apps.firstOrNull())
+                    }
                 }
 
                 if (!isSearchEmpty) {
+                    // Matching Notifications / OTP alerts
+                    if ((activeScope == CommandScope.All || activeScope == CommandScope.Alerts) && alertItems.isNotEmpty()) {
+                        NotificationAlertResults(
+                            alerts = if (activeScope == CommandScope.Alerts) alertItems else alertItems.take(3),
+                            onDismissNotification = { viewModel.dismissNotification(it) },
+                        )
+                    }
+
+                    // Matching Android System Settings
+                    if (activeScope == CommandScope.All || activeScope == CommandScope.Settings) {
+                        SystemSettingsResults(
+                            settings = systemSettings,
+                            showHeader = activeScope == CommandScope.All && systemSettings.isNotEmpty(),
+                        )
+                    }
 
                     ShortcutResults(
                         shortcuts = appShortcuts,
@@ -291,19 +432,21 @@ fun SearchColumn(
                         },
                     )
 
-                    UnitConverterResults(
-                        converters = unitConverter,
-                        reverse = reverse,
-                        truncate = expandedCategory != SearchCategory.UnitConverter,
-                        onShowAll = {
-                            viewModel.expandCategory(SearchCategory.UnitConverter)
-                        }
-                    )
+                    if (!showAppsList) {
+                        UnitConverterResults(
+                            converters = unitConverter,
+                            reverse = reverse,
+                            truncate = expandedCategory != SearchCategory.UnitConverter,
+                            onShowAll = {
+                                viewModel.expandCategory(SearchCategory.UnitConverter)
+                            }
+                        )
 
-                    CalculatorResults(
-                        calculator,
-                        reverse = reverse
-                    )
+                        CalculatorResults(
+                            calculator,
+                            reverse = reverse
+                        )
+                    }
 
                     CalendarResults(
                         events = events,

@@ -1230,4 +1230,18 @@
     <string name="widget_config_theme_auto">Auto</string>
     <string name="widget_config_theme_light">Light</string>
     <string name="widget_config_theme_dark">Dark</string>
+    <string name="search_scope_all">All</string>
+    <string name="search_scope_apps">Apps</string>
+    <string name="search_scope_people">People</string>
+    <string name="search_scope_calendar">Cal</string>
+    <string name="search_scope_files">Files</string>
+    <string name="search_scope_settings">Sys</string>
+    <string name="search_scope_alerts">Alerts</string>
+    <string name="search_section_system_settings">System Settings</string>
+    <string name="search_section_recent_files">Recent files &amp; screenshots</string>
+    <string name="search_alerts_empty">No active notifications</string>
+    <string name="search_recent_files_empty">No recent files found — grant Files permission in Settings to browse downloads &amp; screenshots</string>
+    <string name="command_dispatch_failed">Unable to open target app</string>
+    <string name="command_prompt_copied_opening">Prompt copied — opening %1$s</string>
+    <string name="command_copied_value">Copied %1$s</string>
 </resources>
