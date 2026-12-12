@@ -15,6 +15,7 @@ import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,9 +23,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -60,11 +63,13 @@ import de.mm20.launcher2.ui.component.ShapedLauncherIcon
 import de.mm20.launcher2.ui.component.Toolbar
 import de.mm20.launcher2.ui.component.ToolbarAction
 import de.mm20.launcher2.ui.ktx.toPixels
+import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
 import de.mm20.launcher2.ui.launcher.search.common.SearchableItemVM
 import de.mm20.launcher2.ui.launcher.search.listItemViewModel
 import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
 import de.mm20.launcher2.ui.locals.LocalFavoritesEnabled
 import de.mm20.launcher2.ui.locals.LocalGridSettings
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.scale
 import androidx.core.net.toUri
 import de.mm20.launcher2.ktx.checkPermission
@@ -372,6 +377,22 @@ fun ContactItem(
                     )
                 }
             } else {
+                val primaryPhone = contact.phoneNumbers.firstOrNull()?.number
+                val primaryEmail = contact.emailAddresses.firstOrNull()?.address
+                val isUnfolded = LocalIsUnfolded.current
+                val haptic = LocalHapticFeedback.current
+                val whatsAppAction = remember(contact) {
+                    contact.customActions.firstOrNull {
+                        it.packageName == "com.whatsapp" && (
+                            it.mimeType?.contains("profile") == true ||
+                                it.mimeType?.contains("im") == true
+                            )
+                    }
+                }
+                val whatsAppIcon = remember {
+                    context.packageManager.getApplicationIconOrNull("com.whatsapp")
+                }
+
                 Row(
                     modifier = modifier
                         .fillMaxWidth()
@@ -379,14 +400,14 @@ fun ContactItem(
                             start = 8.dp,
                             top = 8.dp,
                             bottom = 8.dp,
-                            end = 16.dp
+                            end = 10.dp
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ShapedLauncherIcon(
-                        size = 48.dp,
+                        size = 44.dp,
                         modifier = Modifier
-                            .padding(8.dp)
+                            .padding(6.dp)
                             .sharedElement(
                                 rememberSharedContentState("icon"),
                                 this@AnimatedContent,
@@ -397,7 +418,7 @@ fun ContactItem(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 8.dp)
+                            .padding(start = 6.dp, end = 4.dp)
                     ) {
                         Text(
                             modifier = Modifier.sharedBounds(
@@ -412,10 +433,147 @@ fun ContactItem(
                         Text(
                             contact.summary,
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 2.dp)
                         )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (primaryPhone != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        viewModel.reportUsage(contact)
+                                        context.tryStartActivity(
+                                            Intent(
+                                                if (callOnTap) Intent.ACTION_CALL else Intent.ACTION_DIAL
+                                            ).setData("tel:${Uri.encode(primaryPhone)}".toUri())
+                                        )
+                                    },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.call_20px),
+                                    contentDescription = "Call",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(7.dp),
+                                )
+                            }
+
+                            val digits = remember(primaryPhone) { primaryPhone.filter { it.isDigit() } }
+                            if (whatsAppAction != null || (whatsAppIcon != null && digits.length >= 6)) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            viewModel.reportUsage(contact)
+                                            val started = if (whatsAppAction != null) {
+                                                context.tryStartActivity(
+                                                    Intent(Intent.ACTION_VIEW).apply {
+                                                        setPackage(whatsAppAction.packageName)
+                                                        setDataAndType(whatsAppAction.uri, whatsAppAction.mimeType)
+                                                    }
+                                                )
+                                            } else false
+                                            if (!started && digits.length >= 6) {
+                                                context.tryStartActivity(
+                                                    Intent(Intent.ACTION_VIEW, "https://wa.me/$digits".toUri())
+                                                )
+                                            }
+                                        },
+                                ) {
+                                    if (whatsAppIcon != null) {
+                                        AsyncImage(
+                                            model = whatsAppIcon,
+                                            contentDescription = "WhatsApp",
+                                            modifier = Modifier.padding(6.dp),
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(R.drawable.sms_24px),
+                                            contentDescription = "WhatsApp",
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(7.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        viewModel.reportUsage(contact)
+                                        context.tryStartActivity(
+                                            Intent(Intent.ACTION_SENDTO).apply {
+                                                data = "smsto:${Uri.encode(primaryPhone)}".toUri()
+                                            }
+                                        )
+                                    },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.sms_24px),
+                                    contentDescription = "SMS",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(7.dp),
+                                )
+                            }
+
+                            if (isUnfolded) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            copyToClipboard(context, primaryPhone)
+                                        },
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.content_copy_24px),
+                                        contentDescription = "Copy number",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(7.dp),
+                                    )
+                                }
+                            }
+                        } else if (primaryEmail != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        viewModel.reportUsage(contact)
+                                        context.tryStartActivity(
+                                            Intent(Intent.ACTION_SENDTO, "mailto:$primaryEmail".toUri())
+                                        )
+                                    },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.mail_24px),
+                                    contentDescription = "Email",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(7.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

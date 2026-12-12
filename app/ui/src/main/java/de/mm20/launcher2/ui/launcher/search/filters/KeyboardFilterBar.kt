@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.launcher.search.command.CommandScope
 import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 import de.mm20.launcher2.ui.launcher.search.command.dispatchQueryToTarget
+import de.mm20.launcher2.ui.launcher.search.command.isPanesInstalled
 import de.mm20.launcher2.ui.locals.LocalDarkTheme
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
@@ -60,12 +62,14 @@ fun KeyboardFilterBar(
     activeScope: CommandScope,
     scopeCounts: Map<CommandScope, Int>,
     onScopeSelected: (CommandScope) -> Unit,
+    customDispatchTargetIds: List<String> = emptyList(),
     onDispatchExecuted: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isDark = LocalDarkTheme.current
     val isUnfolded = LocalIsUnfolded.current
+    val panesInstalled = remember { isPanesInstalled(context) }
 
     val deckBg = if (isDark) {
         lerp(Color(0xFF07080B), MaterialTheme.colorScheme.surfaceContainerLowest, 0.25f)
@@ -74,10 +78,12 @@ fun KeyboardFilterBar(
     }
 
     val hasQuery = query.isNotBlank()
-    val dispatchTargets = if (isUnfolded) {
-        DispatchTarget.unfoldedDefaults
-    } else {
-        DispatchTarget.coverDefaults
+    val dispatchTargets = remember(customDispatchTargetIds, isUnfolded, panesInstalled) {
+        DispatchTarget.resolveForDeck(
+            customIds = customDispatchTargetIds,
+            isUnfolded = isUnfolded,
+            panesInstalled = panesInstalled,
+        )
     }
 
     Column(
@@ -279,12 +285,13 @@ private fun DispatchPill(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(10.dp)
-    val bg = if (isDark) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+    val isPanes = target == DispatchTarget.PanesAI
+    val bg = when {
+        isPanes -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.72f else 0.85f)
+        isDark -> Color.White.copy(alpha = 0.08f)
+        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
     }
-    val fg = MaterialTheme.colorScheme.onSurface
+    val fg = if (isPanes) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
 
     Surface(
         modifier = modifier
@@ -294,9 +301,12 @@ private fun DispatchPill(
         shape = shape,
         color = bg,
         border = BorderStroke(
-            0.5.dp,
-            if (isDark) Color.White.copy(alpha = 0.10f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            if (isPanes) 0.75.dp else 0.5.dp,
+            when {
+                isPanes -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                isDark -> Color.White.copy(alpha = 0.10f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
         ),
     ) {
         Row(

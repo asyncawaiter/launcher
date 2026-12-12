@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
@@ -21,6 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -29,12 +33,15 @@ import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.search.data.CurrencyUnitConverter
 import de.mm20.launcher2.search.data.UnitConverter
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
 import java.util.Date
 
 @Composable
 fun UnitConverterItem(
     unitConverter: UnitConverter,
 ) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var showAll by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier.padding(bottom = 8.dp)
@@ -70,34 +77,42 @@ fun UnitConverterItem(
                 }
             }
         }
-        Row {
-            Column {
-                for ((i, unit) in unitConverter.values.withIndex()) {
-                    if (!showAll && i >= 5) break
+        Column(modifier = Modifier.fillMaxWidth()) {
+            for ((i, unit) in unitConverter.values.withIndex()) {
+                if (!showAll && i >= 5) break
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            copyToClipboard(context, "${unit.formattedValue} ${unit.symbol}")
+                        }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = unit.formattedValue,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Bold
                         ),
-                        modifier = Modifier
-                            .padding(start = 16.dp, bottom = 12.dp)
                     )
-                }
-
-
-            }
-            Column {
-                for ((i, unit) in unitConverter.values.withIndex()) {
-                    if (!showAll && i >= 5) break
                     Text(
                         text = "${unit.formattedName} (${unit.symbol})",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier
-                            .padding(end = 16.dp, bottom = 12.dp, start = 8.dp)
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.content_copy_24px),
+                        contentDescription = "Copy",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
-
         }
         Row(
             horizontalArrangement = Arrangement.End,

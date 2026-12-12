@@ -1469,6 +1469,7 @@ internal fun LauncherScaffold(
                 )
             }
             if (isFilterBarVisible) {
+                val customDispatchIds by searchVM.commandDeckDispatchTargets.collectAsState(emptyList())
                 val alertCount = remember(rawNotifications, searchQuery) {
                     NotificationAlertEngine.buildItems(rawNotifications, activity, searchQuery).size
                 }
@@ -1491,6 +1492,7 @@ internal fun LauncherScaffold(
                         query = searchQuery,
                         activeScope = activeScope,
                         scopeCounts = scopeCounts,
+                        customDispatchTargetIds = customDispatchIds,
                         onScopeSelected = { nextScope ->
                             searchVM.setScope(nextScope, activity)
                         },

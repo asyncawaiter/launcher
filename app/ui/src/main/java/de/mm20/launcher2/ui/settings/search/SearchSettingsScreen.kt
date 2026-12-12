@@ -2,20 +2,38 @@ package de.mm20.launcher2.ui.settings.search
 
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -31,6 +49,8 @@ import de.mm20.launcher2.ui.component.preferences.PreferenceCategory
 import de.mm20.launcher2.ui.component.preferences.PreferenceScreen
 import de.mm20.launcher2.ui.component.preferences.PreferenceWithSwitch
 import de.mm20.launcher2.ui.component.preferences.SwitchPreference
+import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
+import de.mm20.launcher2.ui.launcher.search.command.isPanesInstalled
 import de.mm20.launcher2.ui.launcher.search.filters.SearchFilters
 import de.mm20.launcher2.ui.locals.LocalBackStack
 import de.mm20.launcher2.ui.settings.apps.AppSearchSettingsRoute
@@ -61,6 +81,7 @@ fun SearchSettingsScreen() {
     val backStack = LocalBackStack.current
 
     var showFilterEditor by remember { mutableStateOf(false) }
+    var showDispatchEditor by remember { mutableStateOf(false) }
 
     val plugins by viewModel.plugins.collectAsStateWithLifecycle(null)
     val hasCalendarPlugins by remember { derivedStateOf { plugins?.any { it.plugin.type == PluginType.Calendar } } }
@@ -90,6 +111,8 @@ fun SearchSettingsScreen() {
     val autoFocus by viewModel.autoFocus.collectAsStateWithLifecycle(null)
     val launchOnEnter by viewModel.launchOnEnter.collectAsStateWithLifecycle(null)
     val reverseSearchResults by viewModel.reverseSearchResults.collectAsStateWithLifecycle(null)
+    val unfoldedTwoColumnSearch by viewModel.unfoldedTwoColumnSearch.collectAsStateWithLifecycle()
+    val customDispatchTargets by viewModel.commandDeckDispatchTargets.collectAsStateWithLifecycle()
     val filterBar by viewModel.filterBar.collectAsStateWithLifecycle(null)
 
     PreferenceScreen(title = stringResource(R.string.preference_screen_search)) {
@@ -354,6 +377,16 @@ fun SearchSettingsScreen() {
                 )
                 AnimatedVisibility(filterBar == true) {
                     Preference(
+                        title = stringResource(R.string.preference_command_deck_targets),
+                        iconPadding = true,
+                        summary = stringResource(R.string.preference_command_deck_targets_summary),
+                        onClick = {
+                            showDispatchEditor = true
+                        }
+                    )
+                }
+                AnimatedVisibility(filterBar == true) {
+                    Preference(
                         title = stringResource(R.string.preference_customize_filter_bar),
                         iconPadding = true,
                         summary = stringResource(R.string.preference_customize_filter_bar_summary),
@@ -388,6 +421,15 @@ fun SearchSettingsScreen() {
         }
         item {
             PreferenceCategory {
+                SwitchPreference(
+                    title = stringResource(R.string.preference_unfolded_two_column_search),
+                    summary = stringResource(R.string.preference_unfolded_two_column_search_summary),
+                    icon = R.drawable.splitscreen_right_20px,
+                    value = unfoldedTwoColumnSearch,
+                    onValueChanged = {
+                        viewModel.setUnfoldedTwoColumnSearch(it)
+                    },
+                )
                 ListPreference(
                     title = stringResource(R.string.preference_layout_search_results),
                     items = listOf(
@@ -428,6 +470,142 @@ fun SearchSettingsScreen() {
                 },
                 settings = true,
             )
+        }
+    }
+
+    DismissableBottomSheet(
+        expanded = showDispatchEditor,
+        onDismissRequest = { showDispatchEditor = false },
+    ) {
+        val panesInstalled = remember { isPanesInstalled(context) }
+        val availableTargets = remember(panesInstalled) {
+            DispatchTarget.entries.filter { it != DispatchTarget.PanesAI || panesInstalled }
+        }
+        val activeIds = remember(customDispatchTargets, panesInstalled) {
+            if (customDispatchTargets.isNotEmpty()) {
+                customDispatchTargets.filter { id -> availableTargets.any { it.id == id } }
+            } else {
+                DispatchTarget.resolveForDeck(emptyList(), isUnfolded = true, panesInstalled = panesInstalled)
+                    .map { it.id }
+            }
+        }
+        val orderedTargets = remember(activeIds, availableTargets) {
+            val enabledList = activeIds.mapNotNull { DispatchTarget.byId(it) }
+            val disabledList = availableTargets.filter { it.id !in activeIds }
+            enabledList + disabledList
+        }
+
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .navigationBarsPadding(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.preference_command_deck_targets),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                TextButton(
+                    onClick = { viewModel.setCommandDeckDispatchTargets(emptyList()) },
+                ) {
+                    Text(stringResource(R.string.preference_command_deck_reset))
+                }
+            }
+            Text(
+                text = "Selected ${activeIds.size}/8 — first 6 show on cover screen, up to 8 on unfolded screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            orderedTargets.forEachIndexed { _, target ->
+                val enabledIdx = activeIds.indexOf(target.id)
+                val isEnabled = enabledIdx >= 0
+                val canEnableMore = activeIds.size < 8
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = isEnabled || canEnableMore) {
+                            val next = activeIds.toMutableList()
+                            if (isEnabled) {
+                                if (next.size > 1) next.remove(target.id)
+                            } else if (next.size < 8) {
+                                next.add(target.id)
+                            }
+                            viewModel.setCommandDeckDispatchTargets(next)
+                        }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = isEnabled,
+                        enabled = isEnabled || canEnableMore,
+                        onCheckedChange = { checked ->
+                            val next = activeIds.toMutableList()
+                            if (!checked) {
+                                if (next.size > 1) next.remove(target.id)
+                            } else if (target.id !in next && next.size < 8) {
+                                next.add(target.id)
+                            }
+                            viewModel.setCommandDeckDispatchTargets(next)
+                        },
+                    )
+                    Icon(
+                        painter = painterResource(target.iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (target.tintUnspecified) Color.Unspecified else MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = target.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = "Bang: ${target.bangs.joinToString(", ") { "$it …" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (isEnabled) {
+                        IconButton(
+                            enabled = enabledIdx > 0,
+                            onClick = {
+                                val next = activeIds.toMutableList()
+                                val item = next.removeAt(enabledIdx)
+                                next.add(enabledIdx - 1, item)
+                                viewModel.setCommandDeckDispatchTargets(next)
+                            },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.keyboard_arrow_up_24px),
+                                contentDescription = "Move up",
+                            )
+                        }
+                        IconButton(
+                            enabled = enabledIdx < activeIds.lastIndex,
+                            onClick = {
+                                val next = activeIds.toMutableList()
+                                val item = next.removeAt(enabledIdx)
+                                next.add(enabledIdx + 1, item)
+                                viewModel.setCommandDeckDispatchTargets(next)
+                            },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.keyboard_arrow_down_24px),
+                                contentDescription = "Move down",
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+            }
         }
     }
 }

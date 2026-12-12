@@ -79,4 +79,22 @@ class SearchUiSettings internal constructor(
         }
     }
 
+    val commandDeckDispatchTargets
+        get() = launcherDataStore.data.map { it.commandDeckDispatchTargets }.distinctUntilChanged()
+
+    fun setCommandDeckDispatchTargets(targetIds: List<String>) {
+        launcherDataStore.update {
+            it.copy(commandDeckDispatchTargets = targetIds)
+        }
+    }
+
+    val unfoldedTwoColumnSearch
+        get() = launcherDataStore.data.map { it.unfoldedTwoColumnSearch }.distinctUntilChanged()
+
+    fun setUnfoldedTwoColumnSearch(enabled: Boolean) {
+        launcherDataStore.update {
+            it.copy(unfoldedTwoColumnSearch = enabled)
+        }
+    }
+
 }

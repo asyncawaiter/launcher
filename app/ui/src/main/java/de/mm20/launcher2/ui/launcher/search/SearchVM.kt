@@ -48,9 +48,14 @@ import de.mm20.launcher2.ui.launcher.search.command.CommandParser
 import de.mm20.launcher2.ui.launcher.search.command.CommandScope
 import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertItem
 import de.mm20.launcher2.ui.launcher.search.command.ParsedCommand
+import de.mm20.launcher2.ui.launcher.search.command.QuickContactItem
 import de.mm20.launcher2.ui.launcher.search.command.RecentMediaItem
 import de.mm20.launcher2.ui.launcher.search.command.SystemSettingEntry
 import de.mm20.launcher2.ui.launcher.search.command.SystemSettingsIndex
+import de.mm20.launcher2.ui.launcher.search.command.TimezoneEngine
+import de.mm20.launcher2.ui.launcher.search.command.TimezoneResult
+import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
+import de.mm20.launcher2.ui.launcher.search.command.loadQuickContacts
 import de.mm20.launcher2.ui.launcher.search.command.loadRecentMediaFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -126,10 +131,14 @@ class SearchVM : ViewModel(), KoinComponent {
     // Power-user Command Palette state
     val activeScope = mutableStateOf(CommandScope.All)
     val parsedCommand = mutableStateOf<ParsedCommand?>(null)
+    val timezoneResult = mutableStateOf<TimezoneResult?>(null)
     val systemSettingResults = mutableStateListOf<SystemSettingEntry>()
     val upcomingCalendarEvents = mutableStateListOf<CalendarEvent>()
     val recentMediaFiles = mutableStateListOf<RecentMediaItem>()
+    val quickContacts = mutableStateListOf<QuickContactItem>()
     val activeNotifications = notificationRepository.notifications
+    val commandDeckDispatchTargets = searchUiSettings.commandDeckDispatchTargets
+    val unfoldedTwoColumnSearch = searchUiSettings.unfoldedTwoColumnSearch
 
     var previousResults: SearchResults? = null
 
@@ -163,6 +172,10 @@ class SearchVM : ViewModel(), KoinComponent {
     fun launchBestMatchOrAction(context: Context) {
         parsedCommand.value?.let {
             it.execute(context)
+            return
+        }
+        timezoneResult.value?.let {
+            copyToClipboard(context, it.copyText)
             return
         }
         if (activeScope.value == CommandScope.Settings && systemSettingResults.isNotEmpty()) {
@@ -281,6 +294,17 @@ class SearchVM : ViewModel(), KoinComponent {
                     }
                 }
             }
+            CommandScope.People -> {
+                zeroQueryJob = viewModelScope.launch {
+                    val enabled = contactSearchSettings.isProviderEnabled("local").first()
+                    if (!enabled) {
+                        quickContacts.clear()
+                    } else {
+                        val people = loadQuickContacts(context)
+                        quickContacts.updateItems(people)
+                    }
+                }
+            }
             else -> Unit
         }
     }
@@ -302,6 +326,7 @@ class SearchVM : ViewModel(), KoinComponent {
         closeFilters()
         activeScope.value = CommandScope.All
         parsedCommand.value = null
+        timezoneResult.value = null
         filters.value = defaultFilters.value
         search("", forceRestart = true)
     }
@@ -318,6 +343,7 @@ class SearchVM : ViewModel(), KoinComponent {
         searchQuery.value = query
         isSearchEmpty.value = query.isEmpty()
         parsedCommand.value = CommandParser.parse(query)
+        timezoneResult.value = if (parsedCommand.value == null) TimezoneEngine.parse(query) else null
 
         val scope = activeScope.value
         val matchedSettings = when {

@@ -126,6 +126,8 @@ data class LauncherSettingsData internal constructor(
 
     val searchResultsReversed: Boolean = false,
     val separateWorkProfile: Boolean = true,
+    val commandDeckDispatchTargets: List<String> = emptyList(),
+    val unfoldedTwoColumnSearch: Boolean = true,
 
     val rankingWeightFactor: WeightFactor = WeightFactor.Default,
 

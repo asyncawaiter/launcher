@@ -151,6 +151,20 @@ class SearchSettingsScreenVM : ViewModel(), KoinComponent {
         searchUiSettings.setReversedResults(reverseSearchResults)
     }
 
+    val unfoldedTwoColumnSearch = searchUiSettings.unfoldedTwoColumnSearch
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
+
+    fun setUnfoldedTwoColumnSearch(enabled: Boolean) {
+        searchUiSettings.setUnfoldedTwoColumnSearch(enabled)
+    }
+
+    val commandDeckDispatchTargets = searchUiSettings.commandDeckDispatchTargets
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
+
+    fun setCommandDeckDispatchTargets(ids: List<String>) {
+        searchUiSettings.setCommandDeckDispatchTargets(ids)
+    }
+
     fun requestAppShortcutsPermission(activity: AppCompatActivity) {
         permissionsManager.requestPermission(activity, PermissionGroup.AppShortcuts)
     }

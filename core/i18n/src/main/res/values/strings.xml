@@ -1244,4 +1244,11 @@
     <string name="command_dispatch_failed">Unable to open target app</string>
     <string name="command_prompt_copied_opening">Prompt copied — opening %1$s</string>
     <string name="command_copied_value">Copied %1$s</string>
+    <string name="search_section_quick_contacts">Starred &amp; frequent contacts</string>
+    <string name="search_quick_contacts_empty">No contacts found — grant Contacts permission or type a name</string>
+    <string name="preference_command_deck_targets">Command Deck dispatch targets</string>
+    <string name="preference_command_deck_targets_summary">Choose and order the 1-tap search &amp; AI targets shown above the keyboard</string>
+    <string name="preference_command_deck_reset">Reset defaults</string>
+    <string name="preference_unfolded_two_column_search">Two-column Spotlight (unfolded)</string>
+    <string name="preference_unfolded_two_column_search_summary">Display secondary search categories side-by-side on the unfolded inner screen</string>
 </resources>

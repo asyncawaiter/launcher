@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
@@ -23,6 +24,14 @@ import de.mm20.launcher2.ui.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.abs
 
 enum class CommandScope(
     @StringRes val labelRes: Int,
@@ -56,6 +65,13 @@ enum class DispatchTarget(
     @DrawableRes val iconRes: Int,
     val tintUnspecified: Boolean = false,
 ) {
+    PanesAI(
+        id = "panes_ai",
+        label = "Panes 3×",
+        shortLabel = "3× AI",
+        bangs = listOf("ai3", "panes", "p3"),
+        iconRes = R.drawable.splitscreen_right_20px,
+    ),
     Google(
         id = "google",
         label = "Google",
@@ -137,10 +153,49 @@ enum class DispatchTarget(
             Google, Gemini, Claude, ChatGPT, Maps, YouTube, PlayStore, GitHub
         )
 
+        val unfoldedPanesDefaults: List<DispatchTarget> = listOf(
+            PanesAI, Google, Gemini, Claude, ChatGPT, Maps, YouTube, PlayStore
+        )
+
+        fun byId(id: String): DispatchTarget? = entries.firstOrNull { it.id == id }
+
+        fun resolveForDeck(
+            customIds: List<String>,
+            isUnfolded: Boolean,
+            panesInstalled: Boolean,
+        ): List<DispatchTarget> {
+            val maxSlots = if (isUnfolded) 8 else 6
+            if (customIds.isNotEmpty()) {
+                val resolved = customIds
+                    .mapNotNull { byId(it) }
+                    .filter { it != PanesAI || panesInstalled }
+                    .distinct()
+                    .take(maxSlots)
+                if (resolved.isNotEmpty()) return resolved
+            }
+            return when {
+                isUnfolded && panesInstalled -> unfoldedPanesDefaults
+                isUnfolded -> unfoldedDefaults
+                else -> coverDefaults
+            }
+        }
+
         fun byBang(token: String): DispatchTarget? {
             val lower = token.lowercase()
             return entries.firstOrNull { lower in it.bangs }
         }
+    }
+}
+
+const val PANES_PACKAGE_NAME = "dev.abhishek.panes"
+const val PANES_ACTION_MULTI_SEARCH = "dev.abhishek.panes.ACTION_MULTI_SEARCH"
+
+fun isPanesInstalled(context: Context): Boolean {
+    return try {
+        context.packageManager.getPackageInfo(PANES_PACKAGE_NAME, 0)
+        true
+    } catch (_: Exception) {
+        false
     }
 }
 
@@ -183,6 +238,40 @@ fun dispatchQueryToTarget(context: Context, target: DispatchTarget, rawQuery: St
     }
 
     val launched = when (target) {
+        DispatchTarget.PanesAI -> {
+            val aiPackages = arrayListOf(
+                "com.google.android.apps.bard",
+                "com.anthropic.claude",
+                "com.openai.chatgpt",
+            )
+            val multiIntent = Intent(PANES_ACTION_MULTI_SEARCH).apply {
+                setPackage(PANES_PACKAGE_NAME)
+                putExtra("query", query)
+                putExtra("preset", "ai_compare")
+                putStringArrayListExtra("packages", aiPackages)
+            }
+            if (tryIntents(multiIntent)) {
+                true
+            } else {
+                // Fallback if Panes isn't updated yet or not installed
+                val launchPanes = context.packageManager.getLaunchIntentForPackage(PANES_PACKAGE_NAME)
+                if (launchPanes != null) {
+                    copyToClipboard(context, query, silent = true)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.command_prompt_copied_opening, "Panes"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    tryIntents(launchPanes)
+                } else {
+                    sendTextToPackage(
+                        pkg = "com.google.android.apps.bard",
+                        fallbackUrl = "https://gemini.google.com/app",
+                    )
+                }
+            }
+        }
+
         DispatchTarget.Google -> tryIntents(
             Intent(Intent.ACTION_WEB_SEARCH).apply {
                 putExtra("query", query)
@@ -968,3 +1057,359 @@ fun copyToClipboard(context: Context, text: String, silent: Boolean = false) {
         ).show()
     }
 }
+
+data class TimezoneResult(
+    val sourceLabel: String,
+    val sourceTimeFormatted: String,
+    val targetLabel: String,
+    val targetTimeFormatted: String,
+    val dayShiftLabel: String,
+    val offsetDeltaLabel: String,
+    val copyText: String,
+)
+
+object TimezoneEngine {
+    private val zoneAliases: Map<String, Pair<String, String>> = mapOf(
+        // Fixed-offset abbreviations (honor exact standard/daylight offset)
+        "utc" to ("UTC" to "UTC"),
+        "gmt" to ("UTC" to "GMT"),
+        "ist" to ("Asia/Kolkata" to "IST"),
+        "pst" to ("UTC-08:00" to "PST"),
+        "pdt" to ("UTC-07:00" to "PDT"),
+        "pt" to ("America/Los_Angeles" to "PT"),
+        "est" to ("UTC-05:00" to "EST"),
+        "edt" to ("UTC-04:00" to "EDT"),
+        "et" to ("America/New_York" to "ET"),
+        "cst" to ("UTC-06:00" to "CST"),
+        "cdt" to ("UTC-05:00" to "CDT"),
+        "ct" to ("America/Chicago" to "CT"),
+        "mst" to ("UTC-07:00" to "MST"),
+        "mdt" to ("UTC-06:00" to "MDT"),
+        "mt" to ("America/Denver" to "MT"),
+        "bst" to ("UTC+01:00" to "BST"),
+        "cet" to ("UTC+01:00" to "CET"),
+        "cest" to ("UTC+02:00" to "CEST"),
+        "eet" to ("UTC+02:00" to "EET"),
+        "gst" to ("Asia/Dubai" to "GST"),
+        "sgt" to ("Asia/Singapore" to "SGT"),
+        "hkt" to ("Asia/Hong_Kong" to "HKT"),
+        "jst" to ("Asia/Tokyo" to "JST"),
+        "kst" to ("Asia/Seoul" to "KST"),
+        "aest" to ("UTC+10:00" to "AEST"),
+        "aedt" to ("UTC+11:00" to "AEDT"),
+        "nzst" to ("UTC+12:00" to "NZST"),
+        "nzdt" to ("UTC+13:00" to "NZDT"),
+        // Major cities & airport codes
+        "mumbai" to ("Asia/Kolkata" to "Mumbai"),
+        "bom" to ("Asia/Kolkata" to "Mumbai"),
+        "delhi" to ("Asia/Kolkata" to "Delhi"),
+        "bangalore" to ("Asia/Kolkata" to "Bengaluru"),
+        "bengaluru" to ("Asia/Kolkata" to "Bengaluru"),
+        "blr" to ("Asia/Kolkata" to "Bengaluru"),
+        "india" to ("Asia/Kolkata" to "India"),
+        "sf" to ("America/Los_Angeles" to "San Francisco"),
+        "sfo" to ("America/Los_Angeles" to "San Francisco"),
+        "san francisco" to ("America/Los_Angeles" to "San Francisco"),
+        "la" to ("America/Los_Angeles" to "Los Angeles"),
+        "los angeles" to ("America/Los_Angeles" to "Los Angeles"),
+        "seattle" to ("America/Los_Angeles" to "Seattle"),
+        "vancouver" to ("America/Vancouver" to "Vancouver"),
+        "nyc" to ("America/New_York" to "New York"),
+        "ny" to ("America/New_York" to "New York"),
+        "new york" to ("America/New_York" to "New York"),
+        "boston" to ("America/New_York" to "Boston"),
+        "miami" to ("America/New_York" to "Miami"),
+        "toronto" to ("America/Toronto" to "Toronto"),
+        "tor" to ("America/Toronto" to "Toronto"),
+        "chicago" to ("America/Chicago" to "Chicago"),
+        "chi" to ("America/Chicago" to "Chicago"),
+        "austin" to ("America/Chicago" to "Austin"),
+        "dallas" to ("America/Chicago" to "Dallas"),
+        "denver" to ("America/Denver" to "Denver"),
+        "phoenix" to ("America/Phoenix" to "Phoenix"),
+        "london" to ("Europe/London" to "London"),
+        "lon" to ("Europe/London" to "London"),
+        "uk" to ("Europe/London" to "London"),
+        "dublin" to ("Europe/Dublin" to "Dublin"),
+        "lisbon" to ("Europe/Lisbon" to "Lisbon"),
+        "paris" to ("Europe/Paris" to "Paris"),
+        "berlin" to ("Europe/Berlin" to "Berlin"),
+        "amsterdam" to ("Europe/Amsterdam" to "Amsterdam"),
+        "zurich" to ("Europe/Zurich" to "Zurich"),
+        "madrid" to ("Europe/Madrid" to "Madrid"),
+        "rome" to ("Europe/Rome" to "Rome"),
+        "warsaw" to ("Europe/Warsaw" to "Warsaw"),
+        "dubai" to ("Asia/Dubai" to "Dubai"),
+        "dxb" to ("Asia/Dubai" to "Dubai"),
+        "doha" to ("Asia/Qatar" to "Doha"),
+        "riyadh" to ("Asia/Riyadh" to "Riyadh"),
+        "tel aviv" to ("Asia/Jerusalem" to "Tel Aviv"),
+        "singapore" to ("Asia/Singapore" to "Singapore"),
+        "sgp" to ("Asia/Singapore" to "Singapore"),
+        "hong kong" to ("Asia/Hong_Kong" to "Hong Kong"),
+        "hk" to ("Asia/Hong_Kong" to "Hong Kong"),
+        "shanghai" to ("Asia/Shanghai" to "Shanghai"),
+        "beijing" to ("Asia/Shanghai" to "Beijing"),
+        "taipei" to ("Asia/Taipei" to "Taipei"),
+        "bangkok" to ("Asia/Bangkok" to "Bangkok"),
+        "jakarta" to ("Asia/Jakarta" to "Jakarta"),
+        "tokyo" to ("Asia/Tokyo" to "Tokyo"),
+        "seoul" to ("Asia/Seoul" to "Seoul"),
+        "sydney" to ("Australia/Sydney" to "Sydney"),
+        "syd" to ("Australia/Sydney" to "Sydney"),
+        "melbourne" to ("Australia/Melbourne" to "Melbourne"),
+        "auckland" to ("Pacific/Auckland" to "Auckland"),
+        "sao paulo" to ("America/Sao_Paulo" to "São Paulo"),
+        "mexico city" to ("America/Mexico_City" to "Mexico City"),
+        "honolulu" to ("Pacific/Honolulu" to "Honolulu"),
+        "cairo" to ("Africa/Cairo" to "Cairo"),
+        "johannesburg" to ("Africa/Johannesburg" to "Johannesburg"),
+    )
+
+    // "time in london", "now in tokyo", "time nyc"
+    private val currentTimeRegex = Regex(
+        """^(?:time|now)(?:\s+in)?\s+([a-z][a-z\s]{1,20})$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // "3pm pst in ist", "10:30 am est to sgt", "14:00 utc in london", "3pm in ist"
+    private val convertTimeRegex = Regex(
+        """^(\d{1,2})(?::(\d{2}))?(?:\s*(am|pm)\b)?\s+(?:([a-z][a-z\s]{0,18}?)\s+)?(?:in|to|->)\s+([a-z][a-z\s]{1,20})$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // "pst to ist", "nyc in mumbai"
+    private val zoneToZoneRegex = Regex(
+        """^([a-z][a-z\s]{1,18}?)\s+(?:in|to|->)\s+([a-z][a-z\s]{1,18})$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    private val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+
+    private fun resolveZone(token: String): Pair<ZoneId, String>? {
+        val clean = token.trim().lowercase().replace(Regex("\\s+"), " ")
+        if (clean == "local" || clean == "home" || clean == "here") {
+            val local = ZoneId.systemDefault()
+            return local to "Local"
+        }
+        zoneAliases[clean]?.let { (zoneIdStr, label) ->
+            return try {
+                ZoneId.of(zoneIdStr) to label
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
+    }
+
+    fun parse(rawQuery: String): TimezoneResult? {
+        val trimmed = rawQuery.trim()
+        if (trimmed.length < 4) return null
+
+        // 1. "time in <zone>" / "now in <zone>"
+        currentTimeRegex.matchEntire(trimmed)?.let { m ->
+            val target = resolveZone(m.groupValues[1]) ?: return@let
+            val localZone = ZoneId.systemDefault()
+            val nowLocal = ZonedDateTime.now(localZone)
+            return buildResult(
+                sourceZdt = nowLocal,
+                sourceLabel = "Local",
+                targetZone = target.first,
+                targetLabel = target.second,
+            )
+        }
+
+        // 2. "<time> [srcZone] in/to <targetZone>"
+        convertTimeRegex.matchEntire(trimmed)?.let { m ->
+            var hour = m.groupValues[1].toIntOrNull() ?: return@let
+            val minute = m.groupValues[2].toIntOrNull() ?: 0
+            val amPm = m.groupValues[3].lowercase()
+            val srcToken = m.groupValues[4].trim()
+            val dstToken = m.groupValues[5].trim()
+
+            if (minute !in 0..59) return@let
+            when (amPm) {
+                "pm" -> {
+                    if (hour !in 1..12) return@let
+                    if (hour < 12) hour += 12
+                }
+                "am" -> {
+                    if (hour !in 1..12) return@let
+                    if (hour == 12) hour = 0
+                }
+                else -> {
+                    if (hour !in 0..23) return@let
+                }
+            }
+
+            val src = if (srcToken.isNotEmpty()) {
+                resolveZone(srcToken) ?: return@let
+            } else {
+                ZoneId.systemDefault() to "Local"
+            }
+            val dst = resolveZone(dstToken) ?: return@let
+
+            val srcDate = LocalDate.now(src.first)
+            val srcZdt = ZonedDateTime.of(srcDate, LocalTime.of(hour, minute), src.first)
+            return buildResult(
+                sourceZdt = srcZdt,
+                sourceLabel = src.second,
+                targetZone = dst.first,
+                targetLabel = dst.second,
+            )
+        }
+
+        // 3. "<srcZone> to/in <dstZone>" (current time comparison)
+        zoneToZoneRegex.matchEntire(trimmed)?.let { m ->
+            val src = resolveZone(m.groupValues[1]) ?: return@let
+            val dst = resolveZone(m.groupValues[2]) ?: return@let
+            val srcZdt = ZonedDateTime.now(src.first)
+            return buildResult(
+                sourceZdt = srcZdt,
+                sourceLabel = src.second,
+                targetZone = dst.first,
+                targetLabel = dst.second,
+            )
+        }
+
+        return null
+    }
+
+    private fun buildResult(
+        sourceZdt: ZonedDateTime,
+        sourceLabel: String,
+        targetZone: ZoneId,
+        targetLabel: String,
+    ): TimezoneResult {
+        val targetZdt = sourceZdt.withZoneSameInstant(targetZone)
+        val dayDiff = ChronoUnit.DAYS.between(sourceZdt.toLocalDate(), targetZdt.toLocalDate())
+        val dayShift = when {
+            dayDiff == 0L -> targetZdt.format(dateFmt)
+            dayDiff > 0L -> "${targetZdt.format(dateFmt)} (+${dayDiff}d)"
+            else -> "${targetZdt.format(dateFmt)} (${dayDiff}d)"
+        }
+
+        val diffSec = targetZdt.offset.totalSeconds - sourceZdt.offset.totalSeconds
+        val sign = if (diffSec >= 0) "+" else "-"
+        val absMin = abs(diffSec) / 60
+        val diffHours = absMin / 60
+        val diffRemMin = absMin % 60
+        val offsetDelta = when {
+            diffSec == 0 -> "Same offset"
+            diffRemMin == 0 -> "${sign}${diffHours}h"
+            else -> "${sign}${diffHours}h ${diffRemMin}m"
+        }
+
+        val srcFormatted = sourceZdt.format(timeFmt)
+        val dstFormatted = targetZdt.format(timeFmt)
+        val copy = "$dstFormatted $targetLabel ($srcFormatted $sourceLabel)"
+
+        return TimezoneResult(
+            sourceLabel = sourceLabel,
+            sourceTimeFormatted = srcFormatted,
+            targetLabel = targetLabel,
+            targetTimeFormatted = dstFormatted,
+            dayShiftLabel = dayShift,
+            offsetDeltaLabel = offsetDelta,
+            copyText = copy,
+        )
+    }
+}
+
+data class QuickContactItem(
+    val contactId: Long,
+    val lookupKey: String?,
+    val name: String,
+    val phoneNumber: String,
+    val photoUri: Uri?,
+    val isStarred: Boolean,
+) {
+    fun openContactCard(context: Context) {
+        val uri = if (!lookupKey.isNullOrBlank()) {
+            ContactsContract.Contacts.getLookupUri(contactId, lookupKey)
+        } else {
+            ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+        }
+        context.tryStartActivity(
+            Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    fun call(context: Context) {
+        context.tryStartActivity(
+            Intent(Intent.ACTION_DIAL, "tel:${Uri.encode(phoneNumber)}".toUri())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    fun whatsApp(context: Context) {
+        val digits = phoneNumber.filter { it.isDigit() }
+        if (digits.length < 6) return
+        context.tryStartActivity(
+            Intent(Intent.ACTION_VIEW, "https://wa.me/$digits".toUri())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    fun sms(context: Context) {
+        context.tryStartActivity(
+            Intent(Intent.ACTION_SENDTO, "smsto:${Uri.encode(phoneNumber)}".toUri())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
+
+suspend fun loadQuickContacts(context: Context, limit: Int = 16): List<QuickContactItem> =
+    withContext(Dispatchers.IO) {
+        val results = mutableListOf<QuickContactItem>()
+        val seenIds = mutableSetOf<Long>()
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
+            ContactsContract.CommonDataKinds.Phone.STARRED,
+        )
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                "${ContactsContract.CommonDataKinds.Phone.NUMBER} IS NOT NULL",
+                null,
+                "${ContactsContract.CommonDataKinds.Phone.STARRED} DESC, ${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val lookupCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
+                val nameCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
+                val numCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val photoCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
+                val starredCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.STARRED)
+
+                while (cursor.moveToNext() && results.size < limit) {
+                    val contactId = cursor.getLong(idCol)
+                    if (!seenIds.add(contactId)) continue
+                    val name = cursor.getString(nameCol)?.takeIf { it.isNotBlank() } ?: continue
+                    val phone = cursor.getString(numCol)?.takeIf { it.isNotBlank() } ?: continue
+                    val lookup = cursor.getString(lookupCol)
+                    val photoStr = cursor.getString(photoCol)
+                    val starred = cursor.getInt(starredCol) == 1
+                    results.add(
+                        QuickContactItem(
+                            contactId = contactId,
+                            lookupKey = lookup,
+                            name = name,
+                            phoneNumber = phone,
+                            photoUri = photoStr?.toUri(),
+                            isStarred = starred,
+                        )
+                    )
+                }
+            }
+        } catch (_: SecurityException) {
+            // Permission not granted
+        } catch (_: Exception) {
+        }
+        results
+    }
