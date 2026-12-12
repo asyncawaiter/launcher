@@ -1126,20 +1126,24 @@ internal fun LauncherScaffold(
         val activeScope by searchVM.activeScope
         val searchQuery by searchVM.searchQuery
         val rawNotifications by searchVM.activeNotifications.collectAsState(emptyList())
+        val isImeVisible = WindowInsets.isImeVisible
         val isSearchPageOpen =
             (state.currentProgress == 1f && state.currentComponent is SearchComponent ||
                     state.currentProgress == 0f && config.homeComponent is SearchComponent)
 
         val isFilterBarVisible =
-            isSearchPageOpen && filterBar && (WindowInsets.isImeVisible || activeScope != CommandScope.All)
+            isSearchPageOpen && filterBar && (isImeVisible || activeScope != CommandScope.All)
 
         val imeCurrent = WindowInsets.ime.getBottom(LocalDensity.current).toFloat()
         val imeSource = WindowInsets.imeAnimationSource.getBottom(LocalDensity.current).toFloat()
         val imeTarget = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current).toFloat()
-        val imeProgress = (imeCurrent /
-                (imeSource - imeTarget).absoluteValue.coerceAtLeast(imeCurrent))
-            .coerceIn(0f, 1f)
-        val deckProgress = if (activeScope != CommandScope.All && !WindowInsets.isImeVisible) 1f else imeProgress
+        val imeDenom = (imeSource - imeTarget).absoluteValue.coerceAtLeast(imeCurrent)
+        val imeProgress = if (imeDenom > 0f) {
+            (imeCurrent / imeDenom).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val deckProgress = if (activeScope != CommandScope.All && !isImeVisible) 1f else imeProgress
         val deckTargetHeight = if (searchQuery.isNotBlank()) 98.dp else 54.dp
 
         val filterBarHeight by animateDpAsState(if (isFilterBarVisible) deckProgress * deckTargetHeight else 0.dp)
