@@ -255,6 +255,7 @@ fun SearchColumn(
             }
         } else {
             LazyColumn(
+                modifier = Modifier.fillMaxSize(),
                 state = state,
                 userScrollEnabled = userScrollEnabled,
                 contentPadding = paddingValues,

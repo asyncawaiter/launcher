@@ -1313,7 +1313,8 @@ internal fun LauncherScaffold(
                         state.onDrag(Offset(0f, it))
                     },
                     orientation = Orientation.Vertical,
-                    enabled = draggableOrientation == Orientation.Vertical,
+                    enabled = draggableOrientation == Orientation.Vertical &&
+                        !(state.isSettledOnSecondaryPage && state.currentComponent is SearchComponent),
                     onDragStarted = {
                         scope.launch {
                             state.onDragStarted()

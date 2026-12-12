@@ -26,6 +26,7 @@ import de.mm20.launcher2.ui.launcher.search.SearchColumn
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
+import kotlin.math.absoluteValue
 
 internal class SearchComponent(
     private val reverse: Boolean = false,
@@ -40,7 +41,7 @@ internal class SearchComponent(
 
     override val hasIme: Boolean = true
 
-    override var isSticky: Boolean by mutableStateOf(false)
+    override var isSticky: Boolean by mutableStateOf(true)
 
     @Composable
     override fun Component(
@@ -71,7 +72,7 @@ internal class SearchComponent(
         }
 
         SideEffect(searchVM.isSearchEmpty.value) {
-            isSticky = !searchVM.isSearchEmpty.value
+            isSticky = true
         }
 
 
@@ -82,11 +83,16 @@ internal class SearchComponent(
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    searchVM.bestMatch.value = null
-                    state.isSearchBarFocused = false
-                    state.onComponentScroll(
-                        if (reverse) consumed.y else -consumed.y,
-                    )
+                    if (source == NestedScrollSource.UserInput && consumed.y.absoluteValue > 0f) {
+                        searchVM.bestMatch.value = null
+                        state.isSearchBarFocused = false
+                    }
+                    // Consume vertical overscroll inside Search so scrolling down/up past
+                    // the end of results never triggers scaffold swipe-to-dismiss, and keep
+                    // the search box pinned visible while browsing results.
+                    if (source == NestedScrollSource.UserInput && state.isSettledOnSecondaryPage) {
+                        return Offset(0f, available.y)
+                    }
                     return super.onPostScroll(consumed, available, source)
                 }
             }
