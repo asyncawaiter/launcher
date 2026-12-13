@@ -197,12 +197,19 @@ class SearchVM : ViewModel(), KoinComponent {
     }
 
     fun setScope(scope: CommandScope, context: Context? = null) {
+        val current = filters.value
+        val wasNonSearchScope = activeScope.value == CommandScope.Settings || activeScope.value == CommandScope.Alerts
+        val preserveNetwork = if (wasNonSearchScope) defaultFilters.value.allowNetwork else current.allowNetwork
+        val preserveHidden = if (wasNonSearchScope) defaultFilters.value.hiddenItems else current.hiddenItems
         activeScope.value = scope
         val mappedFilters = when (scope) {
-            CommandScope.All -> defaultFilters.value
+            CommandScope.All -> defaultFilters.value.copy(
+                allowNetwork = preserveNetwork,
+                hiddenItems = preserveHidden,
+            )
             CommandScope.Apps -> SearchFilters(
-                allowNetwork = defaultFilters.value.allowNetwork,
-                hiddenItems = defaultFilters.value.hiddenItems,
+                allowNetwork = preserveNetwork,
+                hiddenItems = preserveHidden,
                 apps = true,
                 shortcuts = true,
                 websites = false,
@@ -214,8 +221,8 @@ class SearchVM : ViewModel(), KoinComponent {
                 tools = false,
             )
             CommandScope.People -> SearchFilters(
-                allowNetwork = defaultFilters.value.allowNetwork,
-                hiddenItems = defaultFilters.value.hiddenItems,
+                allowNetwork = preserveNetwork,
+                hiddenItems = preserveHidden,
                 apps = false,
                 shortcuts = false,
                 websites = false,
@@ -227,8 +234,8 @@ class SearchVM : ViewModel(), KoinComponent {
                 tools = false,
             )
             CommandScope.Calendar -> SearchFilters(
-                allowNetwork = defaultFilters.value.allowNetwork,
-                hiddenItems = defaultFilters.value.hiddenItems,
+                allowNetwork = preserveNetwork,
+                hiddenItems = preserveHidden,
                 apps = false,
                 shortcuts = false,
                 websites = false,
@@ -240,8 +247,8 @@ class SearchVM : ViewModel(), KoinComponent {
                 tools = false,
             )
             CommandScope.Files -> SearchFilters(
-                allowNetwork = defaultFilters.value.allowNetwork,
-                hiddenItems = defaultFilters.value.hiddenItems,
+                allowNetwork = preserveNetwork,
+                hiddenItems = preserveHidden,
                 apps = false,
                 shortcuts = false,
                 websites = false,
@@ -271,6 +278,42 @@ class SearchVM : ViewModel(), KoinComponent {
             refreshZeroQueryScope(scope, context)
         }
         search(searchQuery.value, forceRestart = true)
+    }
+
+    fun toggleOnlineResults() {
+        if (activeScope.value == CommandScope.Settings || activeScope.value == CommandScope.Alerts) {
+            activeScope.value = CommandScope.All
+            setFilters(defaultFilters.value.copy(allowNetwork = !defaultFilters.value.allowNetwork))
+        } else {
+            setFilters(filters.value.copy(allowNetwork = !filters.value.allowNetwork))
+        }
+    }
+
+    fun toggleHiddenItems() {
+        if (activeScope.value == CommandScope.Settings || activeScope.value == CommandScope.Alerts) {
+            activeScope.value = CommandScope.All
+            setFilters(defaultFilters.value.copy(hiddenItems = !defaultFilters.value.hiddenItems))
+        } else {
+            setFilters(filters.value.copy(hiddenItems = !filters.value.hiddenItems))
+        }
+    }
+
+    fun setUnfoldedTwoColumnSearch(enabled: Boolean) {
+        searchUiSettings.setUnfoldedTwoColumnSearch(enabled)
+    }
+
+    fun applyCustomFilters(newFilters: SearchFilters) {
+        activeScope.value = CommandScope.All
+        setFilters(newFilters)
+    }
+
+    fun resetFilters() {
+        activeScope.value = CommandScope.All
+        setFilters(defaultFilters.value)
+    }
+
+    fun isUsingCustomFilters(): Boolean {
+        return activeScope.value != CommandScope.All || filters.value != defaultFilters.value
     }
 
     private var zeroQueryJob: Job? = null

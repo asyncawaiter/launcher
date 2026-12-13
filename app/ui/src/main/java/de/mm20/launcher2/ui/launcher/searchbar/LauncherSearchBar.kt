@@ -2,17 +2,28 @@ package de.mm20.launcher2.ui.launcher.searchbar
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActionScope
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -20,12 +31,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.preferences.SearchBarStyle
 import de.mm20.launcher2.searchactions.actions.SearchAction
@@ -33,7 +48,9 @@ import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.SearchBar
 import de.mm20.launcher2.ui.component.SearchBarLevel
 import de.mm20.launcher2.ui.launcher.search.SearchVM
+import de.mm20.launcher2.ui.launcher.search.command.CommandScope
 import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 
 @Composable
 fun LauncherSearchBar(
@@ -47,15 +64,19 @@ fun LauncherSearchBar(
     isSearchOpen: Boolean = false,
     darkColors: Boolean = false,
     bottomSearchBar: Boolean = false,
+    showStockFilterButton: Boolean = true,
     searchBarOffset: () -> Int = { 0 },
     onKeyboardActionGo: (KeyboardActionScope.() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
+    val isUnfolded = LocalIsUnfolded.current
 
     val searchVM: SearchVM = viewModel()
     val hiddenItemsButtonEnabled by searchVM.hiddenResultsButton.collectAsState(false)
     val hiddenItems = searchVM.hiddenResults
+    val activeScope by searchVM.activeScope
 
     val sheetManager = LocalBottomSheetManager.current
 
@@ -70,13 +91,60 @@ fun LauncherSearchBar(
         SearchBar(
             modifier = Modifier
                 .align(if (bottomSearchBar) Alignment.BottomCenter else Alignment.TopCenter)
-                .padding(8.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
                 .offset { IntOffset(0, searchBarOffset()) },
             style = style, level = level(), value = value, onValueChange = {
                 searchVM.search(it)
             },
             reverse = bottomSearchBar,
             darkColors = darkColors,
+            leadingBadge = {
+                AnimatedVisibility(
+                    visible = isSearchOpen && activeScope != CommandScope.All,
+                    enter = fadeIn(tween(120)) + expandHorizontally(),
+                    exit = fadeOut(tween(100)) + shrinkHorizontally(),
+                ) {
+                    val scopeShape = RoundedCornerShape(10.dp)
+                    Surface(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .clip(scopeShape)
+                            .clickable {
+                                searchVM.setScope(CommandScope.All, context)
+                            },
+                        shape = scopeShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(activeScope.iconRes),
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isUnfolded) activeScope.unfoldedLabelRes else activeScope.labelRes
+                                ),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Icon(
+                                painter = painterResource(R.drawable.close_20px),
+                                contentDescription = stringResource(R.string.action_clear),
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
             menu = {
                 AnimatedVisibility(
                     hiddenItemsButtonEnabled && isSearchOpen && hiddenItems.isNotEmpty(),
@@ -97,7 +165,7 @@ fun LauncherSearchBar(
                     }
                 }
                 AnimatedVisibility(
-                    isSearchOpen,
+                    isSearchOpen && showStockFilterButton,
                     enter = scaleIn(tween(100)),
                     exit = scaleOut(tween(100))
                 ) {
@@ -110,7 +178,7 @@ fun LauncherSearchBar(
                         Box {
                             Icon(
                                 painter = painterResource(
-                                    if (searchVM.showFilters.value)R.drawable.filter_alt_24px_filled
+                                    if (searchVM.showFilters.value) R.drawable.filter_alt_24px_filled
                                     else R.drawable.filter_alt_24px
                                 ),
                                 contentDescription = stringResource(
@@ -137,11 +205,13 @@ fun LauncherSearchBar(
                 })
             },
             actions = {
-                SearchBarActions(
-                    actions = actions,
-                    reverse = bottomSearchBar,
-                    highlightedAction = highlightedAction
-                )
+                if (actions.isNotEmpty()) {
+                    SearchBarActions(
+                        actions = actions,
+                        reverse = bottomSearchBar,
+                        highlightedAction = highlightedAction
+                    )
+                }
             },
             focusRequester = focusRequester,
             onFocus = { onFocusChange(true) },

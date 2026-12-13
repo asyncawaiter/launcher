@@ -68,6 +68,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1117,22 +1118,27 @@ internal fun LauncherScaffold(
             }
         }
 
+        val isUnfolded = LocalIsUnfolded.current
+        val effectiveSearchActions = if (filterBar) emptyList() else searchActions
+        val baseSearchBarHeight = if (isUnfolded) 72.dp else 68.dp
         val searchBarHeight by animateDpAsState(
             if (state.isSearchBarHidden) 0.dp
-            else if (searchActions.isEmpty()) 56.dp
-            else 104.dp
+            else if (effectiveSearchActions.isEmpty()) baseSearchBarHeight
+            else baseSearchBarHeight + 48.dp
         )
 
         val activeScope by searchVM.activeScope
         val searchQuery by searchVM.searchQuery
         val rawNotifications by searchVM.activeNotifications.collectAsState(emptyList())
+        val currentFilters by searchVM.filters
+        val unfoldedTwoColumnSearch by searchVM.unfoldedTwoColumnSearch.collectAsState(true)
         val isImeVisible = WindowInsets.isImeVisible
         val isSearchPageOpen =
             (state.currentProgress == 1f && state.currentComponent is SearchComponent ||
                     state.currentProgress == 0f && config.homeComponent is SearchComponent)
 
         val isFilterBarVisible =
-            isSearchPageOpen && filterBar && (isImeVisible || activeScope != CommandScope.All)
+            isSearchPageOpen && filterBar && (isUnfolded || isImeVisible || activeScope != CommandScope.All)
 
         val imeCurrent = WindowInsets.ime.getBottom(LocalDensity.current).toFloat()
         val imeSource = WindowInsets.imeAnimationSource.getBottom(LocalDensity.current).toFloat()
@@ -1143,8 +1149,14 @@ internal fun LauncherScaffold(
         } else {
             0f
         }
-        val deckProgress = if (activeScope != CommandScope.All && !isImeVisible) 1f else imeProgress
-        val deckTargetHeight = if (searchQuery.isNotBlank()) 114.dp else 62.dp
+        val deckProgress = if ((isUnfolded || activeScope != CommandScope.All) && !isImeVisible) 1f else imeProgress
+        var deckMeasuredHeightPx by remember { mutableIntStateOf(0) }
+        val fallbackDeckHeight = if (searchQuery.isNotBlank()) 126.dp else 68.dp
+        val deckTargetHeight = if (deckMeasuredHeightPx > 0) {
+            with(LocalDensity.current) { deckMeasuredHeightPx.toDp() }
+        } else {
+            fallbackDeckHeight
+        }
 
         val filterBarHeight by animateDpAsState(if (isFilterBarVisible) deckProgress * deckTargetHeight else 0.dp)
 
@@ -1455,9 +1467,10 @@ internal fun LauncherScaffold(
                     searchBarOffset = { state.currentSearchBarOffset.roundToInt() },
                     style = config.searchBarStyle,
                     focused = state.isSearchBarFocused,
-                    actions = searchActions,
+                    actions = effectiveSearchActions,
                     level = { state.searchBarLevel },
                     bottomSearchBar = config.searchBarPosition == SearchBarPosition.Bottom,
+                    showStockFilterButton = !filterBar,
                     onFocusChange = {
                         if (it) {
                             scope.launch { state.onSearchBarTap() }
@@ -1497,9 +1510,24 @@ internal fun LauncherScaffold(
                         query = searchQuery,
                         activeScope = activeScope,
                         scopeCounts = scopeCounts,
+                        filters = currentFilters,
+                        isUsingCustomFilters = searchVM.isUsingCustomFilters(),
+                        unfoldedTwoColumnSearch = unfoldedTwoColumnSearch,
                         customDispatchTargetIds = customDispatchIds,
                         onScopeSelected = { nextScope ->
                             searchVM.setScope(nextScope, activity)
+                        },
+                        onToggleOnline = { searchVM.toggleOnlineResults() },
+                        onToggleHidden = { searchVM.toggleHiddenItems() },
+                        onToggleTwoColumn = {
+                            searchVM.setUnfoldedTwoColumnSearch(!unfoldedTwoColumnSearch)
+                        },
+                        onFiltersChange = { nextFilters ->
+                            searchVM.applyCustomFilters(nextFilters)
+                        },
+                        onResetFilters = { searchVM.resetFilters() },
+                        onContentHeightChange = { heightPx ->
+                            deckMeasuredHeightPx = heightPx
                         },
                     )
                 }
