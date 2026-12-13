@@ -1,25 +1,31 @@
 package de.mm20.launcher2.ui.launcher.search.filters
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import de.mm20.launcher2.ktx.getApplicationIconOrNull
 import de.mm20.launcher2.ui.launcher.search.command.CommandScope
 import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 import de.mm20.launcher2.ui.launcher.search.command.dispatchQueryToTarget
@@ -51,10 +60,10 @@ import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 
 /**
- * Zero-scroll power-user Command Deck docked directly above the keyboard:
- * - Row 1: 6 high-signal scopes (Apps, People, Cal, Files, Sys, Alerts) evenly fitted across the width.
- *          Tap any scope to solo-filter (or browse live zero-query view); tap again to return to All.
- * - Row 2: 1-tap Deep App Dispatch targets (auto-revealed as soon as you type 1+ character).
+ * Smoked-glass Command Deck docked directly above the keyboard:
+ * - Row 1 (always visible): Sleek borderless segmented scope bar (Apps, People, Cal, Files, Sys, Alerts).
+ * - Row 2 (auto-revealed when typing): Clean 1-tap Deep App Dispatch pills rendered with real native app icons,
+ *   including an overlapping 3-AI cluster pill for Panes 3× on unfolded displays.
  */
 @Composable
 fun KeyboardFilterBar(
@@ -72,9 +81,15 @@ fun KeyboardFilterBar(
     val panesInstalled = remember { isPanesInstalled(context) }
 
     val deckBg = if (isDark) {
-        lerp(Color(0xFF07080B), MaterialTheme.colorScheme.surfaceContainerLowest, 0.25f)
+        lerp(Color(0xFF06070A), MaterialTheme.colorScheme.surfaceContainerLowest, 0.18f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
+    val trackBg = if (isDark) {
+        Color.White.copy(alpha = 0.045f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
     }
 
     val hasQuery = query.isNotBlank()
@@ -95,78 +110,85 @@ fun KeyboardFilterBar(
             .imePadding(),
     ) {
         HorizontalDivider(
-            color = if (isDark) Color.White.copy(alpha = 0.08f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            thickness = 0.5.dp,
+            color = if (isDark) Color.White.copy(alpha = 0.09f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         )
 
-        // Row 2 (above Row 1 visually when typing so scopes stay glued right above keys, or
-        // put Dispatch on top and Scopes at bottom right next to thumb):
-        // Putting Dispatch Row right above Scopes keeps the 6 Scope buttons at a fixed muscle-memory Y!
+        // Row 2: 1-tap Deep App Dispatch bar with real native app icons
         AnimatedVisibility(
             visible = hasQuery,
-            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
-            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+            enter = fadeIn(tween(150)) + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut(tween(120)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (target in dispatchTargets) {
-                        DispatchPill(
-                            target = target,
-                            isUnfolded = isUnfolded,
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                dispatchQueryToTarget(context, target, query)
-                                onDispatchExecuted()
-                            },
-                        )
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (target in dispatchTargets) {
+                    DispatchPill(
+                        target = target,
+                        isUnfolded = isUnfolded,
+                        isDark = isDark,
+                        modifier = Modifier.weight(if (target == DispatchTarget.PanesAI && isUnfolded) 1.25f else 1f),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            dispatchQueryToTarget(context, target, query)
+                            onDispatchExecuted()
+                        },
+                    )
                 }
-                HorizontalDivider(
-                    color = if (isDark) Color.White.copy(alpha = 0.06f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                )
             }
         }
 
-        // Row 1: 6 evenly-spaced zero-scroll Scope Pills
-        Row(
+        // Row 1: Unified borderless segmented scope track
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 10.dp, vertical = 7.dp)
+                .height(48.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = trackBg,
+            border = BorderStroke(
+                0.5.dp,
+                if (isDark) Color.White.copy(alpha = 0.06f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+            ),
         ) {
-            for (scope in CommandScope.deckScopes) {
-                val isSelected = activeScope == scope
-                val count = scopeCounts[scope] ?: 0
-                ScopePill(
-                    scope = scope,
-                    selected = isSelected,
-                    count = if (hasQuery || scope == CommandScope.Alerts) count else 0,
-                    isUnfolded = isUnfolded,
-                    isDark = isDark,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val next = if (isSelected) CommandScope.All else scope
-                        onScopeSelected(next)
-                    },
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (scope in CommandScope.deckScopes) {
+                    val isSelected = activeScope == scope
+                    val count = scopeCounts[scope] ?: 0
+                    ScopeSegment(
+                        scope = scope,
+                        selected = isSelected,
+                        count = if (hasQuery || scope == CommandScope.Alerts) count else 0,
+                        isUnfolded = isUnfolded,
+                        isDark = isDark,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val next = if (isSelected) CommandScope.All else scope
+                            onScopeSelected(next)
+                        },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ScopePill(
+private fun ScopeSegment(
     scope: CommandScope,
     selected: Boolean,
     count: Int,
@@ -175,34 +197,37 @@ private fun ScopePill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val containerColor = when {
-        selected -> MaterialTheme.colorScheme.primaryContainer
-        isDark -> Color.White.copy(alpha = 0.06f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = when {
-        selected -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val border = if (selected) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
-    } else {
-        BorderStroke(
-            0.5.dp,
-            if (isDark) Color.White.copy(alpha = 0.08f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-        )
-    }
+    val shape = RoundedCornerShape(14.dp)
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            selected && isDark -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            selected -> MaterialTheme.colorScheme.primaryContainer
+            else -> Color.Transparent
+        },
+        animationSpec = tween(160),
+        label = "scopeBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
+        },
+        animationSpec = tween(160),
+        label = "scopeFg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else contentColor,
+        animationSpec = tween(160),
+        label = "scopeIcon",
+    )
 
-    Surface(
+    Box(
         modifier = modifier
-            .height(44.dp)
+            .fillMaxHeight()
             .clip(shape)
+            .background(bgColor)
             .clickable(onClick = onClick),
-        shape = shape,
-        color = containerColor,
-        border = border,
+        contentAlignment = Alignment.Center,
     ) {
         if (isUnfolded) {
             Row(
@@ -214,9 +239,9 @@ private fun ScopePill(
                     painter = painterResource(scope.iconRes),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
-                    tint = if (selected) MaterialTheme.colorScheme.primary else contentColor,
+                    tint = iconTint,
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     text = stringResource(scope.labelRes),
                     style = MaterialTheme.typography.labelLarge,
@@ -226,51 +251,70 @@ private fun ScopePill(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (count > 0) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (count > 99) "99+" else count.toString(),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier.padding(horizontal = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(scope.iconRes),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = if (selected) MaterialTheme.colorScheme.primary else contentColor,
-                    )
-                    if (count > 0) {
-                        Spacer(modifier = Modifier.width(2.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
                         Text(
-                            text = if (count > 9) "9+" else count.toString(),
+                            text = if (count > 99) "99+" else count.toString(),
                             fontSize = 10.sp,
-                            lineHeight = 11.sp,
+                            lineHeight = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
-                Text(
-                    text = stringResource(scope.labelRes),
-                    fontSize = 10.5.sp,
-                    lineHeight = 12.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                )
+            }
+        } else {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(scope.iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = iconTint,
+                    )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = stringResource(scope.labelRes),
+                        fontSize = 10.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                    )
+                }
+                if (count > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 3.dp, end = 5.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                    ) {
+                        Text(
+                            text = if (count > 9) "9+" else count.toString(),
+                            fontSize = 8.5.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                }
             }
         }
     }
@@ -284,51 +328,110 @@ private fun DispatchPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(15.dp)
     val isPanes = target == DispatchTarget.PanesAI
+
+    val appDrawable = remember(target.appPackage) {
+        target.appPackage?.let { context.packageManager.getApplicationIconOrNull(it) }
+    }
+    val panesAiDrawables = remember(isPanes) {
+        if (!isPanes) emptyList()
+        else listOf(
+            "com.google.android.apps.bard",
+            "com.anthropic.claude",
+            "com.openai.chatgpt",
+        ).mapNotNull { context.packageManager.getApplicationIconOrNull(it) }
+    }
+
     val bg = when {
-        isPanes -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.72f else 0.85f)
-        isDark -> Color.White.copy(alpha = 0.08f)
-        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+        isPanes && isDark -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+        isPanes -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f)
+        isDark -> Color.White.copy(alpha = 0.065f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+    }
+    val border = when {
+        isPanes -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+        isDark -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.07f))
+        else -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
     }
     val fg = if (isPanes) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
 
     Surface(
         modifier = modifier
-            .height(40.dp)
+            .height(42.dp)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
         color = bg,
-        border = BorderStroke(
-            if (isPanes) 0.75.dp else 0.5.dp,
-            when {
-                isPanes -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                isDark -> Color.White.copy(alpha = 0.10f)
-                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            }
-        ),
+        border = border,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = if (isUnfolded) 6.dp else 3.dp),
+            modifier = Modifier.padding(horizontal = if (isUnfolded) 8.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                painter = painterResource(target.iconRes),
-                contentDescription = target.label,
-                modifier = Modifier.size(if (isUnfolded) 17.dp else 15.dp),
-                tint = if (target.tintUnspecified) Color.Unspecified else MaterialTheme.colorScheme.primary,
-            )
-            Spacer(modifier = Modifier.width(if (isUnfolded) 5.dp else 3.dp))
-            Text(
-                text = if (isUnfolded) target.label else target.shortLabel,
-                fontSize = if (isUnfolded) 12.sp else 10.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = fg,
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
-            )
+            if (isPanes && panesAiDrawables.isNotEmpty()) {
+                // Overlapping 3-AI icon stack (Gemini + Claude + ChatGPT)
+                val iconSize = if (isUnfolded) 18.dp else 16.dp
+                val step = if (isUnfolded) 11.dp else 9.dp
+                Box(
+                    modifier = Modifier
+                        .width(iconSize + step * (panesAiDrawables.size - 1))
+                        .height(iconSize),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    panesAiDrawables.forEachIndexed { idx, drawable ->
+                        AsyncImage(
+                            model = drawable,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .offset(x = step * idx)
+                                .size(iconSize)
+                                .clip(CircleShape)
+                                .border(1.dp, bg, CircleShape),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isUnfolded) "3× AI" else "3×",
+                    fontSize = if (isUnfolded) 12.sp else 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                )
+            } else {
+                val iconSize = if (isUnfolded) 20.dp else 23.dp
+                if (appDrawable != null) {
+                    AsyncImage(
+                        model = appDrawable,
+                        contentDescription = target.label,
+                        modifier = Modifier
+                            .size(iconSize)
+                            .clip(RoundedCornerShape(6.dp)),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(target.iconRes),
+                        contentDescription = target.label,
+                        modifier = Modifier.size(if (isUnfolded) 18.dp else 20.dp),
+                        tint = if (target.tintUnspecified) Color.Unspecified else MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (isUnfolded) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = target.shortLabel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

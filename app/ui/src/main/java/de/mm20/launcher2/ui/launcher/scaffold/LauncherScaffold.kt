@@ -548,7 +548,7 @@ internal class LauncherScaffoldState(
         if (targetPage != previousTargetPage) {
             onHapticFeedback(controller.getHapticFeedbackType())
 
-            if (currentComponent?.isSticky == true && currentAnimation == ScaffoldAnimation.Rubberband) {
+            if (isSettledOnSecondaryPage && currentComponent?.isSticky == true && currentAnimation == ScaffoldAnimation.Rubberband) {
                 if (targetPage != currentPage) {
                     coroutineScope.launch {
                         unstickTimer.snapTo(0f)
@@ -637,7 +637,7 @@ internal class LauncherScaffoldState(
         val controller = getAnimationController(gesture.animation) ?: return
         val currentOffset3DValue = currentOffset3D
 
-        val canChangePages = if (currentAnimation == ScaffoldAnimation.Rubberband) {
+        val canChangePages = if (isSettledOnSecondaryPage && currentAnimation == ScaffoldAnimation.Rubberband) {
             currentComponent?.isSticky != true || unstickTimer.value == 1f
         } else {
             true
@@ -1144,7 +1144,7 @@ internal fun LauncherScaffold(
             0f
         }
         val deckProgress = if (activeScope != CommandScope.All && !isImeVisible) 1f else imeProgress
-        val deckTargetHeight = if (searchQuery.isNotBlank()) 110.dp else 60.dp
+        val deckTargetHeight = if (searchQuery.isNotBlank()) 114.dp else 62.dp
 
         val filterBarHeight by animateDpAsState(if (isFilterBarVisible) deckProgress * deckTargetHeight else 0.dp)
 

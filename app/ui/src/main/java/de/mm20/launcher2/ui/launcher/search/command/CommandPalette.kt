@@ -2,11 +2,13 @@ package de.mm20.launcher2.ui.launcher.search.command
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.MediaStore
@@ -38,11 +40,11 @@ enum class CommandScope(
     @DrawableRes val iconRes: Int,
 ) {
     All(R.string.search_scope_all, R.drawable.search_24px),
-    Apps(R.string.search_scope_apps, R.drawable.apps_20px),
-    People(R.string.search_scope_people, R.drawable.person_20px),
-    Calendar(R.string.search_scope_calendar, R.drawable.today_20px),
-    Files(R.string.search_scope_files, R.drawable.description_20px),
-    Settings(R.string.search_scope_settings, R.drawable.settings_20px),
+    Apps(R.string.search_scope_apps, R.drawable.apps_24px),
+    People(R.string.search_scope_people, R.drawable.person_24px),
+    Calendar(R.string.search_scope_calendar, R.drawable.today_24px),
+    Files(R.string.search_scope_files, R.drawable.folder_24px),
+    Settings(R.string.search_scope_settings, R.drawable.tune_24px),
     Alerts(R.string.search_scope_alerts, R.drawable.notifications_24px);
 
     companion object {
@@ -63,12 +65,13 @@ enum class DispatchTarget(
     val shortLabel: String,
     val bangs: List<String>,
     @DrawableRes val iconRes: Int,
+    val appPackage: String? = null,
     val tintUnspecified: Boolean = false,
 ) {
     PanesAI(
         id = "panes_ai",
         label = "Panes 3×",
-        shortLabel = "3× AI",
+        shortLabel = "3×",
         bangs = listOf("ai3", "panes", "p3"),
         iconRes = R.drawable.splitscreen_right_20px,
     ),
@@ -86,6 +89,7 @@ enum class DispatchTarget(
         shortLabel = "Gemini",
         bangs = listOf("gem", "gemini"),
         iconRes = R.drawable.ic_gemini_voice_20dp,
+        appPackage = "com.google.android.apps.bard",
     ),
     Claude(
         id = "claude",
@@ -93,6 +97,7 @@ enum class DispatchTarget(
         shortLabel = "Claude",
         bangs = listOf("cl", "claude"),
         iconRes = R.drawable.auto_awesome_20dp,
+        appPackage = "com.anthropic.claude",
     ),
     ChatGPT(
         id = "chatgpt",
@@ -100,6 +105,7 @@ enum class DispatchTarget(
         shortLabel = "GPT",
         bangs = listOf("gpt", "ai", "chatgpt"),
         iconRes = R.drawable.bolt_24px,
+        appPackage = "com.openai.chatgpt",
     ),
     Maps(
         id = "maps",
@@ -107,6 +113,7 @@ enum class DispatchTarget(
         shortLabel = "Maps",
         bangs = listOf("m", "map", "maps"),
         iconRes = R.drawable.location_on_20px,
+        appPackage = "com.google.android.apps.maps",
     ),
     YouTube(
         id = "youtube",
@@ -114,6 +121,7 @@ enum class DispatchTarget(
         shortLabel = "YT",
         bangs = listOf("yt", "youtube"),
         iconRes = R.drawable.play_circle_24px,
+        appPackage = "com.google.android.youtube",
     ),
     PlayStore(
         id = "play",
@@ -121,6 +129,7 @@ enum class DispatchTarget(
         shortLabel = "Play",
         bangs = listOf("ps", "play"),
         iconRes = R.drawable.shopping_bag_24px,
+        appPackage = "com.android.vending",
     ),
     GitHub(
         id = "github",
@@ -128,6 +137,7 @@ enum class DispatchTarget(
         shortLabel = "GitHub",
         bangs = listOf("gh", "github"),
         iconRes = R.drawable.code_24px,
+        appPackage = "com.github.android",
     ),
     Amazon(
         id = "amazon",
@@ -135,6 +145,7 @@ enum class DispatchTarget(
         shortLabel = "Amazon",
         bangs = listOf("amz", "amazon"),
         iconRes = R.drawable.shopping_bag_24px,
+        appPackage = "com.amazon.mShop.android.shopping",
     ),
     Reddit(
         id = "reddit",
@@ -142,6 +153,7 @@ enum class DispatchTarget(
         shortLabel = "Reddit",
         bangs = listOf("r", "rd", "reddit"),
         iconRes = R.drawable.public_20px,
+        appPackage = "com.reddit.frontpage",
     );
 
     companion object {
@@ -550,309 +562,6 @@ object CommandParser {
         }
 
         return null
-    }
-}
-
-data class SystemSettingEntry(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val aliases: List<String>,
-    val action: String,
-    @DrawableRes val iconRes: Int,
-    val quickPin: Boolean = false,
-) {
-    fun launch(context: Context): Boolean {
-        val intent = Intent(action).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (context.tryStartActivity(intent)) return true
-        // Graceful fallback to main Settings
-        return context.tryStartActivity(
-            Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-}
-
-object SystemSettingsIndex {
-    val entries: List<SystemSettingEntry> = listOf(
-        SystemSettingEntry(
-            id = "wifi",
-            title = "Wi-Fi",
-            subtitle = "Networks & internet",
-            aliases = listOf("wifi", "wlan", "internet", "network"),
-            action = Settings.ACTION_WIFI_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "bluetooth",
-            title = "Bluetooth",
-            subtitle = "Connected devices & audio",
-            aliases = listOf("bt", "bluetooth", "buds", "headphones", "devices", "pair"),
-            action = Settings.ACTION_BLUETOOTH_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "hotspot",
-            title = "Hotspot & Tethering",
-            subtitle = "Mobile hotspot & USB tether",
-            aliases = listOf("hotspot", "tether", "tethering", "mobile hotspot", "ap"),
-            action = Settings.ACTION_WIRELESS_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "developer",
-            title = "Developer Options",
-            subtitle = "Wireless debugging, USB & ADB",
-            aliases = listOf("dev", "developer", "adb", "usb debugging", "wireless debugging", "wd", "dpi"),
-            action = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
-            iconRes = R.drawable.terminal_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "display",
-            title = "Display & Brightness",
-            subtitle = "Dark mode, refresh rate & screen",
-            aliases = listOf("display", "screen", "brightness", "dark mode", "light mode", "refresh", "font", "zoom"),
-            action = Settings.ACTION_DISPLAY_SETTINGS,
-            iconRes = R.drawable.light_mode_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "sound",
-            title = "Sound & Vibration",
-            subtitle = "Volume, ringtone & haptics",
-            aliases = listOf("sound", "audio", "volume", "ringtone", "vibrate", "haptics"),
-            action = Settings.ACTION_SOUND_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "dnd",
-            title = "Do Not Disturb",
-            subtitle = "Silence notifications & schedules",
-            aliases = listOf("dnd", "do not disturb", "silent", "mute", "focus"),
-            action = Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS,
-            iconRes = R.drawable.notifications_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "battery",
-            title = "Battery",
-            subtitle = "Usage, power saving & charging",
-            aliases = listOf("battery", "power", "charging", "saver"),
-            action = Intent.ACTION_POWER_USAGE_SUMMARY,
-            iconRes = R.drawable.battery_full_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "storage",
-            title = "Storage",
-            subtitle = "Space, cache & files",
-            aliases = listOf("storage", "disk", "space", "memory"),
-            action = Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
-            iconRes = R.drawable.description_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "apps",
-            title = "Apps",
-            subtitle = "Installed apps & permissions",
-            aliases = listOf("apps", "applications", "uninstall", "permissions", "manage apps"),
-            action = Settings.ACTION_APPLICATION_SETTINGS,
-            iconRes = R.drawable.apps_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "default_apps",
-            title = "Default Apps",
-            subtitle = "Launcher, browser & assistant",
-            aliases = listOf("default apps", "home app", "launcher", "browser", "assistant"),
-            action = Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,
-            iconRes = R.drawable.apps_24px,
-        ),
-        SystemSettingEntry(
-            id = "vpn",
-            title = "VPN",
-            subtitle = "VPN profiles & Tailscale",
-            aliases = listOf("vpn", "tailscale", "wireguard", "tunnel"),
-            action = Settings.ACTION_VPN_SETTINGS,
-            iconRes = R.drawable.lock_24px,
-            quickPin = true,
-        ),
-        SystemSettingEntry(
-            id = "nfc",
-            title = "NFC & Contactless",
-            subtitle = "Tap to pay & NFC",
-            aliases = listOf("nfc", "wallet", "tap to pay", "contactless"),
-            action = Settings.ACTION_NFC_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-        ),
-        SystemSettingEntry(
-            id = "airplane",
-            title = "Airplane Mode & Connections",
-            subtitle = "Wireless, mobile & SIM",
-            aliases = listOf("airplane", "flight mode", "sim", "esim", "roaming", "5g", "mobile data"),
-            action = Settings.ACTION_AIRPLANE_MODE_SETTINGS,
-            iconRes = R.drawable.flight_24px,
-        ),
-        SystemSettingEntry(
-            id = "location",
-            title = "Location",
-            subtitle = "GPS & app location access",
-            aliases = listOf("location", "gps", "maps"),
-            action = Settings.ACTION_LOCATION_SOURCE_SETTINGS,
-            iconRes = R.drawable.location_on_24px,
-        ),
-        SystemSettingEntry(
-            id = "notifications",
-            title = "Notifications",
-            subtitle = "Notification history & channels",
-            aliases = listOf("notifications", "alerts", "badges", "notification history"),
-            action = Settings.ACTION_APP_NOTIFICATION_SETTINGS,
-            iconRes = R.drawable.notifications_24px,
-        ),
-        SystemSettingEntry(
-            id = "notif_listener",
-            title = "Notification Access",
-            subtitle = "Apps allowed to read notifications",
-            aliases = listOf("notification access", "notification listener", "read notifications"),
-            action = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
-            iconRes = R.drawable.notifications_24px,
-        ),
-        SystemSettingEntry(
-            id = "security",
-            title = "Security & Privacy",
-            subtitle = "Lock screen, biometrics & encryption",
-            aliases = listOf("security", "biometrics", "fingerprint", "face", "lock screen", "pin", "password"),
-            action = Settings.ACTION_SECURITY_SETTINGS,
-            iconRes = R.drawable.lock_24px,
-        ),
-        SystemSettingEntry(
-            id = "privacy",
-            title = "Privacy",
-            subtitle = "Permission manager & camera/mic",
-            aliases = listOf("privacy", "permissions", "microphone", "camera access"),
-            action = Settings.ACTION_PRIVACY_SETTINGS,
-            iconRes = R.drawable.lock_24px,
-        ),
-        SystemSettingEntry(
-            id = "cast",
-            title = "Cast & Wireless Display",
-            subtitle = "Smart View & screen mirroring",
-            aliases = listOf("cast", "mirror", "smart view", "chromecast", "tv", "display"),
-            action = Settings.ACTION_CAST_SETTINGS,
-            iconRes = R.drawable.open_in_new_24px,
-        ),
-        SystemSettingEntry(
-            id = "keyboard",
-            title = "Keyboard & Input",
-            subtitle = "Gboard, voice typing & autofill",
-            aliases = listOf("keyboard", "gboard", "input", "typing", "autofill", "spell"),
-            action = Settings.ACTION_INPUT_METHOD_SETTINGS,
-            iconRes = R.drawable.keyboard_24px,
-        ),
-        SystemSettingEntry(
-            id = "date",
-            title = "Date & Time",
-            subtitle = "Timezone, 24-hour & clock",
-            aliases = listOf("date", "time", "timezone", "clock", "24h"),
-            action = Settings.ACTION_DATE_SETTINGS,
-            iconRes = R.drawable.today_20px,
-        ),
-        SystemSettingEntry(
-            id = "language",
-            title = "Language & Region",
-            subtitle = "System languages & locale",
-            aliases = listOf("language", "locale", "region"),
-            action = Settings.ACTION_LOCALE_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-        ),
-        SystemSettingEntry(
-            id = "accessibility",
-            title = "Accessibility",
-            subtitle = "Services, gestures & display size",
-            aliases = listOf("accessibility", "talkback", "captions", "screen reader"),
-            action = Settings.ACTION_ACCESSIBILITY_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-        ),
-        SystemSettingEntry(
-            id = "accounts",
-            title = "Accounts & Sync",
-            subtitle = "Google, work & passkeys",
-            aliases = listOf("accounts", "sync", "google account", "passkeys"),
-            action = Settings.ACTION_SYNC_SETTINGS,
-            iconRes = R.drawable.person_24px,
-        ),
-        SystemSettingEntry(
-            id = "overlay",
-            title = "Display Over Other Apps",
-            subtitle = "Overlay permissions",
-            aliases = listOf("overlay", "appear on top", "draw over", "pip"),
-            action = Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            iconRes = R.drawable.settings_24px,
-        ),
-        SystemSettingEntry(
-            id = "usage",
-            title = "Usage Data Access",
-            subtitle = "Digital wellbeing & app usage",
-            aliases = listOf("usage", "wellbeing", "screen time"),
-            action = Settings.ACTION_USAGE_ACCESS_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-        ),
-        SystemSettingEntry(
-            id = "about",
-            title = "About Phone",
-            subtitle = "Model, Android version & build",
-            aliases = listOf("about", "device info", "android version", "build number", "imei", "model"),
-            action = Settings.ACTION_DEVICE_INFO_SETTINGS,
-            iconRes = R.drawable.info_24px,
-        ),
-        SystemSettingEntry(
-            id = "data_usage",
-            title = "Data Usage & SIM",
-            subtitle = "Mobile network & data limit",
-            aliases = listOf("data usage", "cellular", "mobile network", "carrier"),
-            action = Settings.ACTION_DATA_USAGE_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-        ),
-        SystemSettingEntry(
-            id = "night_display",
-            title = "Eye Comfort / Night Light",
-            subtitle = "Blue light filter & schedule",
-            aliases = listOf("night light", "eye comfort", "blue light", "warm"),
-            action = Settings.ACTION_NIGHT_DISPLAY_SETTINGS,
-            iconRes = R.drawable.dark_mode_24px,
-        ),
-        SystemSettingEntry(
-            id = "all_settings",
-            title = "System Settings",
-            subtitle = "Open Android Settings",
-            aliases = listOf("settings", "system settings", "preferences"),
-            action = Settings.ACTION_SETTINGS,
-            iconRes = R.drawable.settings_24px,
-        ),
-    )
-
-    fun quickSettings(): List<SystemSettingEntry> = entries.filter { it.quickPin }
-
-    fun search(query: String): List<SystemSettingEntry> {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) return quickSettings()
-        return entries
-            .mapNotNull { entry ->
-                val score = ResultScore.from(
-                    query = q,
-                    primaryFields = listOf(entry.title.lowercase()) + entry.aliases,
-                    secondaryFields = listOf(entry.subtitle.lowercase()),
-                )
-                if (score.score >= 0.8f) entry to score.score else null
-            }
-            .sortedByDescending { it.second }
-            .map { it.first }
     }
 }
 

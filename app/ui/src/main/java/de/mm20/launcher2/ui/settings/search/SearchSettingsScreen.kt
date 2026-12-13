@@ -38,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import coil.compose.AsyncImage
+import de.mm20.launcher2.ktx.getApplicationIconOrNull
 import de.mm20.launcher2.plugin.PluginType
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.DismissableBottomSheet
@@ -555,12 +559,25 @@ fun SearchSettingsScreen() {
                             viewModel.setCommandDeckDispatchTargets(next)
                         },
                     )
-                    Icon(
-                        painter = painterResource(target.iconRes),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (target.tintUnspecified) Color.Unspecified else MaterialTheme.colorScheme.primary,
-                    )
+                    val appDrawable = remember(target.appPackage) {
+                        target.appPackage?.let { context.packageManager.getApplicationIconOrNull(it) }
+                    }
+                    if (appDrawable != null) {
+                        AsyncImage(
+                            model = appDrawable,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(target.iconRes),
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = if (target.tintUnspecified) Color.Unspecified else MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

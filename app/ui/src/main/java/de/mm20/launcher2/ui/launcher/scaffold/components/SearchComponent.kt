@@ -41,7 +41,7 @@ internal class SearchComponent(
 
     override val hasIme: Boolean = true
 
-    override var isSticky: Boolean by mutableStateOf(true)
+    override var isSticky: Boolean by mutableStateOf(false)
 
     @Composable
     override fun Component(
@@ -69,10 +69,6 @@ internal class SearchComponent(
                 !lazyListState.canScrollForward && !reverse || !lazyListState.canScrollBackward && reverse
             isAtTop.value =
                 !lazyListState.canScrollForward && reverse || !lazyListState.canScrollBackward && !reverse
-        }
-
-        SideEffect(searchVM.isSearchEmpty.value) {
-            isSticky = true
         }
 
 
