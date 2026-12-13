@@ -304,7 +304,15 @@ class SearchVM : ViewModel(), KoinComponent {
 
     fun applyCustomFilters(newFilters: SearchFilters) {
         activeScope.value = CommandScope.All
-        setFilters(newFilters)
+        // Automatically enable online search when the user explicitly narrows to online-only sources
+        val needsOnline = !newFilters.allCategoriesEnabled &&
+            (newFilters.articles || newFilters.websites || newFilters.places)
+        val effective = if (needsOnline && !newFilters.allowNetwork) {
+            newFilters.copy(allowNetwork = true)
+        } else {
+            newFilters
+        }
+        setFilters(effective)
     }
 
     fun resetFilters() {
@@ -380,23 +388,27 @@ class SearchVM : ViewModel(), KoinComponent {
         if (searchQuery.value != query) {
             showFilters.value = false
         }
-        if (query.isEmpty() && searchQuery.value.isNotEmpty() && activeScope.value == CommandScope.All) {
-            filters.value = defaultFilters.value
-        }
         searchQuery.value = query
         isSearchEmpty.value = query.isEmpty()
-        parsedCommand.value = CommandParser.parse(query)
-        timezoneResult.value = if (parsedCommand.value == null) TimezoneEngine.parse(query) else null
 
         val scope = activeScope.value
+        val filters = filters.value
+        val isNarrowed = !filters.allCategoriesEnabled
+
+        parsedCommand.value = CommandParser.parse(query)
+        timezoneResult.value = if (parsedCommand.value == null && scope == CommandScope.All && filters.tools) {
+            TimezoneEngine.parse(query)
+        } else {
+            null
+        }
+
         val matchedSettings = when {
             scope == CommandScope.Settings -> SystemSettingsIndex.search(query)
-            scope == CommandScope.All && query.trim().length >= 2 -> SystemSettingsIndex.search(query).take(4)
+            scope == CommandScope.All && !isNarrowed && query.trim().length >= 2 ->
+                SystemSettingsIndex.search(query).take(4)
             else -> emptyList()
         }
         systemSettingResults.updateItems(matchedSettings)
-
-        val filters = filters.value
 
         if (filters.enabledCategories == 1) {
             expandedCategory.value = when {
@@ -420,10 +432,31 @@ class SearchVM : ViewModel(), KoinComponent {
             searchJob?.cancel()
         } catch (_: CancellationException) {
         }
-        hideFavorites.value = query.isNotEmpty()
+        hideFavorites.value = query.isNotEmpty() || isNarrowed
 
         searchJob = viewModelScope.launch {
             if (query.isEmpty()) {
+                searchActionResults.clear()
+                appShortcutResults.clear()
+                fileResults.clear()
+                contactResults.clear()
+                calendarResults.clear()
+                locationResults.clear()
+                articleResults.clear()
+                websiteResults.clear()
+                calculatorResults.clear()
+                unitConverterResults.clear()
+
+                val allowAllApps = filters.apps && (scope == CommandScope.All || scope == CommandScope.Apps)
+                if (!allowAllApps) {
+                    appResults.clear()
+                    workAppResults.clear()
+                    privateSpaceAppResults.clear()
+                    hiddenResults.clear()
+                    previousResults = null
+                    return@launch
+                }
+
                 val hiddenItemKeys = if (!filters.hiddenItems) {
                     searchableRepository.getKeys(
                         maxVisibility = VisibilityLevel.SearchOnly,
@@ -486,32 +519,37 @@ class SearchVM : ViewModel(), KoinComponent {
                         privateSpaceAppResults.clear()
 
                         appResults.updateItems(
-                            if (scope == CommandScope.Settings || scope == CommandScope.Alerts) emptyList()
+                            if (!filters.apps || scope == CommandScope.Settings || scope == CommandScope.Alerts) emptyList()
                             else results.apps
                                 ?.filterNot { hiddenKeys.contains(it.key) }
                                 ?.applyRanking(query)
                         )
                         appShortcutResults.updateItems(
-                            results.shortcuts
-                            ?.filterNot { hiddenKeys.contains(it.key) }
-                            ?.applyRanking(query)
+                            if (!filters.shortcuts) emptyList()
+                            else results.shortcuts
+                                ?.filterNot { hiddenKeys.contains(it.key) }
+                                ?.applyRanking(query)
                         )
                         fileResults.updateItems(
-                            results.files
-                            ?.filterNot { hiddenKeys.contains(it.key) }
-                            ?.applyRanking(query)
+                            if (!filters.files) emptyList()
+                            else results.files
+                                ?.filterNot { hiddenKeys.contains(it.key) }
+                                ?.applyRanking(query)
                         )
 
                         contactResults.updateItems(
-                            results.contacts?.filterNot { hiddenKeys.contains(it.key) }
+                            if (!filters.contacts) emptyList()
+                            else results.contacts?.filterNot { hiddenKeys.contains(it.key) }
                                 ?.applyRanking(query)
                         )
                         calendarResults.updateItems(
-                            results.calendars?.filterNot { hiddenKeys.contains(it.key) }
+                            if (!filters.events) emptyList()
+                            else results.calendars?.filterNot { hiddenKeys.contains(it.key) }
                                 ?.applyRanking(query)
                         )
                         locationResults.updateItems(
-                            results.locations?.filterNot { hiddenKeys.contains(it.key) }
+                            if (!filters.places) emptyList()
+                            else results.locations?.filterNot { hiddenKeys.contains(it.key) }
                                 ?.let { locations ->
                                     devicePoseProvider.lastCachedLocation?.let {
                                         locations.asSequence()
@@ -524,13 +562,19 @@ class SearchVM : ViewModel(), KoinComponent {
                                 }
                         )
                         articleResults.updateItems(
-                            results.wikipedia?.applyRanking(query)
+                            if (!filters.articles) emptyList()
+                            else results.wikipedia?.applyRanking(query)
                         )
                         websiteResults.updateItems(
-                            results.websites?.applyRanking(query)
+                            if (!filters.websites) emptyList()
+                            else results.websites?.applyRanking(query)
                         )
-                        calculatorResults.updateItems(results.calculators)
-                        unitConverterResults.updateItems(results.unitConverters)
+                        calculatorResults.updateItems(
+                            if (!filters.tools) emptyList() else results.calculators
+                        )
+                        unitConverterResults.updateItems(
+                            if (!filters.tools) emptyList() else results.unitConverters
+                        )
 
                         if (results.searchActions != null) {
                             searchActionResults.updateItems(results.searchActions!!)

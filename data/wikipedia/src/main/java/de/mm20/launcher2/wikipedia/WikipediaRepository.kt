@@ -7,6 +7,7 @@ import de.mm20.launcher2.search.Article
 import de.mm20.launcher2.search.SearchableRepository
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.flowOf
@@ -20,47 +21,52 @@ internal class WikipediaRepository(
     private val wikipediaApi = WikipediaApi(context, null)
 
     override fun search(query: String, allowNetwork: Boolean): Flow<ImmutableList<Wikipedia>> {
-        if (query.length < 4 || !allowNetwork) return flowOf(persistentListOf())
+        val trimmed = query.trim()
+        if (trimmed.length < 2 || !allowNetwork) return flowOf(persistentListOf())
 
         return combineTransform(settings.enabled, settings.customUrl) { enabled, url ->
             emit(persistentListOf())
 
-            if (query.isBlank()) return@combineTransform
+            if (!enabled || trimmed.isBlank()) return@combineTransform
 
             val baseUrl =
                 url.takeIf { !it.isNullOrBlank() } ?: context.getString(R.string.wikipedia_url)
 
-            val results = queryWikipedia(baseUrl, query)
-            if (results != null) {
-                emit(persistentListOf(results))
+            val results = queryWikipedia(baseUrl, trimmed)
+            if (results.isNotEmpty()) {
+                emit(results.toImmutableList())
             }
         }
 
     }
 
-    private suspend fun queryWikipedia(baseUrl: String, query: String): Wikipedia? {
+    private suspend fun queryWikipedia(baseUrl: String, query: String): List<Wikipedia> {
 
         val result = try {
             val imageWidth = context.resources.displayMetrics.widthPixels / 2
             wikipediaApi.search(baseUrl, query, imageWidth)
         } catch (e: Exception) {
             CrashReporter.logException(e)
-            return null
+            return emptyList()
         }
 
-        val page = result.query?.pages?.values?.toList()?.getOrNull(0) ?: return null
+        val pages = result.query?.pages?.values
+            ?.sortedBy { it.index }
+            ?: return emptyList()
 
-        val image = result.query.pages.values.toList().getOrNull(0)?.thumbnail?.source
-
-        return Wikipedia(
-            label = page.title,
-            id = page.pageid,
-            text = page.extract,
-            imageUrl = image,
-            sourceUrl = page.fullurl,
-            wikipediaUrl = baseUrl,
-            sourceName = context.getString(R.string.wikipedia_source),
-        )
+        return pages.mapNotNull { page ->
+            val url = page.fullurl.ifBlank { page.canonicalurl }
+            if (url.isBlank()) return@mapNotNull null
+            Wikipedia(
+                label = page.title,
+                id = page.pageid,
+                text = page.extract,
+                imageUrl = page.thumbnail?.source,
+                sourceUrl = url,
+                wikipediaUrl = baseUrl,
+                sourceName = context.getString(R.string.wikipedia_source),
+            )
+        }
     }
 
 }

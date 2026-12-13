@@ -291,8 +291,9 @@ private fun UnfoldedCommandDeck(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        val useWideLabels = maxWidth >= 780.dp
-        val showToggleLabels = maxWidth >= 720.dp
+        val useWideDispatchLabels = maxWidth >= 780.dp
+        val useWideScopeLabels = maxWidth >= 900.dp
+        val showToggleLabels = maxWidth >= 700.dp
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -312,7 +313,7 @@ private fun UnfoldedCommandDeck(
                     if (aiTargets.isNotEmpty()) {
                         fun DispatchTarget.tileWeight(): Float = when (this) {
                             DispatchTarget.PanesAI -> 1.46f
-                            DispatchTarget.ChatGPT, DispatchTarget.YouTube -> 1.12f
+                            DispatchTarget.ChatGPT, DispatchTarget.YouTube -> 1.14f
                             DispatchTarget.PlayStore, DispatchTarget.Maps -> 0.88f
                             else -> 1.0f
                         }
@@ -333,7 +334,7 @@ private fun UnfoldedCommandDeck(
                         Surface(
                             modifier = Modifier
                                 .weight(if (webTargets.isEmpty()) 1f else aiWeight)
-                                .height(54.dp),
+                                .height(56.dp),
                             shape = RoundedCornerShape(18.dp),
                             color = aiCapsuleBg,
                             border = BorderStroke(0.75.dp, aiCapsuleBorder),
@@ -349,7 +350,7 @@ private fun UnfoldedCommandDeck(
                                     UnfoldedDispatchTile(
                                         target = target,
                                         isDark = isDark,
-                                        showFullLabel = useWideLabels,
+                                        showFullLabel = useWideDispatchLabels,
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .weight(target.tileWeight()),
@@ -363,7 +364,7 @@ private fun UnfoldedCommandDeck(
                             Surface(
                                 modifier = Modifier
                                     .weight(webWeight)
-                                    .height(54.dp),
+                                    .height(56.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 color = capsuleBg,
                                 border = BorderStroke(0.75.dp, capsuleBorder),
@@ -379,7 +380,7 @@ private fun UnfoldedCommandDeck(
                                         UnfoldedDispatchTile(
                                             target = target,
                                             isDark = isDark,
-                                            showFullLabel = useWideLabels,
+                                            showFullLabel = useWideDispatchLabels,
                                             modifier = Modifier
                                                 .fillMaxHeight()
                                                 .weight(target.tileWeight()),
@@ -397,7 +398,7 @@ private fun UnfoldedCommandDeck(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp),
+                                .height(56.dp),
                             shape = RoundedCornerShape(18.dp),
                             color = capsuleBg,
                             border = BorderStroke(0.75.dp, capsuleBorder),
@@ -413,7 +414,7 @@ private fun UnfoldedCommandDeck(
                                     UnfoldedDispatchTile(
                                         target = target,
                                         isDark = isDark,
-                                        showFullLabel = useWideLabels,
+                                        showFullLabel = useWideDispatchLabels,
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .weight(1f),
@@ -436,11 +437,11 @@ private fun UnfoldedCommandDeck(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Left Capsule: 7 crisp scopes (All, Apps, People, Calendar, Files, Settings, Alerts)
+                // Left Capsule: 7 crisp scopes (All, Apps, People, Cal, Files, Sys, Alerts)
                 Surface(
                     modifier = Modifier
-                        .weight(if (showToggleLabels) 2.12f else 2.40f)
-                        .height(52.dp),
+                        .weight(if (showToggleLabels) 1.92f else 2.35f)
+                        .height(54.dp),
                     shape = RoundedCornerShape(18.dp),
                     color = capsuleBg,
                     border = BorderStroke(0.75.dp, capsuleBorder),
@@ -464,19 +465,19 @@ private fun UnfoldedCommandDeck(
                                 else -> 0
                             }
                             val segWeight = when (scope) {
-                                CommandScope.All -> 0.58f
-                                CommandScope.Apps -> 0.90f
-                                CommandScope.People -> 1.08f
-                                CommandScope.Calendar -> if (useWideLabels) 1.18f else 0.88f
-                                CommandScope.Files -> 0.88f
-                                CommandScope.Settings -> if (useWideLabels) 1.14f else 0.86f
-                                CommandScope.Alerts -> 0.96f
+                                CommandScope.All -> 0.62f
+                                CommandScope.Apps -> 0.96f
+                                CommandScope.People -> 1.12f
+                                CommandScope.Calendar -> if (useWideScopeLabels) 1.24f else 0.88f
+                                CommandScope.Files -> 0.94f
+                                CommandScope.Settings -> if (useWideScopeLabels) 1.20f else 0.86f
+                                CommandScope.Alerts -> 1.02f
                             }
                             UnfoldedScopeSegment(
                                 scope = scope,
                                 selected = isSelected,
                                 count = count,
-                                useFullLabel = useWideLabels,
+                                useFullLabel = useWideScopeLabels,
                                 isDark = isDark,
                                 modifier = Modifier
                                     .fillMaxHeight()
@@ -498,7 +499,7 @@ private fun UnfoldedCommandDeck(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
+                        .height(54.dp),
                     shape = RoundedCornerShape(18.dp),
                     color = capsuleBg,
                     border = BorderStroke(0.75.dp, capsuleBorder),
@@ -519,7 +520,7 @@ private fun UnfoldedCommandDeck(
                             isDark = isDark,
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .weight(1f),
+                                .weight(1.04f),
                             onClick = onToggleOnline,
                         )
                         PowerTogglePill(
@@ -531,7 +532,7 @@ private fun UnfoldedCommandDeck(
                             isDark = isDark,
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .weight(1f),
+                                .weight(1.06f),
                             onClick = onToggleHidden,
                         )
                         PowerTogglePill(
@@ -695,65 +696,68 @@ private fun InlineFilterMatrixDrawer(
     val haptic = LocalHapticFeedback.current
     val allCategoriesEnabled = filters.allCategoriesEnabled
 
-    val row1 = listOf(
+    val allOptions = listOf(
         SourceFilterOption(
-            labelRes = R.string.search_filter_apps,
-            iconRes = R.drawable.apps_20px,
+            labelRes = R.string.search_scope_apps,
+            iconRes = R.drawable.apps_24px,
             selected = filters.apps && !allCategoriesEnabled,
             onToggle = { filters.toggleApps() },
         ),
         SourceFilterOption(
-            labelRes = R.string.preference_search_appshortcuts,
-            iconRes = R.drawable.mobile_arrow_up_right_20px,
+            labelRes = R.string.command_deck_filter_shortcuts,
+            iconRes = R.drawable.mobile_arrow_up_right_24px,
             selected = filters.shortcuts && !allCategoriesEnabled,
             onToggle = { filters.toggleShortcuts() },
         ),
         SourceFilterOption(
-            labelRes = R.string.preference_search_contacts,
-            iconRes = R.drawable.person_20px,
+            labelRes = R.string.search_scope_people,
+            iconRes = R.drawable.person_24px,
             selected = filters.contacts && !allCategoriesEnabled,
             onToggle = { filters.toggleContacts() },
         ),
         SourceFilterOption(
-            labelRes = R.string.preference_search_calendar,
-            iconRes = R.drawable.today_20px,
+            labelRes = if (isUnfolded) R.string.search_scope_calendar_full else R.string.search_scope_calendar,
+            iconRes = R.drawable.today_24px,
             selected = filters.events && !allCategoriesEnabled,
             onToggle = { filters.toggleEvents() },
         ),
         SourceFilterOption(
-            labelRes = R.string.preference_search_files,
-            iconRes = R.drawable.description_20px,
+            labelRes = R.string.search_scope_files,
+            iconRes = R.drawable.description_24px,
             selected = filters.files && !allCategoriesEnabled,
             onToggle = { filters.toggleFiles() },
         ),
-    )
-
-    val row2 = listOf(
         SourceFilterOption(
-            labelRes = R.string.preference_search_wikipedia,
+            labelRes = R.string.command_deck_filter_wiki,
             iconRes = R.drawable.wikipedia,
             selected = filters.articles && !allCategoriesEnabled,
             onToggle = { filters.toggleArticles() },
         ),
         SourceFilterOption(
-            labelRes = R.string.preference_search_websites,
-            iconRes = R.drawable.public_20px,
+            labelRes = R.string.command_deck_filter_web,
+            iconRes = R.drawable.public_24px,
             selected = filters.websites && !allCategoriesEnabled,
             onToggle = { filters.toggleWebsites() },
         ),
         SourceFilterOption(
-            labelRes = R.string.preference_search_locations,
-            iconRes = R.drawable.location_on_20px,
+            labelRes = R.string.command_deck_filter_places,
+            iconRes = R.drawable.location_on_24px,
             selected = filters.places && !allCategoriesEnabled,
             onToggle = { filters.togglePlaces() },
         ),
         SourceFilterOption(
-            labelRes = R.string.search_filter_tools,
-            iconRes = R.drawable.handyman_20px,
+            labelRes = R.string.command_deck_filter_tools,
+            iconRes = R.drawable.handyman_24px,
             selected = filters.tools && !allCategoriesEnabled,
             onToggle = { filters.toggleTools() },
         ),
     )
+
+    val gridRows = if (isUnfolded) {
+        listOf(allOptions.subList(0, 5), allOptions.subList(5, 9))
+    } else {
+        allOptions.chunked(3)
+    }
 
     val panelBg = if (isDark) {
         Color.White.copy(alpha = 0.045f)
@@ -873,45 +877,27 @@ private fun InlineFilterMatrixDrawer(
                 }
             }
 
-            // Structured 2-Row Source Grid (5 + 4)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (opt in row1) {
-                    SourceToggleTile(
-                        iconRes = opt.iconRes,
-                        label = stringResource(opt.labelRes),
-                        selected = opt.selected,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        isDark = isDark,
-                        compact = !isUnfolded,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onFiltersChange(opt.onToggle())
-                        },
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (opt in row2) {
-                    SourceToggleTile(
-                        iconRes = opt.iconRes,
-                        label = stringResource(opt.labelRes),
-                        selected = opt.selected,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        isDark = isDark,
-                        compact = !isUnfolded,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onFiltersChange(opt.onToggle())
-                        },
-                    )
+            // Structured source grid: 5+4 on unfolded, 3x3 on cover (zero text truncation!)
+            for (rowItems in gridRows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    for (opt in rowItems) {
+                        SourceToggleTile(
+                            iconRes = opt.iconRes,
+                            label = stringResource(opt.labelRes),
+                            selected = opt.selected,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            isDark = isDark,
+                            compact = !isUnfolded,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onFiltersChange(opt.onToggle())
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -999,7 +985,7 @@ private fun SourceToggleTile(
 
     Surface(
         modifier = modifier
-            .height(if (compact) 40.dp else 44.dp)
+            .height(if (compact) 44.dp else 46.dp)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
@@ -1007,24 +993,24 @@ private fun SourceToggleTile(
         border = BorderStroke(if (selected) 1.dp else 0.5.dp, borderColor),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = if (compact) 6.dp else 10.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = null,
-                modifier = Modifier.size(if (compact) 16.dp else 18.dp),
+                modifier = Modifier.size(if (compact) 20.dp else 21.dp),
                 tint = if (selected) accentColor else contentColor,
             )
-            Spacer(modifier = Modifier.width(if (compact) 4.dp else 7.dp))
+            Spacer(modifier = Modifier.width(if (compact) 6.dp else 8.dp))
             Text(
                 text = label,
-                fontSize = if (compact) 11.5.sp else 13.sp,
+                fontSize = if (compact) 13.sp else 13.5.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
         }
     }
@@ -1085,19 +1071,19 @@ private fun UnfoldedScopeSegment(
                 Icon(
                     painter = painterResource(scope.iconRes),
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = iconTint,
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
                 text = stringResource(if (useFullLabel) scope.unfoldedLabelRes else scope.labelRes),
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 letterSpacing = (-0.15).sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
         }
         if (count > 0) {
@@ -1255,19 +1241,19 @@ private fun PowerTogglePill(
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = label,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
                 tint = if (active) accentColor else fg,
             )
             if (showLabel) {
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = label,
-                    fontSize = 12.5.sp,
-                    letterSpacing = (-0.1).sp,
+                    fontSize = 13.sp,
+                    letterSpacing = (-0.15).sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = fg,
                     maxLines = 1,
-                    overflow = TextOverflow.Clip,
+                    softWrap = false,
                 )
             }
         }
@@ -1439,18 +1425,18 @@ private fun UnfoldedDispatchTile(
                 NormalizedAppIcon(
                     target = target,
                     appDrawable = appDrawable,
-                    size = 25.dp,
+                    size = 26.dp,
                     isDark = isDark,
                 )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     text = if (showFullLabel) target.unfoldedLabel else target.shortLabel,
                     fontSize = 13.5.sp,
-                    letterSpacing = (-0.1).sp,
+                    letterSpacing = (-0.15).sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
                 )
             }
         }

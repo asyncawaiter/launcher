@@ -4,6 +4,7 @@ import android.util.Log
 import de.mm20.launcher2.serialization.Json
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -120,6 +121,11 @@ internal class OverpassApi(
         HttpClient {
             install(ContentNegotiation) {
                 json(Json.Lenient)
+            }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 4000
+                requestTimeoutMillis = 10000
+                socketTimeoutMillis = 8000
             }
         }
     }

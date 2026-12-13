@@ -17,22 +17,23 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class WikipediaSearchResult(
-    val query: WikipediaSearchResultQuery?,
+    val query: WikipediaSearchResultQuery? = null,
 )
 
 @Serializable
 data class WikipediaSearchResultQuery(
-    val pages: Map<String, WikipediaSearchResultQueryPage>,
+    val pages: Map<String, WikipediaSearchResultQueryPage> = emptyMap(),
 )
 
 @Serializable
 data class WikipediaSearchResultQueryPage(
     val pageid: Long,
     val title: String,
-    val extract: String,
-    val thumbnail: WikipediaSearchResultQueryPageThumnail?,
-    val fullurl: String,
-    val canonicalurl: String,
+    val extract: String = "",
+    val thumbnail: WikipediaSearchResultQueryPageThumnail? = null,
+    val fullurl: String = "",
+    val canonicalurl: String = "",
+    val index: Int = Int.MAX_VALUE,
 )
 
 @Serializable
@@ -53,15 +54,18 @@ internal class WikipediaApi(
                 json(Json.Lenient)
             }
             install(UserAgent) {
-                agent = "${context.packageName}/v$appVersion"
+                agent = "Kvaesitso/${appVersion ?: "1.0"} (https://kvaesitso.mm20.de; Android)"
             }
             install(HttpTimeout) {
-                connectTimeoutMillis = 200
-                requestTimeoutMillis = 3000
-                socketTimeoutMillis = 1000
+                connectTimeoutMillis = 4000
+                requestTimeoutMillis = 8000
+                socketTimeoutMillis = 6000
             }
-            defaultRequest {
-                url(baseUrl)
+            val initialBase = baseUrl
+            if (!initialBase.isNullOrBlank()) {
+                defaultRequest {
+                    url(initialBase)
+                }
             }
         }
     }
@@ -76,7 +80,7 @@ internal class WikipediaApi(
                 parameter("action", "query")
                 parameter("generator", "search")
                 parameter("redirects", "true")
-                parameter("gsrlimit", "1")
+                parameter("gsrlimit", "3")
                 parameter("prop", "extracts|info|pageimages")
                 parameter("exchars", "500")
                 parameter("exintro", "true")

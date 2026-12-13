@@ -219,7 +219,7 @@ internal class SearchServiceImpl(
             }
             if (filters.articles) {
                 launch {
-                    delay(750)
+                    delay(if (filters.enabledCategories <= 2) 220 else 550)
                     articleRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { articles, customAttrs ->
                             if (customAttrs.wikipedia != null) articles + customAttrs.wikipedia
@@ -235,7 +235,7 @@ internal class SearchServiceImpl(
             }
             if (filters.places) {
                 launch {
-                    delay(250)
+                    delay(if (filters.enabledCategories <= 2) 150 else 250)
                     locationRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { locations, customAttrs ->
                             if (customAttrs.locations != null) locations + customAttrs.locations

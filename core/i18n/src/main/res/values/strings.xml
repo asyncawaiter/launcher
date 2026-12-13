@@ -1246,6 +1246,11 @@
     <string name="command_deck_sources_header">Search sources</string>
     <string name="command_deck_reset">Reset</string>
     <string name="command_deck_customize">Customize</string>
+    <string name="command_deck_filter_wiki">Wiki</string>
+    <string name="command_deck_filter_web">Web</string>
+    <string name="command_deck_filter_places">Places</string>
+    <string name="command_deck_filter_tools">Tools</string>
+    <string name="command_deck_filter_shortcuts">Shortcuts</string>
     <string name="search_section_system_settings">System Settings</string>
     <string name="search_section_recent_files">Recent files &amp; screenshots</string>
     <string name="search_alerts_empty">No active notifications</string>

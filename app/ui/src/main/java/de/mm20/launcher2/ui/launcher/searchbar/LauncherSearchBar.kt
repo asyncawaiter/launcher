@@ -49,6 +49,15 @@ import de.mm20.launcher2.ui.component.SearchBar
 import de.mm20.launcher2.ui.component.SearchBarLevel
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.command.CommandScope
+import de.mm20.launcher2.ui.launcher.search.filters.toggleApps
+import de.mm20.launcher2.ui.launcher.search.filters.toggleArticles
+import de.mm20.launcher2.ui.launcher.search.filters.toggleContacts
+import de.mm20.launcher2.ui.launcher.search.filters.toggleEvents
+import de.mm20.launcher2.ui.launcher.search.filters.toggleFiles
+import de.mm20.launcher2.ui.launcher.search.filters.togglePlaces
+import de.mm20.launcher2.ui.launcher.search.filters.toggleShortcuts
+import de.mm20.launcher2.ui.launcher.search.filters.toggleTools
+import de.mm20.launcher2.ui.launcher.search.filters.toggleWebsites
 import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 
@@ -77,6 +86,7 @@ fun LauncherSearchBar(
     val hiddenItemsButtonEnabled by searchVM.hiddenResultsButton.collectAsState(false)
     val hiddenItems = searchVM.hiddenResults
     val activeScope by searchVM.activeScope
+    val currentFilters by searchVM.filters
 
     val sheetManager = LocalBottomSheetManager.current
 
@@ -86,6 +96,24 @@ fun LauncherSearchBar(
     }
 
     val value by searchVM.searchQuery
+
+    val activeFilterChips = remember(activeScope, currentFilters) {
+        if (activeScope != CommandScope.All || currentFilters.allCategoriesEnabled) {
+            emptyList()
+        } else {
+            buildList {
+                if (currentFilters.apps) add(Triple("Apps", R.drawable.apps_20px) { currentFilters.toggleApps() })
+                if (currentFilters.shortcuts) add(Triple("Shortcuts", R.drawable.mobile_arrow_up_right_20px) { currentFilters.toggleShortcuts() })
+                if (currentFilters.contacts) add(Triple("People", R.drawable.person_20px) { currentFilters.toggleContacts() })
+                if (currentFilters.events) add(Triple("Cal", R.drawable.today_20px) { currentFilters.toggleEvents() })
+                if (currentFilters.files) add(Triple("Files", R.drawable.description_20px) { currentFilters.toggleFiles() })
+                if (currentFilters.articles) add(Triple("Wiki", R.drawable.wikipedia) { currentFilters.toggleArticles() })
+                if (currentFilters.websites) add(Triple("Web", R.drawable.public_20px) { currentFilters.toggleWebsites() })
+                if (currentFilters.places) add(Triple("Places", R.drawable.location_on_20px) { currentFilters.togglePlaces() })
+                if (currentFilters.tools) add(Triple("Tools", R.drawable.handyman_20px) { currentFilters.toggleTools() })
+            }
+        }
+    }
 
     Box(modifier = modifier) {
         SearchBar(
@@ -100,47 +128,128 @@ fun LauncherSearchBar(
             darkColors = darkColors,
             leadingBadge = {
                 AnimatedVisibility(
-                    visible = isSearchOpen && activeScope != CommandScope.All,
+                    visible = isSearchOpen && (activeScope != CommandScope.All || activeFilterChips.isNotEmpty()),
                     enter = fadeIn(tween(120)) + expandHorizontally(),
                     exit = fadeOut(tween(100)) + shrinkHorizontally(),
                 ) {
-                    val scopeShape = RoundedCornerShape(10.dp)
-                    Surface(
-                        modifier = Modifier
-                            .padding(end = 10.dp)
-                            .clip(scopeShape)
-                            .clickable {
-                                searchVM.setScope(CommandScope.All, context)
-                            },
-                        shape = scopeShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+                    val chipShape = RoundedCornerShape(10.dp)
+                    Row(
+                        modifier = Modifier.padding(end = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(activeScope.iconRes),
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (isUnfolded) activeScope.unfoldedLabelRes else activeScope.labelRes
-                                ),
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Icon(
-                                painter = painterResource(R.drawable.close_20px),
-                                contentDescription = stringResource(R.string.action_clear),
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        if (activeScope != CommandScope.All) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(chipShape)
+                                    .clickable {
+                                        searchVM.setScope(CommandScope.All, context)
+                                    },
+                                shape = chipShape,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(activeScope.iconRes),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (isUnfolded) activeScope.unfoldedLabelRes else activeScope.labelRes
+                                        ),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Icon(
+                                        painter = painterResource(R.drawable.close_20px),
+                                        contentDescription = stringResource(R.string.action_clear),
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else if (activeFilterChips.size <= (if (isUnfolded) 3 else 2)) {
+                            activeFilterChips.forEach { (label, iconRes, toggleFn) ->
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(chipShape)
+                                        .clickable {
+                                            searchVM.applyCustomFilters(toggleFn())
+                                        },
+                                    shape = chipShape,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(iconRes),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Icon(
+                                            painter = painterResource(R.drawable.close_20px),
+                                            contentDescription = stringResource(R.string.action_clear),
+                                            modifier = Modifier.size(13.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(chipShape)
+                                    .clickable {
+                                        searchVM.resetFilters()
+                                    },
+                                shape = chipShape,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.tune_24px),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = "${activeFilterChips.size} filters",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Icon(
+                                        painter = painterResource(R.drawable.close_20px),
+                                        contentDescription = stringResource(R.string.action_clear),
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -8,6 +8,7 @@ import de.mm20.launcher2.search.SearchableRepository
 import de.mm20.launcher2.search.Website
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.UserAgent
 import io.ktor.client.request.get
 import io.ktor.client.request.url
 import io.ktor.client.statement.bodyAsText
@@ -35,10 +36,14 @@ internal class WebsiteRepository(
 
     private val httpClient by lazy {
         HttpClient {
+            followRedirects = true
+            install(UserAgent) {
+                agent = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            }
             install(HttpTimeout) {
-                connectTimeoutMillis = 200
-                requestTimeoutMillis = 3000
-                socketTimeoutMillis = 1000
+                connectTimeoutMillis = 3000
+                requestTimeoutMillis = 6000
+                socketTimeoutMillis = 4000
             }
         }
     }
@@ -47,9 +52,17 @@ internal class WebsiteRepository(
         if (!allowNetwork) return flowOf(persistentListOf())
         return settings.enabled.transformLatest { enabled ->
             emit(persistentListOf())
-            if (!enabled || query.isBlank()) return@transformLatest
+            val trimmed = query.trim()
+            if (!enabled || trimmed.isBlank() || trimmed.contains(' ')) return@transformLatest
 
-            val website = queryWebsite(query)
+            val candidateUrl = when {
+                trimmed.startsWith("https://") || trimmed.startsWith("http://") -> trimmed
+                trimmed.contains('.') -> "https://$trimmed"
+                trimmed.length >= 3 && trimmed.all { it.isLetterOrDigit() || it == '-' } -> "https://$trimmed.com"
+                else -> return@transformLatest
+            }
+
+            val website = queryWebsite(candidateUrl)
             website?.let {
                 emit(persistentListOf(it))
             }
