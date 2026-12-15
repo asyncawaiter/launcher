@@ -91,15 +91,19 @@ class LauncherAppDeserializer(val context: Context) : SearchableDeserializer {
             }
             var launcherActivityInfo = launcherApps.resolveActivity(intent, user)
 
-            if (isAtLeastApiLevel(31)) {
-                if (launcherActivityInfo == null && json.targetActivity != null) {
-                    val activities = launcherApps.getActivityList(pkg, user)
+            if (launcherActivityInfo == null) {
+                val activities = launcherApps.getActivityList(pkg, user)
+                if (isAtLeastApiLevel(31) && json.targetActivity != null) {
                     for (ac in activities) {
                         if (ac.activityInfo.targetActivity == json.targetActivity) {
                             launcherActivityInfo = ac
                             break
                         }
                     }
+                }
+                // Fallback when an app renames/switches its launcher activity-alias on update
+                if (launcherActivityInfo == null && activities.isNotEmpty()) {
+                    launcherActivityInfo = activities.first()
                 }
             }
 

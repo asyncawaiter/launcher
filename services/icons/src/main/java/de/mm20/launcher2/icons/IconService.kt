@@ -45,6 +45,7 @@ import de.mm20.launcher2.search.Tag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -75,12 +77,45 @@ class IconService internal constructor(
     private val appReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             requestIconPackListUpdate()
+            val pkg = intent?.data?.schemeSpecificPart
+            if (!pkg.isNullOrBlank()) {
+                invalidatePackages(listOf(pkg), scheduleRetry = true)
+            }
         }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val cache = LruCache<String, LauncherIcon>(200)
+
+    /**
+     * Per-package invalidation counter so active getIcon() collectors automatically
+     * re-resolve fresh icons after an app updates in the background.
+     */
+    private val packageVersions = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    private fun invalidatePackages(packages: List<String>, scheduleRetry: Boolean = false) {
+        if (packages.isEmpty()) return
+        val keys = cache.snapshot().keys
+        for (k in keys) {
+            if (packages.any { pkg -> k.contains(pkg) }) {
+                cache.remove(k)
+            }
+        }
+        packageVersions.update { current ->
+            val next = current.toMutableMap()
+            for (pkg in packages) {
+                next[pkg] = (next[pkg] ?: 0) + 1
+            }
+            next
+        }
+        if (scheduleRetry) {
+            scope.launch {
+                delay(1500)
+                invalidatePackages(packages, scheduleRetry = false)
+            }
+        }
+    }
 
     private val iconProviders: MutableStateFlow<List<IconProvider>> = MutableStateFlow(listOf())
 
@@ -163,14 +198,7 @@ class IconService internal constructor(
                         is PackagesInvalidationEvent -> it.packageNames
                         else -> emptyList()
                     }
-
-                    val keys = cache.snapshot().keys
-
-                    for (k in keys) {
-                        if (packages.any { pkg -> k.contains(pkg) }) {
-                            cache.remove(k)
-                        }
-                    }
+                    invalidatePackages(packages, scheduleRetry = true)
                 }
         }
     }
@@ -193,8 +221,14 @@ class IconService internal constructor(
         }
 
         val customIcon = getCustomIcon(searchable)
+        val pkgName = (searchable as? Application)?.componentName?.packageName
+        val pkgVersion = if (pkgName != null) {
+            packageVersions.map { it[pkgName] ?: 0 }.distinctUntilChanged()
+        } else {
+            flow { emit(0) }
+        }
 
-        return combine(customIcon, iconProviders, transformations) { ci, pr, tr ->
+        return combine(customIcon, iconProviders, transformations, pkgVersion) { ci, pr, tr, _ ->
             resolveIcon(searchable, pr, tr, size, ci)
         }
     }
@@ -227,15 +261,28 @@ class IconService internal constructor(
         val provs = if (customIcon != null) getProviders(customIcon) + providers else providers
         val transforms = getTransformations(customIcon) ?: transformations
 
-        icon = provs.getFirstIcon(searchable, size)
+        var resolvedProvider: IconProvider? = null
+        for (provider in provs) {
+            val candidate = provider.getIcon(searchable, size)
+            if (candidate != null) {
+                icon = candidate
+                resolvedProvider = provider
+                break
+            }
+        }
 
         if (icon != null) {
             icon = icon.transform(transforms)
 
-            cache.put(
-                cacheKey,
-                icon
-            )
+            val isFallbackPlaceholder =
+                customIcon !is DefaultPlaceholderIcon &&
+                    (resolvedProvider is PlaceholderIconProvider || resolvedProvider is ThemedPlaceholderIconProvider)
+            if (!isFallbackPlaceholder) {
+                cache.put(
+                    cacheKey,
+                    icon
+                )
+            }
         }
         return icon
     }

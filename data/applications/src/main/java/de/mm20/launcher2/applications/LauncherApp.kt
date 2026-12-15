@@ -110,9 +110,41 @@ internal data class LauncherApp(
         try {
             val icon =
                 withContext(Dispatchers.IO) {
-                    val density = size / (108 / 1.5)
-                    launcherActivityInfo.getIcon(0)
+                    val pm = context.packageManager
+                    val launcherApps = context.getSystemService<LauncherApps>()
+                    val freshInfo = resolveFreshActivityInfo(launcherApps)
 
+                    // Only load from a LauncherActivityInfo whose APK still exists on disk.
+                    // Reading from a stale LauncherActivityInfo after a Play Store update makes
+                    // Android silently return sym_def_app_icon (grey bugdroid grid).
+                    val sourceDir = freshInfo?.applicationInfo?.sourceDir
+                    val hasValidApk = !sourceDir.isNullOrBlank() && java.io.File(sourceDir).exists()
+
+                    val loaded = if (freshInfo != null && hasValidApk) {
+                        try {
+                            freshInfo.getIcon(0)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+
+                    loaded ?: if (isMainProfile) {
+                        try {
+                            val appInfo = pm.getApplicationInfo(componentName.packageName, 0)
+                            val pmSourceDir = appInfo.sourceDir
+                            if (!pmSourceDir.isNullOrBlank() && java.io.File(pmSourceDir).exists()) {
+                                pm.getApplicationIcon(appInfo)
+                            } else {
+                                null
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
                 } ?: return null
             if (icon is AdaptiveIconDrawable) {
                 if (themed && isAtLeastApiLevel(33) && icon.monochrome != null) {
@@ -149,6 +181,26 @@ internal data class LauncherApp(
             }
         } catch (e: PackageManager.NameNotFoundException) {
             return null
+        } catch (e: Exception) {
+            Log.w("MM20", "Failed to load icon for ${componentName.packageName}", e)
+            return null
+        }
+    }
+
+    private fun resolveFreshActivityInfo(launcherApps: LauncherApps?): LauncherActivityInfo? {
+        launcherApps ?: return null
+        return try {
+            launcherApps.resolveActivity(Intent().setComponent(componentName), user)
+                ?: run {
+                    val activities = launcherApps.getActivityList(componentName.packageName, user)
+                    if (isAtLeastApiLevel(31) && targetActivity != null) {
+                        activities.firstOrNull { it.activityInfo.targetActivity == targetActivity }
+                    } else {
+                        null
+                    } ?: activities.firstOrNull()
+                }
+        } catch (_: SecurityException) {
+            null
         }
     }
 
@@ -168,6 +220,21 @@ internal data class LauncherApp(
             Log.e("MM20", "Could not launch app", e)
             return false
         } catch (e: ActivityNotFoundException) {
+            val fresh = resolveFreshActivityInfo(launcherApps)
+            if (fresh != null && fresh.componentName != componentName) {
+                return try {
+                    launcherApps.startMainActivity(
+                        fresh.componentName,
+                        fresh.user,
+                        null,
+                        options
+                    )
+                    true
+                } catch (e2: Exception) {
+                    Log.e("MM20", "Could not launch fallback activity for ${componentName.packageName}", e2)
+                    false
+                }
+            }
             Log.e("MM20", "Could not launch app", e)
             return false
         }

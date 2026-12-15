@@ -656,7 +656,7 @@ private fun DockAppIcon(
     onDragEnd: () -> Unit,
 ) {
     val iconSizePx = iconSize.toPixels().toInt()
-    val icon by remember(app.key, iconSizePx) {
+    val icon by remember(app, iconSizePx) {
         iconService.getIcon(app, iconSizePx)
     }.collectAsStateWithLifecycle(null)
     val badge by remember(app.key) {
@@ -858,7 +858,7 @@ private fun DockIconQuickPopup(
 
     val appIconSizePx = 36.dp.toPixels().toInt()
     val shortcutIconSizePx = 28.dp.toPixels().toInt()
-    val appIcon by remember(app.key, appIconSizePx) {
+    val appIcon by remember(app, appIconSizePx) {
         iconService.getIcon(app, appIconSizePx)
     }.collectAsState(null)
 

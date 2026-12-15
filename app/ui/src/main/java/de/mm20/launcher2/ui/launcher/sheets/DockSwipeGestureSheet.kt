@@ -120,7 +120,7 @@ fun DockSwipeGestureSheet(
         val effectiveAction = currentAction ?: DockIconSwipeAction.ShortcutsPopup
         val iconSizePx = 32.dp.toPixels().toInt()
         val headerIconSizePx = 36.dp.toPixels().toInt()
-        val appIcon by remember(app.key, headerIconSizePx) {
+        val appIcon by remember(app, headerIconSizePx) {
             iconService.getIcon(app, headerIconSizePx)
         }.collectAsState(null)
 
