@@ -78,6 +78,13 @@ class ClockWidgetVM : ViewModel(), KoinComponent {
     val showGoogleBar = uiSettings.homeScreenGoogleBar
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
 
+    val showJotBoard = uiSettings.homeScreenJotBoard
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
+
+    fun setShowJotBoard(enabled: Boolean) {
+        uiSettings.setHomeScreenJotBoard(enabled)
+    }
+
     fun updateTime(time: Long) {
         partProviders.value.forEach { it.setTime(time) }
     }

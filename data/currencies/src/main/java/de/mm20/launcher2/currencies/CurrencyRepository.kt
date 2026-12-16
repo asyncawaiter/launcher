@@ -2,7 +2,10 @@ package de.mm20.launcher2.currencies
 
 import android.content.Context
 import android.util.Log
+import android.os.UserManager
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import de.mm20.launcher2.database.AppDatabase
@@ -108,9 +111,19 @@ class CurrencyRepository(
         return@buildMap
     }
 
+    private fun isUserUnlocked(): Boolean {
+        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+        return um?.isUserUnlocked != false
+    }
+
     fun enableCurrencyUpdateWorker() {
+        if (!isUserUnlocked()) return
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
         val currencyWorker =
             PeriodicWorkRequest.Builder(ExchangeRateWorker::class.java, 60, TimeUnit.MINUTES)
+                .setConstraints(constraints)
                 .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             "ExchangeRates",
@@ -119,6 +132,7 @@ class CurrencyRepository(
     }
 
     fun disableCurrencyUpdateWorker() {
+        if (!isUserUnlocked()) return
         WorkManager.getInstance(context).cancelUniqueWork("ExchangeRates")
     }
 

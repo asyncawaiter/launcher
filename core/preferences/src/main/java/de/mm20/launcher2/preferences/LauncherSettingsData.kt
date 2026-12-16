@@ -68,6 +68,7 @@ data class LauncherSettingsData internal constructor(
     val dockShowBackground: Boolean = true,
     val dockSwipeUpActions: Map<String, DockIconSwipeAction> = emptyMap(),
     val homeScreenGoogleBar: Boolean = true,
+    val homeScreenJotBoard: Boolean = true,
 
     val favoritesEnabled: Boolean = true,
     val favoritesFrequentlyUsed: Boolean = true,

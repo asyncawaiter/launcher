@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.location.LocationManager
 import android.os.SystemClock
+import android.os.UserManager
 import android.util.Log
 import androidx.core.content.getSystemService
 import androidx.core.location.LocationManagerCompat
@@ -94,15 +95,22 @@ internal class WeatherRepositoryImpl(
             settings.distinctUntilChanged { old, new ->
                 old.withoutUpdateState() == new.withoutUpdateState()
             }.collectLatest {
+                if (!isUserUnlocked()) return@collectLatest
                 val provider =  WeatherProvider.getInstance(it.provider)
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
                 val weatherRequest =
                     PeriodicWorkRequestBuilder<WeatherUpdateWorker>(Duration.ofMillis(provider.getUpdateInterval()))
+                        .setConstraints(constraints)
                         .build()
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     "weather",
-                    ExistingPeriodicWorkPolicy.UPDATE, weatherRequest
+                    ExistingPeriodicWorkPolicy.KEEP, weatherRequest
                 )
-                requestUpdate()
+                if (it.lastUpdate == 0L) {
+                    requestUpdate()
+                }
             }
         }
         scope.launch {
@@ -156,8 +164,18 @@ internal class WeatherRepositoryImpl(
     }
 
 
+    private fun isUserUnlocked(): Boolean {
+        val um = context.getSystemService<UserManager>()
+        return um?.isUserUnlocked != false
+    }
+
     private fun requestUpdate() {
+        if (!isUserUnlocked()) return
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
         val weatherRequest = OneTimeWorkRequestBuilder<WeatherUpdateWorker>()
+            .setConstraints(constraints)
             .addTag("weather")
             .build()
         // Unique, so requests made close together (e.g. permission and settings at startup) don't run

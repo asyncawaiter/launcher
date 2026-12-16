@@ -59,8 +59,8 @@ android {
         applicationId = "de.mm20.launcher2"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = System.getenv("VERSION_CODE_OVERRIDE")?.toIntOrNull() ?: 2026121120
-        versionName = "1.42.1-fold.20"
+        versionCode = System.getenv("VERSION_CODE_OVERRIDE")?.toIntOrNull() ?: 2026121121
+        versionName = "1.42.1-fold.21"
         signingConfig = signingConfigs.findByName("local-persistent")
             ?: signingConfigs.getByName("debug")
     }
@@ -132,6 +132,7 @@ dependencies {
     //Android Jetpack
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core)
+    implementation(libs.androidx.work)
 
     implementation(libs.coil.core)
     implementation(libs.coil.svg)

@@ -60,10 +60,23 @@ internal class AndroidContactProvider(
     private suspend fun getWithRawIds(id: Long, rawIds: Set<Long>): Contact? =
         withContext(Dispatchers.IO) {
             val s = "${ContactsContract.Data.RAW_CONTACT_ID} IN (${rawIds.joinToString(", ")})"
-            val dataCursor = context.contentResolver.query(
-                ContactsContract.Data.CONTENT_URI,
-                null, s, null, null
-            ) ?: return@withContext null
+        val projection = arrayOf(
+            ContactsContract.Data._ID,
+            ContactsContract.Data.MIMETYPE,
+            ContactsContract.CommonDataKinds.Contactables.TYPE,
+            ContactsContract.CommonDataKinds.Email.ADDRESS,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
+            ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME,
+            ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME,
+            ContactsContract.Data.ACCOUNT_TYPE_AND_DATA_SET,
+            ContactsContract.Data.DATA3,
+        )
+        val dataCursor = context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            projection, s, null, null
+        ) ?: return@withContext null
             var firstName: String? = null
             var lastName: String? = null
             var displayName: String? = null
@@ -92,13 +105,16 @@ internal class AndroidContactProvider(
 
             val data3Column = dataCursor.getColumnIndex(ContactsContract.Data.DATA3)
             val idColumn = dataCursor.getColumnIndex(ContactsContract.Data._ID)
+            fun safeString(col: Int): String? = if (col >= 0) dataCursor.getStringOrNull(col) else null
+            fun safeInt(col: Int): Int = if (col >= 0 && !dataCursor.isNull(col)) dataCursor.getInt(col) else 0
+            fun safeLong(col: Int): Long? = if (col >= 0) dataCursor.getLongOrNull(col) else null
             loop@ while (dataCursor.moveToNext()) {
-                when (dataCursor.getStringOrNull(mimeTypeColumn)) {
+                when (safeString(mimeTypeColumn)) {
                     ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE ->
-                        dataCursor.getStringOrNull(emailAddressColumn)?.let {
+                        safeString(emailAddressColumn)?.let {
                             emailAddresses += EmailAddress(
                                 it,
-                                when (dataCursor.getInt(typeColumn)) {
+                                when (safeInt(typeColumn)) {
                                     ContactsContract.CommonDataKinds.Email.TYPE_HOME -> ContactInfoType.Home
                                     ContactsContract.CommonDataKinds.Email.TYPE_WORK -> ContactInfoType.Work
                                     ContactsContract.CommonDataKinds.Email.TYPE_MOBILE -> ContactInfoType.Mobile
@@ -108,10 +124,10 @@ internal class AndroidContactProvider(
                         }
 
                     ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE ->
-                        dataCursor.getStringOrNull(numberColumn)?.let { phone ->
+                        safeString(numberColumn)?.let { phone ->
                             phoneNumbers += PhoneNumber(
                                 phone,
-                                when (dataCursor.getInt(typeColumn)) {
+                                when (safeInt(typeColumn)) {
                                     ContactsContract.CommonDataKinds.Phone.TYPE_HOME -> ContactInfoType.Home
                                     ContactsContract.CommonDataKinds.Phone.TYPE_WORK -> ContactInfoType.Work
                                     ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE -> ContactInfoType.Mobile
@@ -121,10 +137,10 @@ internal class AndroidContactProvider(
                         }
 
                     ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE ->
-                        dataCursor.getStringOrNull(addressColumn)?.let {
+                        safeString(addressColumn)?.let {
                             postalAddresses += PostalAddress(
                                 it,
-                                when (dataCursor.getInt(typeColumn)) {
+                                when (safeInt(typeColumn)) {
                                     ContactsContract.CommonDataKinds.StructuredPostal.TYPE_HOME -> ContactInfoType.Home
                                     ContactsContract.CommonDataKinds.StructuredPostal.TYPE_WORK -> ContactInfoType.Work
                                     else -> ContactInfoType.Other
@@ -133,19 +149,19 @@ internal class AndroidContactProvider(
                         }
 
                     ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE -> {
-                        firstName = dataCursor.getStringOrNull(givenNameColumn)
-                        lastName = dataCursor.getStringOrNull(familyNameColumn)
-                        displayName = dataCursor.getStringOrNull(displayNameColumn)
+                        firstName = safeString(givenNameColumn)
+                        lastName = safeString(familyNameColumn)
+                        displayName = safeString(displayNameColumn)
                     }
 
                     else -> {
                         customActions += CustomContactAction(
-                            label = dataCursor.getStringOrNull(data3Column) ?: continue,
-                            packageName = dataCursor.getStringOrNull(accountTypeColumn) ?: continue,
-                            mimeType = dataCursor.getStringOrNull(mimeTypeColumn) ?: continue,
+                            label = safeString(data3Column) ?: continue,
+                            packageName = safeString(accountTypeColumn) ?: continue,
+                            mimeType = safeString(mimeTypeColumn) ?: continue,
                             uri = ContentUris.withAppendedId(
                                 ContactsContract.Data.CONTENT_URI,
-                                dataCursor.getLongOrNull(idColumn) ?: continue
+                                safeLong(idColumn) ?: continue
                             ),
                         )
                     }

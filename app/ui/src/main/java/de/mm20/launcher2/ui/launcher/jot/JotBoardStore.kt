@@ -1,0 +1,305 @@
+package de.mm20.launcher2.ui.launcher.jot
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.UUID
+
+@Serializable
+enum class JotBucket {
+    Now,
+    Today,
+    Morning,
+}
+
+@Serializable
+enum class JotAlertTier {
+    Passive,
+    Nudge,
+    Alarm,
+}
+
+@Serializable
+data class JotTask(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val bucket: JotBucket = JotBucket.Now,
+    val pinned: Boolean = false,
+    val dueAt: Long? = null,
+    val alertTier: JotAlertTier = JotAlertTier.Passive,
+    val completedAt: Long? = null,
+    val snoozeCount: Int = 0,
+) {
+    val isCompleted: Boolean get() = completedAt != null
+    val hasActiveTrigger: Boolean get() = !isCompleted && dueAt != null && alertTier != JotAlertTier.Passive
+}
+
+@Serializable
+private data class JotBoardSnapshot(
+    val version: Int = 1,
+    val tasks: List<JotTask> = emptyList(),
+)
+
+object JotBoardRepository {
+    private const val TAG = "JotBoardRepository"
+    private const val FILE_NAME = "jot_board.json"
+    private const val MAX_COMPLETED_HISTORY = 30
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        prettyPrint = false
+    }
+
+    private val lock = Any()
+    @Volatile
+    private var loaded = false
+
+    private val _tasks = MutableStateFlow<List<JotTask>>(emptyList())
+    val tasks: StateFlow<List<JotTask>> = _tasks.asStateFlow()
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        synchronized(lock) {
+            if (loaded) return
+            val file = storageFile(context)
+            val parsed = if (file.exists()) {
+                try {
+                    json.decodeFromString<JotBoardSnapshot>(file.readText()).tasks
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to read jot_board.json, falling back to empty", e)
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+            _tasks.value = parsed
+            loaded = true
+        }
+    }
+
+    fun getTask(context: Context, taskId: String): JotTask? {
+        ensureLoaded(context)
+        return _tasks.value.firstOrNull { it.id == taskId }
+    }
+
+    fun addTask(
+        context: Context,
+        text: String,
+        bucket: JotBucket = JotBucket.Now,
+        pinned: Boolean = false,
+        dueAt: Long? = null,
+        alertTier: JotAlertTier = JotAlertTier.Passive,
+    ): JotTask {
+        val clean = text.trim()
+        val effectiveTier = if (dueAt == null) JotAlertTier.Passive else alertTier
+        val task = JotTask(
+            text = clean,
+            bucket = bucket,
+            pinned = pinned,
+            dueAt = dueAt,
+            alertTier = effectiveTier,
+        )
+        mutate(context) { listOf(task) + it }
+        JotAlarmScheduler.syncTaskAlarm(context, task)
+        return task
+    }
+
+    fun updateTask(context: Context, updated: JotTask) {
+        val normalized = if (updated.dueAt == null) {
+            updated.copy(alertTier = JotAlertTier.Passive)
+        } else {
+            updated
+        }
+        mutate(context) { current ->
+            current.map { if (it.id == normalized.id) normalized else it }
+        }
+        JotAlarmScheduler.syncTaskAlarm(context, normalized)
+    }
+
+    fun toggleComplete(context: Context, taskId: String): JotTask? {
+        var result: JotTask? = null
+        mutate(context) { current ->
+            val now = System.currentTimeMillis()
+            val mapped = current.map { task ->
+                if (task.id == taskId) {
+                    val toggled = if (task.isCompleted) {
+                        task.copy(completedAt = null)
+                    } else {
+                        task.copy(completedAt = now)
+                    }
+                    result = toggled
+                    toggled
+                } else {
+                    task
+                }
+            }
+            trimCompleted(mapped)
+        }
+        result?.let {
+            JotAlarmScheduler.dismissNotification(context, it.id)
+            JotAlarmScheduler.syncTaskAlarm(context, it)
+        }
+        return result
+    }
+
+    fun markCompleted(context: Context, taskId: String): JotTask? {
+        var result: JotTask? = null
+        mutate(context) { current ->
+            val now = System.currentTimeMillis()
+            val mapped = current.map { task ->
+                if (task.id == taskId && !task.isCompleted) {
+                    task.copy(completedAt = now).also { result = it }
+                } else {
+                    task
+                }
+            }
+            trimCompleted(mapped)
+        }
+        JotAlarmScheduler.cancelTaskAlarm(context, taskId)
+        JotAlarmScheduler.dismissNotification(context, taskId)
+        return result
+    }
+
+    fun togglePin(context: Context, taskId: String) {
+        mutate(context) { current ->
+            current.map { if (it.id == taskId) it.copy(pinned = !it.pinned) else it }
+        }
+    }
+
+    fun setBucket(context: Context, taskId: String, bucket: JotBucket) {
+        var updatedTask: JotTask? = null
+        mutate(context) { current ->
+            current.map { task ->
+                if (task.id == taskId) {
+                    val nextDue = if (bucket == JotBucket.Morning && task.dueAt == null) {
+                        JotTimeParser.nextMorningMillis()
+                    } else {
+                        task.dueAt
+                    }
+                    task.copy(bucket = bucket, dueAt = nextDue).also { updatedTask = it }
+                } else {
+                    task
+                }
+            }
+        }
+        updatedTask?.let { JotAlarmScheduler.syncTaskAlarm(context, it) }
+    }
+
+    fun snoozeTask(
+        context: Context,
+        taskId: String,
+        delayMinutes: Int? = null,
+        targetTimeMillis: Long? = null,
+        promoteToAlarm: Boolean = false,
+    ): JotTask? {
+        val nextTrigger = targetTimeMillis
+            ?: (System.currentTimeMillis() + (delayMinutes ?: 10) * 60_000L)
+        var updatedTask: JotTask? = null
+        mutate(context) { current ->
+            current.map { task ->
+                if (task.id == taskId) {
+                    val tier = when {
+                        promoteToAlarm -> JotAlertTier.Alarm
+                        task.alertTier == JotAlertTier.Passive -> JotAlertTier.Nudge
+                        else -> task.alertTier
+                    }
+                    task.copy(
+                        completedAt = null,
+                        dueAt = nextTrigger,
+                        alertTier = tier,
+                        snoozeCount = task.snoozeCount + 1,
+                    ).also { updatedTask = it }
+                } else {
+                    task
+                }
+            }
+        }
+        JotAlarmScheduler.dismissNotification(context, taskId)
+        updatedTask?.let { JotAlarmScheduler.syncTaskAlarm(context, it) }
+        return updatedTask
+    }
+
+    fun deleteTask(context: Context, taskId: String): JotTask? {
+        var removed: JotTask? = null
+        mutate(context) { current ->
+            current.filter { task ->
+                if (task.id == taskId) {
+                    removed = task
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+        JotAlarmScheduler.cancelTaskAlarm(context, taskId)
+        JotAlarmScheduler.dismissNotification(context, taskId)
+        return removed
+    }
+
+    fun restoreTask(context: Context, task: JotTask) {
+        mutate(context) { current ->
+            if (current.any { it.id == task.id }) current else listOf(task) + current
+        }
+        JotAlarmScheduler.syncTaskAlarm(context, task)
+    }
+
+    fun clearCompleted(context: Context) {
+        mutate(context) { current ->
+            current.filter { !it.isCompleted }
+        }
+    }
+
+    fun rescheduleAllActiveAlarms(context: Context) {
+        ensureLoaded(context)
+        val now = System.currentTimeMillis()
+        _tasks.value.forEach { task ->
+            if (task.hasActiveTrigger && (task.dueAt ?: 0L) > now - 60_000L) {
+                JotAlarmScheduler.syncTaskAlarm(context, task)
+            }
+        }
+    }
+
+    private fun trimCompleted(tasks: List<JotTask>): List<JotTask> {
+        val active = tasks.filter { !it.isCompleted }
+        val completed = tasks
+            .filter { it.isCompleted }
+            .sortedByDescending { it.completedAt ?: 0L }
+            .take(MAX_COMPLETED_HISTORY)
+        return active + completed
+    }
+
+    private fun mutate(context: Context, transform: (List<JotTask>) -> List<JotTask>) {
+        ensureLoaded(context)
+        synchronized(lock) {
+            val next = transform(_tasks.value)
+            _tasks.value = next
+            persistLocked(context, next)
+        }
+    }
+
+    private fun persistLocked(context: Context, tasks: List<JotTask>) {
+        try {
+            val appCtx = context.applicationContext
+            val target = storageFile(appCtx)
+            val tmp = File(appCtx.filesDir, "$FILE_NAME.tmp")
+            tmp.writeText(json.encodeToString(JotBoardSnapshot(version = 1, tasks = tasks)))
+            if (!tmp.renameTo(target)) {
+                target.writeText(tmp.readText())
+                tmp.delete()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to persist jot_board.json", e)
+        }
+    }
+
+    private fun storageFile(context: Context): File =
+        File(context.applicationContext.filesDir, FILE_NAME)
+}

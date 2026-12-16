@@ -50,6 +50,9 @@ class ExchangeRateWorker(val context: Context, params: WorkerParameters) :
             }
             AppDatabase.getInstance(context).currencyDao().insertAll(currencies)
             return Result.success()
+        } catch (e: java.io.IOException) {
+            Log.w("MM20", "Exchange rate update skipped (network unavailable): ${e.message}")
+            return Result.retry()
         } catch (e: Exception) {
             CrashReporter.logException(e)
             return Result.retry()

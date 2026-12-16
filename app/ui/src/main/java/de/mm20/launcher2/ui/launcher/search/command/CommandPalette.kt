@@ -627,14 +627,21 @@ object NotificationAlertEngine {
         return candidates.firstOrNull { it.length == 6 } ?: candidates.firstOrNull()
     }
 
+    private val appLabelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     fun buildItems(
         notifications: List<Notification>,
         context: Context,
         query: String,
     ): List<NotificationAlertItem> {
+        return filterItems(buildAllItems(notifications, context), query)
+    }
+
+    fun buildAllItems(
+        notifications: List<Notification>,
+        context: Context,
+    ): List<NotificationAlertItem> {
         val pm = context.packageManager
-        val q = query.trim().lowercase()
-        val isOtpQuery = q in setOf("otp", "code", "2fa", "pin", "verify")
 
         return notifications
             .asSequence()
@@ -645,11 +652,13 @@ object NotificationAlertEngine {
                 val body = bigText?.takeIf { it.isNotBlank() } ?: notif.text.orEmpty()
                 if (title.isBlank() && body.isBlank()) return@mapNotNull null
 
-                val appLabel = try {
-                    val info = pm.getApplicationInfo(notif.packageName, 0)
-                    pm.getApplicationLabel(info).toString()
-                } catch (_: Exception) {
-                    notif.packageName.substringAfterLast('.')
+                val appLabel = appLabelCache.getOrPut(notif.packageName) {
+                    try {
+                        val info = pm.getApplicationInfo(notif.packageName, 0)
+                        pm.getApplicationLabel(info).toString()
+                    } catch (_: Exception) {
+                        notif.packageName.substringAfterLast('.')
+                    }
                 }
 
                 val otp = extractOtpCode(title, body)
@@ -661,9 +670,24 @@ object NotificationAlertEngine {
                     otpCode = otp,
                 )
             }
+            .sortedWith(
+                compareByDescending<NotificationAlertItem> { it.otpCode != null }
+                    .thenByDescending { it.notification.postTime }
+            )
+            .toList()
+    }
+
+    fun filterItems(
+        items: List<NotificationAlertItem>,
+        query: String,
+    ): List<NotificationAlertItem> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return items.take(15)
+        val isOtpQuery = q in setOf("otp", "code", "2fa", "pin", "verify")
+        return items
+            .asSequence()
             .filter { item ->
-                if (q.isEmpty()) true
-                else if (isOtpQuery && item.otpCode != null) true
+                if (isOtpQuery && item.otpCode != null) true
                 else {
                     item.title.contains(q, ignoreCase = true) ||
                         item.body.contains(q, ignoreCase = true) ||
@@ -671,10 +695,6 @@ object NotificationAlertEngine {
                         (item.otpCode != null && item.otpCode.contains(q))
                 }
             }
-            .sortedWith(
-                compareByDescending<NotificationAlertItem> { it.otpCode != null }
-                    .thenByDescending { it.notification.postTime }
-            )
             .take(15)
             .toList()
     }

@@ -64,14 +64,18 @@ internal class TasksCalendarProvider(
 
             cursor.use {
                 while (cursor.moveToNext()) {
-                    val id = cursor.getLongOrNull(idIndex)?.toString() ?: continue
+                    val id = if (idIndex >= 0) cursor.getLongOrNull(idIndex)?.toString() else null
+                    if (id == null) continue
+                    val name = if (nameIndex >= 0) cursor.getStringOrNull(nameIndex) else null
+                    if (name == null) continue
                     results += CalendarList(
                         id = "$namespace:$id",
-                        name = cursor.getStringOrNull(nameIndex) ?: continue,
-                        color = cursor.getIntOrNull(colorIndex) ?: 0,
+                        name = name,
+                        color = if (colorIndex >= 0) cursor.getIntOrNull(colorIndex) ?: 0 else 0,
                         types = listOf(CalendarListType.Tasks),
                         providerId = "tasks.org",
-                        owner = cursor.getStringOrNull(accountIndex)?.substringAfter(":", "")
+                        owner = (if (accountIndex >= 0) cursor.getStringOrNull(accountIndex) else null)
+                            ?.substringAfter(":", "")
                             ?.takeIf { it.isNotBlank() },
                     )
                 }
@@ -101,8 +105,10 @@ internal class TasksCalendarProvider(
 
             while (cursor.moveToNext()) {
 
-                val id = cursor.getLongOrNull(idIndex) ?: continue
-                val dueDate = cursor.getLongOrNull(dueIndex)?.takeIf { it > 0L } ?: continue
+                val id = if (idIndex >= 0) cursor.getLongOrNull(idIndex) else null
+                if (id == null) continue
+                val dueDate = (if (dueIndex >= 0) cursor.getLongOrNull(dueIndex) else null)
+                    ?.takeIf { it > 0L } ?: continue
 
                 // https://github.com/tasks/tasks/blob/13d4c029e855fd32ec91e4d4ec5f740ec506136e/data/src/commonMain/kotlin/org/tasks/data/entity/Task.kt#L345
                 val isAllDay = dueDate % 60000 <= 0
@@ -120,16 +126,18 @@ internal class TasksCalendarProvider(
                     dueDate
                 }
 
+                val label = if (titleIndex >= 0) cursor.getStringOrNull(titleIndex) else null
+                if (label == null) continue
                 results += TasksCalendarEvent(
                     id = id,
-                    label = cursor.getStringOrNull(titleIndex) ?: continue,
-                    description = cursor.getStringOrNull(notesIndex),
-                    color = cursor.getIntOrNull(colorIndex),
-                    calendarName = cursor.getStringOrNull(calendarNameIndex),
-                    startTime = cursor.getLongOrNull(startIndex)?.takeIf { it > 0L },
+                    label = label,
+                    description = if (notesIndex >= 0) cursor.getStringOrNull(notesIndex) else null,
+                    color = if (colorIndex >= 0) cursor.getIntOrNull(colorIndex) else null,
+                    calendarName = if (calendarNameIndex >= 0) cursor.getStringOrNull(calendarNameIndex) else null,
+                    startTime = (if (startIndex >= 0) cursor.getLongOrNull(startIndex) else null)?.takeIf { it > 0L },
                     endTime = endTime,
                     allDay = isAllDay,
-                    isCompleted = (cursor.getLongOrNull(completedIndex) ?: 0L) != 0L,
+                    isCompleted = ((if (completedIndex >= 0) cursor.getLongOrNull(completedIndex) else null) ?: 0L) != 0L,
                 )
             }
         }

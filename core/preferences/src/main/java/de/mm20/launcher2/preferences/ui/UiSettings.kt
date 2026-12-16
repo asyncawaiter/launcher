@@ -411,6 +411,17 @@ class UiSettings internal constructor(
         }
     }
 
+    val homeScreenJotBoard
+        get() = launcherDataStore.data.map {
+            it.homeScreenJotBoard
+        }.distinctUntilChanged()
+
+    fun setHomeScreenJotBoard(enabled: Boolean) {
+        launcherDataStore.update {
+            it.copy(homeScreenJotBoard = enabled)
+        }
+    }
+
     val homeScreenWidgets
         get() = launcherDataStore.data.map {
             it.homeScreenWidgets

@@ -31,7 +31,7 @@ class ListItemViewModelStore() {
     }
 }
 
-private class ViewModelCache: LruCache<String, ListItemViewModel>(500) {
+private class ViewModelCache: LruCache<String, ListItemViewModel>(120) {
     override fun entryRemoved(
         evicted: Boolean,
         key: String?,

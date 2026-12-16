@@ -145,6 +145,13 @@ class HomescreenSettingsScreenVM(
         uiSettings.setHomeScreenGoogleBar(enabled)
     }
 
+    val homeScreenJotBoard = uiSettings.homeScreenJotBoard
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
+
+    fun setHomeScreenJotBoard(enabled: Boolean) {
+        uiSettings.setHomeScreenJotBoard(enabled)
+    }
+
     val fixedRotation = uiSettings.orientation.map { it != ScreenOrientation.Auto }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 

@@ -1,9 +1,15 @@
 package de.mm20.launcher2
 
 import android.app.Application
+import android.content.ComponentCallbacks2
+import androidx.work.Configuration
+import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.SvgDecoder
+import coil.memory.MemoryCache
+import de.mm20.launcher2.icons.IconService
+import org.koin.core.context.GlobalContext
 import de.mm20.launcher2.accounts.accountsModule
 import de.mm20.launcher2.applications.applicationsModule
 import de.mm20.launcher2.appshortcuts.appShortcutsModule
@@ -49,7 +55,12 @@ import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
 import kotlin.coroutines.CoroutineContext
 
-class LauncherApplication : Application(), CoroutineScope, ImageLoaderFactory {
+class LauncherApplication : Application(), CoroutineScope, ImageLoaderFactory, Configuration.Provider {
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setMinimumLoggingLevel(if (BuildConfig.DEBUG) android.util.Log.DEBUG else android.util.Log.ERROR)
+            .build()
 
     override val coroutineContext: CoroutineContext
         get() = Dispatchers.Main + SupervisorJob()
@@ -109,11 +120,27 @@ class LauncherApplication : Application(), CoroutineScope, ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(applicationContext)
+            .memoryCache {
+                MemoryCache.Builder(applicationContext)
+                    .maxSizePercent(0.08)
+                    .build()
+            }
             .components {
                 add(SvgDecoder.Factory())
             }
             .crossfade(true)
             .crossfade(200)
             .build()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            val aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            GlobalContext.getOrNull()?.getOrNull<IconService>()?.trimCache(aggressive)
+            Coil.imageLoader(applicationContext).memoryCache?.let { cache ->
+                if (aggressive) cache.clear() else cache.trimMemory(level)
+            }
+        }
     }
 }

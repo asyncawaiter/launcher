@@ -86,7 +86,15 @@ class IconService internal constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private val cache = LruCache<String, LauncherIcon>(200)
+    private val cache = LruCache<String, LauncherIcon>(120)
+
+    fun trimCache(aggressive: Boolean = false) {
+        if (aggressive) {
+            cache.evictAll()
+        } else {
+            cache.trimToSize(48)
+        }
+    }
 
     /**
      * Per-package invalidation counter so active getIcon() collectors automatically

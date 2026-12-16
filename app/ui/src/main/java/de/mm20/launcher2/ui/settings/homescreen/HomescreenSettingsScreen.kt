@@ -72,6 +72,7 @@ fun HomescreenSettingsScreen() {
     val dock by viewModel.dock.collectAsStateWithLifecycle(null)
     val dockRows by viewModel.dockRows.collectAsStateWithLifecycle(1)
     val homeScreenGoogleBar by viewModel.homeScreenGoogleBar.collectAsStateWithLifecycle(true)
+    val homeScreenJotBoard by viewModel.homeScreenJotBoard.collectAsStateWithLifecycle(true)
     var showConfigureDockSheet by remember { mutableStateOf(false) }
     val fixedRotation by viewModel.fixedRotation.collectAsStateWithLifecycle(null)
     val widgetsOnHomeScreen by viewModel.widgetsOnHomeScreen.collectAsStateWithLifecycle(null)
@@ -140,6 +141,14 @@ fun HomescreenSettingsScreen() {
                         )
                     }
                 }
+                SwitchPreference(
+                    title = "Home screen JotBoard",
+                    summary = "Replace the home screen clock with a quick-capture board and full-screen task alarms",
+                    value = homeScreenJotBoard,
+                    onValueChanged = {
+                        viewModel.setHomeScreenJotBoard(it)
+                    },
+                )
                 SwitchPreference(
                     title = stringResource(R.string.preference_home_google_bar),
                     summary = stringResource(R.string.preference_home_google_bar_summary),

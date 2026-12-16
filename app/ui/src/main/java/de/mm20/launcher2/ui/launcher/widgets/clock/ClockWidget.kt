@@ -66,6 +66,7 @@ import de.mm20.launcher2.ui.component.preferences.Preference
 import de.mm20.launcher2.ui.component.preferences.SwitchPreference
 import de.mm20.launcher2.ui.component.preferences.ListPreference
 import de.mm20.launcher2.ui.ktx.atTone
+import de.mm20.launcher2.ui.launcher.jot.JotBoard
 import de.mm20.launcher2.ui.launcher.widgets.clock.clocks.AnalogClock
 import de.mm20.launcher2.ui.launcher.widgets.clock.clocks.BinaryClock
 import de.mm20.launcher2.ui.launcher.widgets.clock.clocks.CustomClock
@@ -88,6 +89,7 @@ fun ClockWidget(
     modifier: Modifier = Modifier,
     fillScreenHeight: Boolean,
     editMode: Boolean = false,
+    onScrollAtTopChanged: ((Boolean) -> Unit)? = null,
 ) {
     val viewModel: ClockWidgetVM = viewModel()
     val context = LocalContext.current
@@ -95,6 +97,7 @@ fun ClockWidget(
     val clockStyle by viewModel.clockStyle.collectAsState()
     val color by viewModel.color.collectAsState()
     val alignment by viewModel.alignment.collectAsState()
+    val showJotBoard by viewModel.showJotBoard.collectAsState()
     val time = LocalTime.current
 
     val darkColors =
@@ -159,6 +162,16 @@ fun ClockWidget(
             Column(
                 modifier = modifier.then(if (fillScreenHeight) Modifier.fillMaxHeight() else Modifier)
             ) {
+                if (showJotBoard) {
+                    JotBoard(
+                        modifier = Modifier
+                            .then(if (fillScreenHeight) Modifier.weight(1f) else Modifier)
+                            .fillMaxWidth(),
+                        onOpenClockApp = { viewModel.launchClockApp(context) },
+                        onSwitchToClassicClock = { viewModel.setShowJotBoard(false) },
+                        onScrollAtTopChanged = onScrollAtTopChanged,
+                    )
+                } else {
                 Box(
                     modifier = Modifier
                         .then(if (fillScreenHeight) Modifier.weight(1f) else Modifier)
@@ -238,6 +251,7 @@ fun ClockWidget(
                             }
                         }
                     }
+                }
                 }
                 val isUnfolded = LocalIsUnfolded.current
                 val foldableSettings = LocalFoldableSettings.current

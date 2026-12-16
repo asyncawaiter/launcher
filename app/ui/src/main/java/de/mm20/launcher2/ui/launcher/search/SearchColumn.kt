@@ -170,12 +170,15 @@ fun SearchColumn(
     val rawNotifications by viewModel.activeNotifications.collectAsState(emptyList())
     val twoColumnSpotlight by viewModel.unfoldedTwoColumnSearch.collectAsState(true)
 
-    val alertItems = remember(rawNotifications, query) {
-        NotificationAlertEngine.buildItems(rawNotifications, context, query)
+    val allAlertItems = remember(rawNotifications) {
+        NotificationAlertEngine.buildAllItems(rawNotifications, context)
     }
-    val recentOtpAlerts = remember(rawNotifications) {
+    val alertItems = remember(allAlertItems, query) {
+        NotificationAlertEngine.filterItems(allAlertItems, query)
+    }
+    val recentOtpAlerts = remember(allAlertItems) {
         val cutoff = System.currentTimeMillis() - 5L * 60 * 1000L
-        NotificationAlertEngine.buildItems(rawNotifications, context, "")
+        allAlertItems
             .filter { it.otpCode != null && it.notification.postTime >= cutoff }
             .take(2)
     }

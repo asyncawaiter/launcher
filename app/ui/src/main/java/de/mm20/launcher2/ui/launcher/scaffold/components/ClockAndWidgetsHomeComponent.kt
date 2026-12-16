@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import de.mm20.launcher2.preferences.WidgetScreenTarget
 import de.mm20.launcher2.preferences.ui.ClockWidgetSettings
+import de.mm20.launcher2.preferences.ui.UiSettings
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.ktx.toDp
 import de.mm20.launcher2.ui.launcher.scaffold.LauncherScaffoldState
@@ -81,7 +82,9 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
         val scope = rememberCoroutineScope()
 
         val clockWidgetSettings: ClockWidgetSettings = koinInject()
+        val uiSettings: UiSettings = koinInject()
         val fillHeight by clockWidgetSettings.fillHeight.collectAsState(null)
+        val showJotBoard by uiSettings.homeScreenJotBoard.collectAsState(true)
 
         if (fillHeight == null) return
 
@@ -105,7 +108,7 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
         val useUnfoldedLayout = isUnfolded && foldableSettings.separateLayout
         val separateWidgets = useUnfoldedLayout && foldableSettings.unfoldedSeparateWidgets
         val widgetParentId = WidgetScreenTarget.Default.idForPosture(isUnfolded, separateWidgets).toString()
-        val useSplitHome = useUnfoldedLayout && foldableSettings.unfoldedSplitHomeLayout
+        val useSplitHome = useUnfoldedLayout && foldableSettings.unfoldedSplitHomeLayout && !showJotBoard
         val copySourceId = if (separateWidgets) WidgetScreenTarget.Default.id.toString() else null
 
         if (useSplitHome) {
@@ -158,21 +161,22 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
                     .padding(top = topPadding)
                     .padding(insets),
             ) {
+                val effectiveFillHeight = fillHeight == true || showJotBoard
                 val bottomPadding by animateDpAsState(
-                    if (fillHeight == true && scrollState.value == 0) insets.calculateBottomPadding()
+                    if (effectiveFillHeight && scrollState.value == 0) insets.calculateBottomPadding()
                     else 0.dp
                 )
 
                 ClockWidget(
                     modifier = Modifier
                         .fillMaxWidth()
-                        then if (fillHeight == true) {
+                        then if (effectiveFillHeight) {
                             Modifier
                                 .padding(bottom = bottomPadding)
                                 .height(state.size.height.toDp() - insets.calculateTopPadding() - insets.calculateBottomPadding())
                     } else Modifier,
                     editMode = editMode,
-                    fillScreenHeight = fillHeight == true,
+                    fillScreenHeight = effectiveFillHeight,
                 )
                 WidgetColumn(
                     modifier = Modifier

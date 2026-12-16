@@ -14,7 +14,10 @@ internal object ClockHomeComponent : ScaffoldComponent() {
 
     override val drawBackground: Boolean = false
 
-    override var isAtTop: State<Boolean?> = mutableStateOf(true)
+    override val hasIme: Boolean = true
+
+    private val _isAtTop = mutableStateOf<Boolean?>(true)
+    override var isAtTop: State<Boolean?> = _isAtTop
     override var isAtBottom: State<Boolean?> = mutableStateOf(true)
 
     @Composable
@@ -28,6 +31,7 @@ internal object ClockHomeComponent : ScaffoldComponent() {
                 .padding(insets)
                 .pointerInput(Unit) {},
             fillScreenHeight = true,
+            onScrollAtTopChanged = { _isAtTop.value = it },
         )
     }
 }
