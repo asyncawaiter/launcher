@@ -29,11 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
@@ -42,12 +42,12 @@ import de.mm20.launcher2.ui.launcher.search.lens.SearchScope
 import de.mm20.launcher2.ui.launcher.search.lens.iconRes
 import de.mm20.launcher2.ui.launcher.search.lens.labelRes
 
-private val TileShape = RoundedCornerShape(13.dp)
-private val TileGap = 6.dp
+private val PillShape = RoundedCornerShape(11.dp)
 
 /**
- * The eight lenses as two rows of four, for the cover screen. Tapping the selected lens goes back
- * to All, so All needs no tile of its own here.
+ * All eight lenses in a single borderless 44dp strip for the cover screen — zero progressive
+ * disclosure and half the height of a 2-row grid. Only the active lens gets an accent pill;
+ * tapping it again returns to All.
  */
 @Composable
 internal fun DeckLensGrid(
@@ -58,34 +58,94 @@ internal fun DeckLensGrid(
     onSelect: (SearchLens) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(TileGap),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchLens.selectable.chunked(4).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(TileGap),
-            ) {
-                row.forEach { lens ->
-                    LensTile(
-                        lens = lens,
-                        selected = scope.lens == lens,
-                        count = counts[lens],
-                        hasQuery = hasQuery,
-                        colors = colors,
-                        height = 40.dp,
-                        onClick = { onSelect(lens) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+        SearchLens.selectable.forEach { lens ->
+            CoverLensSegment(
+                lens = lens,
+                selected = scope.lens == lens,
+                count = counts[lens],
+                hasQuery = hasQuery,
+                colors = colors,
+                onClick = { onSelect(lens) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoverLensSegment(
+    lens: SearchLens,
+    selected: Boolean,
+    count: Int?,
+    hasQuery: Boolean,
+    colors: DeckColors,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val empty = hasQuery && !selected && count == 0
+    val background by animateColorAsState(if (selected) colors.accentTile else Color.Transparent, tween(90))
+    val borderColor by animateColorAsState(if (selected) colors.accentBorder else Color.Transparent, tween(90))
+    val iconTint = if (selected) colors.accent else colors.contentMuted
+    val textColor = if (selected) colors.content else colors.contentMuted
+
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .clip(PillShape)
+            .background(background)
+            .then(
+                if (selected) Modifier.border(BorderStroke(0.75.dp, borderColor), PillShape)
+                else Modifier
+            )
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .alpha(if (empty) 0.35f else 1f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                painter = painterResource(lens.iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = iconTint,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(lens.labelRes),
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = textColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (count != null && count > 0) {
+            CountBadge(
+                count = count,
+                selected = selected,
+                colors = colors,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 1.dp, end = 2.dp),
+            )
         }
     }
 }
 
 /**
- * All, the eight lenses and both modifiers in a single row, for the unfolded screen.
+ * All, the eight lenses and both modifiers in one sleek borderless row, for the unfolded screen.
  */
 @Composable
 internal fun DeckLensRow(
@@ -99,28 +159,28 @@ internal fun DeckLensRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(TileGap),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LensTile(
+        UnfoldedLensSegment(
             lens = SearchLens.All,
             selected = scope.lens == SearchLens.All,
             count = null,
             hasQuery = hasQuery,
             colors = colors,
-            height = 46.dp,
             onClick = { if (scope.lens != SearchLens.All) onSelect(scope.lens) },
             modifier = Modifier.weight(SearchLens.All.rowWeight),
         )
         SearchLens.selectable.forEach { lens ->
-            LensTile(
+            UnfoldedLensSegment(
                 lens = lens,
                 selected = scope.lens == lens,
                 count = counts[lens],
                 hasQuery = hasQuery,
                 colors = colors,
-                height = 46.dp,
                 onClick = { onSelect(lens) },
                 modifier = Modifier.weight(lens.rowWeight),
             )
@@ -128,53 +188,51 @@ internal fun DeckLensRow(
         Spacer(
             Modifier
                 .width(1.dp)
-                .height(26.dp)
+                .height(20.dp)
                 .background(colors.divider)
         )
-        ModifierTile(
+        ModifierSegment(
             icon = R.drawable.public_20px,
             label = stringResource(R.string.search_deck_online),
             checked = scope.online,
             colors = colors,
             onToggle = onToggleOnline,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(0.95f),
         )
-        ModifierTile(
+        ModifierSegment(
             icon = if (scope.hidden) R.drawable.visibility_20px else R.drawable.visibility_off_20px,
             label = stringResource(R.string.search_deck_hidden),
             checked = scope.hidden,
             colors = colors,
             onToggle = onToggleHidden,
-            modifier = Modifier.weight(1.05f),
+            modifier = Modifier.weight(1f),
         )
     }
 }
 
 @Composable
-private fun LensTile(
+private fun UnfoldedLensSegment(
     lens: SearchLens,
     selected: Boolean,
     count: Int?,
     hasQuery: Boolean,
     colors: DeckColors,
-    height: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // A lens with nothing for the query stays tappable, but steps back.
     val empty = hasQuery && !selected && count == 0
-    val background by animateColorAsState(if (selected) colors.accentTile else colors.tile, tween(90))
-    val border by animateColorAsState(if (selected) colors.accentBorder else colors.tileBorder, tween(90))
+    val background by animateColorAsState(if (selected) colors.accentTile else Color.Transparent, tween(90))
+    val border by animateColorAsState(if (selected) colors.accentBorder else Color.Transparent, tween(90))
     val tint = if (selected) colors.accent else colors.contentMuted
 
     Box(
         modifier = modifier
-            .height(height)
-            .clip(TileShape)
+            .height(38.dp)
+            .clip(PillShape)
             .background(background)
-            .border(BorderStroke(if (selected) 1.dp else 0.5.dp, border), TileShape)
+            .then(if (selected) Modifier.border(BorderStroke(0.75.dp, border), PillShape) else Modifier)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .alpha(if (empty) 0.45f else 1f),
+            .alpha(if (empty) 0.35f else 1f),
     ) {
         Row(
             modifier = Modifier
@@ -192,9 +250,9 @@ private fun LensTile(
             Spacer(Modifier.width(4.dp))
             Text(
                 text = stringResource(lens.labelRes),
-                fontSize = LabelSize,
+                fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = colors.content,
+                color = if (selected) colors.content else colors.contentMuted,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -212,10 +270,6 @@ private fun LensTile(
     }
 }
 
-/**
- * Sits in the tile's corner rather than beside the label, so the label is never shortened to make
- * room for it.
- */
 @Composable
 private fun CountBadge(
     count: Int,
@@ -225,19 +279,19 @@ private fun CountBadge(
 ) {
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 14.dp)
-            .height(13.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (selected) colors.accent else colors.background)
+            .defaultMinSize(minWidth = 13.dp)
+            .height(12.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) colors.accent else Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.7f))
             .padding(horizontal = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = if (count > 99) "99+" else count.toString(),
-            fontSize = 9.sp,
-            lineHeight = 9.sp,
+            fontSize = 8.5.sp,
+            lineHeight = 8.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) colors.onAccent else colors.contentMuted,
+            color = if (selected) colors.onAccent else colors.content,
             maxLines = 1,
             softWrap = false,
         )
@@ -245,7 +299,7 @@ private fun CountBadge(
 }
 
 @Composable
-private fun ModifierTile(
+private fun ModifierSegment(
     @DrawableRes icon: Int,
     label: String,
     checked: Boolean,
@@ -253,14 +307,13 @@ private fun ModifierTile(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val background by animateColorAsState(if (checked) colors.accent else colors.tile, tween(90))
+    val background by animateColorAsState(if (checked) colors.accent else Color.Transparent, tween(90))
     val content = if (checked) colors.onAccent else colors.contentMuted
     Row(
         modifier = modifier
-            .height(46.dp)
-            .clip(TileShape)
+            .height(38.dp)
+            .clip(PillShape)
             .background(background)
-            .border(BorderStroke(0.5.dp, if (checked) colors.accent else colors.tileBorder), TileShape)
             .toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
             .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.Center,
@@ -275,23 +328,21 @@ private fun ModifierTile(
         Spacer(Modifier.width(4.dp))
         Text(
             text = label,
-            fontSize = LabelSize,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = if (checked) colors.onAccent else colors.content,
+            color = content,
             maxLines = 1,
             softWrap = false,
         )
     }
 }
 
-private val LabelSize = 12.5.sp
-
 /** Share of the unfolded row each lens gets, so short names give their width to long ones. */
 private val SearchLens.rowWeight: Float
     get() = when (this) {
-        SearchLens.All -> 0.7f
+        SearchLens.All -> 0.68f
         SearchLens.Jots, SearchLens.Web -> 0.8f
-        SearchLens.Apps, SearchLens.Files -> 0.85f
+        SearchLens.Apps, SearchLens.Files -> 0.86f
         SearchLens.People, SearchLens.Events, SearchLens.Alerts -> 1f
         SearchLens.System -> 1.05f
     }

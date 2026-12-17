@@ -66,7 +66,7 @@ internal val RecentMediaItem.typeIcon: Int
 internal fun RecentFilesStrip(
     files: List<RecentMediaItem>,
     modifier: Modifier = Modifier,
-    tile: Dp = 76.dp,
+    tile: Dp = 60.dp,
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val context = LocalContext.current
@@ -150,18 +150,18 @@ fun LazyListScope.RecentFilesStripCard(files: List<RecentMediaItem>) {
         LauncherCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 8.dp),
+                .padding(bottom = 6.dp),
         ) {
-            Column(modifier = Modifier.padding(vertical = 10.dp)) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
                 Text(
                     text = stringResource(R.string.search_recent_strip_title),
-                    modifier = Modifier.padding(start = 14.dp, bottom = 8.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 RecentFilesStrip(
                     files = files.take(RecentStripFiles),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                 )
             }
         }

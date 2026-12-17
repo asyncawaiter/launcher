@@ -34,6 +34,7 @@ internal data class LocalFileQuery(
 ) {
     /** True if a file with this name and type is a result for the query, either way of reading it. */
     fun matches(name: String, mimeType: String?, path: String): Boolean {
+        if (isJunkFile(name, path)) return false
         val lower = name.lowercase()
         if (words.all { lower.contains(it) }) return true
         return type != null && isType(type, mimeType, path) && typeWords.all { lower.contains(it) }
@@ -69,6 +70,33 @@ internal data class LocalFileQuery(
 
         private val archiveExtensions = setOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz")
         private val documentExtensions = setOf("doc", "docx", "odt", "rtf", "txt", "md", "pages")
+        private val junkExtensions = setOf(
+            "db", "db-wal", "db-shm", "db-journal", "sqlite", "sqlite-wal", "sqlite-shm",
+            "nomedia", "tmp", "temp", "bak", "exo", "log", "cache", "part", "crdownload",
+        )
+        private val junkPathSegments = listOf(
+            "/whatsapp/databases/",
+            "/whatsapp/backups/",
+            "/android/data/",
+            "/android/obb/",
+            "/.thumbnails/",
+            "/cache/",
+        )
+
+        /** Excludes encrypted app backups (.crypt14), database blobs, trashed/temp/cache files. */
+        fun isJunkFile(name: String, path: String): Boolean {
+            val lowerName = name.lowercase()
+            if (lowerName.isEmpty() || lowerName.startsWith(".") || lowerName.startsWith("msgstore") || lowerName.startsWith("wa.db")) {
+                return true
+            }
+            val ext = lowerName.substringAfterLast('.', "")
+            if (ext.startsWith("crypt") || ext.startsWith("thumbdata") || ext in junkExtensions) {
+                return true
+            }
+            val lowerPath = "/" + path.lowercase().replace('\\', '/').trim('/') + "/"
+            if (junkPathSegments.any { lowerPath.contains(it) }) return true
+            return false
+        }
 
         /** Reads [query], or returns null if it is too short to search for. */
         fun parse(query: String): LocalFileQuery? {

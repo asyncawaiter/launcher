@@ -131,7 +131,7 @@ internal fun HitRow(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val background by animateColorAsState(
-        if (highlight) MaterialTheme.colorScheme.surfaceVariant
+        if (highlight) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
     )
     Row(
@@ -139,12 +139,12 @@ internal fun HitRow(
             .fillMaxWidth()
             .background(background)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .heightIn(min = 56.dp)
-            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .heightIn(min = 48.dp)
+            .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             if (overline != null) {
                 Text(
@@ -157,7 +157,7 @@ internal fun HitRow(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -173,11 +173,11 @@ internal fun HitRow(
             }
         }
         if (highlight) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             EnterBadge()
         }
         Row(
-            modifier = Modifier.padding(start = 4.dp),
+            modifier = Modifier.padding(start = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = trailing,
         )
@@ -192,7 +192,7 @@ internal fun RowIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .background(background),
         contentAlignment = Alignment.Center,
@@ -200,7 +200,7 @@ internal fun RowIcon(
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(17.dp),
             tint = tint,
         )
     }

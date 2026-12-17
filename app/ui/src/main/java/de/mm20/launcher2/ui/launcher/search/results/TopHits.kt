@@ -1,28 +1,64 @@
 package de.mm20.launcher2.ui.launcher.search.results
 
+import android.content.Intent
+import android.net.Uri
+import android.text.format.DateUtils
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
+import androidx.core.net.toUri
+import de.mm20.launcher2.ktx.tryStartActivity
+import de.mm20.launcher2.search.AppShortcut
+import de.mm20.launcher2.search.Application
+import de.mm20.launcher2.search.Article
+import de.mm20.launcher2.search.CalendarEvent
+import de.mm20.launcher2.search.Contact
+import de.mm20.launcher2.search.File
+import de.mm20.launcher2.search.Location
+import de.mm20.launcher2.search.SavableSearchable
+import de.mm20.launcher2.search.Website
+import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.component.ShapedLauncherIcon
+import de.mm20.launcher2.ui.ktx.toPixels
 import de.mm20.launcher2.ui.launcher.search.SearchHit
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertItem
 import de.mm20.launcher2.ui.launcher.search.command.SystemSettingEntry
+import de.mm20.launcher2.ui.launcher.search.common.SearchableItemVM
 import de.mm20.launcher2.ui.launcher.search.common.ShowAllButton
 import de.mm20.launcher2.ui.launcher.search.common.list.ListItem
 import de.mm20.launcher2.ui.launcher.search.jots.JotRow
 import de.mm20.launcher2.ui.launcher.search.jots.SaveJotRow
+import de.mm20.launcher2.ui.launcher.search.listItemViewModel
 
 private const val ShowAllId = "show-all"
+private val HtmlTagsRegex = Regex("<[^>]+>")
+private val MultiSpaceRegex = Regex("\\s+")
 
 /**
- * The best few results from every source in one card, best first. The first row is the one Enter
- * runs.
- *
- * @param expandedId the hit whose details are open, if any.
- * @param onInspect set on the unfolded screen: a long press puts the row in the inspector, and a
- * row that would open its details in place puts them there instead.
+ * The best few results from every source in one compact card, best first. Every item renders at
+ * crisp ~50dp Spotlight density (never a 150dp multi-line essay card), and the first row carries
+ * the Enter badge.
  */
 fun LazyListScope.TopHits(
     hits: List<SearchHit>,
@@ -58,7 +94,7 @@ fun LazyListScope.TopHits(
     }
 }
 
-/** Draws any hit as a row, with the row its own source would draw. */
+/** Draws any hit as a compact Spotlight row (expanding to stock details when opened). */
 @Composable
 internal fun HitRowFor(
     hit: SearchHit,
@@ -71,13 +107,22 @@ internal fun HitRowFor(
     val context = LocalContext.current
     val inspect: (() -> Unit)? = onInspect?.let { { it(hit) } }
     when (hit) {
-        is SearchHit.Item -> ListItem(
-            modifier = Modifier.fillMaxWidth(),
-            item = hit.searchable,
-            highlight = highlight,
-            showDetails = expanded,
-            onShowDetails = onExpand,
-        )
+        is SearchHit.Item -> if (expanded) {
+            ListItem(
+                modifier = Modifier.fillMaxWidth(),
+                item = hit.searchable,
+                highlight = false,
+                showDetails = true,
+                onShowDetails = onExpand,
+            )
+        } else {
+            CompactSearchableRow(
+                item = hit.searchable,
+                highlight = highlight,
+                onExpand = { onExpand(true) },
+                onLongClick = inspect ?: { onExpand(true) },
+            )
+        }
 
         is SearchHit.Jot -> JotRow(task = hit.task, highlight = highlight, viewModel = viewModel, onLongClick = inspect)
 
@@ -110,6 +155,141 @@ internal fun HitRowFor(
             onSave = { viewModel.saveJot(hit.capture) },
         )
     }
+}
+
+/**
+ * Compact 50dp Spotlight row for any [SavableSearchable] inside Top Hits so Wikipedia articles,
+ * files, apps, contacts and events stay tightly scannable above the keyboard.
+ */
+@Composable
+private fun CompactSearchableRow(
+    item: SavableSearchable,
+    highlight: Boolean,
+    onExpand: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val itemVM: SearchableItemVM = listItemViewModel(key = "top-compact-${item.key}")
+    val iconPx = 32.dp.toPixels().toInt()
+    LaunchedEffect(item, iconPx) {
+        itemVM.init(item, iconPx)
+    }
+    val icon by itemVM.icon.collectAsState()
+    var bounds by remember { mutableStateOf(IntRect.Zero) }
+
+    val title = item.labelOverride ?: item.label
+    val subtitle = remember(item.key, context) { compactSubtitle(context, item) }
+
+    HitRow(
+        title = title,
+        subtitle = subtitle,
+        highlight = highlight,
+        modifier = Modifier.onGloballyPositioned { bounds = it.boundsInWindow().roundToIntRect() },
+        onClick = {
+            if (item.preferDetailsOverLaunch) {
+                onExpand()
+            } else if (!itemVM.launch(context, bounds)) {
+                onExpand()
+            }
+        },
+        onLongClick = onLongClick,
+        leading = {
+            when (item) {
+                is Article -> RowIcon(R.drawable.wikipedia)
+                is Website -> RowIcon(R.drawable.public_20px)
+                else -> ShapedLauncherIcon(
+                    size = 32.dp,
+                    icon = { icon },
+                )
+            }
+        },
+        trailing = {
+            when (item) {
+                is Contact -> {
+                    val number = item.phoneNumbers.firstOrNull()?.number
+                    if (number != null) {
+                        IconButton(
+                            onClick = {
+                                context.tryStartActivity(
+                                    Intent(Intent.ACTION_DIAL, "tel:${Uri.encode(number)}".toUri())
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.call_20px),
+                                contentDescription = stringResource(R.string.menu_dial),
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+
+                is File -> if (item.canShare) {
+                    IconButton(
+                        onClick = { item.share(context) },
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.share_20px),
+                            contentDescription = stringResource(R.string.menu_share),
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                else -> Unit
+            }
+        },
+    )
+}
+
+private fun compactSubtitle(context: android.content.Context, item: SavableSearchable): String? = when (item) {
+    is Application -> "App"
+    is AppShortcut -> item.appName ?: "Shortcut"
+    is Contact -> listOfNotNull(
+        item.phoneNumbers.firstOrNull()?.number,
+        item.organization,
+        item.emailAddresses.firstOrNull()?.address,
+    ).firstOrNull() ?: "Contact"
+
+    is File -> {
+        val type = item.getFileType(context)
+        val size = if (!item.isDirectory && item.size > 0L) Formatter.formatShortFileSize(context, item.size) else null
+        listOfNotNull(type, size).joinToString(" · ")
+    }
+
+    is CalendarEvent -> {
+        val whenText = item.startTime?.let {
+            DateUtils.formatDateTime(
+                context,
+                it,
+                if (item.allDay) DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+                else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME,
+            )
+        }
+        listOfNotNull(whenText, item.location).joinToString(" · ").ifBlank { "Event" }
+    }
+
+    is Article -> {
+        val plain = item.text
+            .replace(HtmlTagsRegex, " ")
+            .replace(MultiSpaceRegex, " ")
+            .trim()
+        if (plain.isNotEmpty()) "Wikipedia · $plain" else "Wikipedia"
+    }
+
+    is Website -> item.url
+        .removePrefix("https://")
+        .removePrefix("http://")
+        .removePrefix("www.")
+        .trimEnd('/')
+
+    is Location -> item.category ?: "Place"
+    else -> null
 }
 
 /**

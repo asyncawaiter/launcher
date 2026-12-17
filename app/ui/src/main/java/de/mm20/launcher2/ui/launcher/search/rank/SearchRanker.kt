@@ -100,13 +100,15 @@ class Ranking internal constructor(val hits: List<RankedHit>) {
     ): List<RankedHit> {
         val picked = mutableListOf<RankedHit>()
         val perKindCount = mutableMapOf<ResultKind, Int>()
+        val hasLocal = hits.any { it.kind != ResultKind.Web && it.kind != ResultKind.Tool && eligible(it) }
         for (hit in hits) {
             if (picked.size >= limit) break
             if (!eligible(hit)) continue
             val weak = hit.score < MinTopHitScore
             if (weak && picked.size >= MinTopHits) break
+            val maxForKind = if (hit.kind == ResultKind.Web && hasLocal) 1 else perKind
             val count = perKindCount[hit.kind] ?: 0
-            if (count >= perKind) continue
+            if (count >= maxForKind) continue
             perKindCount[hit.kind] = count + 1
             picked += hit
         }
@@ -322,15 +324,16 @@ object SearchRanker {
 
     private fun kindPrior(kind: ResultKind): Float = when (kind) {
         ResultKind.Command, ResultKind.Tool, ResultKind.JotCapture -> 0f
-        ResultKind.App -> 0.020f
-        ResultKind.Contact -> 0.016f
-        ResultKind.Setting -> 0.012f
-        ResultKind.Shortcut -> 0.010f
-        ResultKind.Jot -> 0.010f
-        ResultKind.Event -> 0.008f
-        ResultKind.File -> 0.006f
-        ResultKind.Alert -> 0.006f
-        ResultKind.Web -> 0.002f
+        ResultKind.App -> 0.045f
+        ResultKind.Contact -> 0.032f
+        ResultKind.Setting -> 0.022f
+        ResultKind.Shortcut -> 0.018f
+        ResultKind.Jot -> 0.020f
+        ResultKind.Event -> 0.014f
+        ResultKind.File -> 0.008f
+        ResultKind.Alert -> 0.012f
+        // Online web/Wikipedia hits stay below local apps, contacts and strong local matches.
+        ResultKind.Web -> -0.22f
     }
 
     internal fun normalize(text: String): String {

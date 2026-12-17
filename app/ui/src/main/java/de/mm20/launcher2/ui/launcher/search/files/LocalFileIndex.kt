@@ -94,6 +94,7 @@ object LocalFileIndex {
                         val name = cursor.getString(nameCol) ?: continue
                         val mime = cursor.getString(mimeCol) ?: continue
                         val path = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
+                        if (isRecentNoise(name, mime, path)) continue
                         items += RecentMediaItem(
                             id = id,
                             name = name,
@@ -115,4 +116,37 @@ object LocalFileIndex {
             null
         }
     }
+
+    /** Keeps APKs, encrypted app backups, databases, trashed and temp files out of the recent strip. */
+    private fun isRecentNoise(name: String, mime: String, relativePath: String): Boolean {
+        val lower = name.lowercase()
+        if (lower.isEmpty() || lower.startsWith(".") || lower.startsWith("msgstore") || lower.startsWith("wa.db")) {
+            return true
+        }
+        val ext = lower.substringAfterLast('.', "")
+        if (
+            ext == "apk" ||
+            mime == "application/vnd.android.package-archive" ||
+            ext.startsWith("crypt") ||
+            ext.startsWith("thumbdata") ||
+            ext in JunkExtensions
+        ) {
+            return true
+        }
+        val normPath = "/" + relativePath.lowercase().replace('\\', '/').trim('/') + "/"
+        return JunkPaths.any { normPath.contains(it) }
+    }
+
+    private val JunkExtensions = setOf(
+        "db", "db-wal", "db-shm", "db-journal", "sqlite", "nomedia", "tmp", "temp", "bak", "exo", "log", "cache", "part", "crdownload",
+    )
+
+    private val JunkPaths = listOf(
+        "/whatsapp/databases/",
+        "/whatsapp/backups/",
+        "/android/data/",
+        "/android/obb/",
+        "/.thumbnails/",
+        "/cache/",
+    )
 }

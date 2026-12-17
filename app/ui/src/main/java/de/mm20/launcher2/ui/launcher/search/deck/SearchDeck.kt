@@ -1,5 +1,11 @@
 package de.mm20.launcher2.ui.launcher.search.deck
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -11,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
@@ -44,22 +51,12 @@ import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 
 /**
- * Everything docked at the bottom of Search: the search field, the lenses, the Online and Hidden
- * toggles and the strip of things to do with the query. It stays on screen whether or not the
- * keyboard is up, so the lenses can be browsed with one hand.
- *
- * Top to bottom, the field always comes first, right under the results. On the cover screen the
- * action strip and a 2×4 lens grid follow; unfolded, a single row of lenses and toggles, then the
- * strip.
- *
- * @param focused whether the search field should hold focus.
- * @param onFocused called when the user puts the cursor in the field.
- * @param onHeightChange reports the deck's height without the keyboard and navigation bar, so the
- * results can make room for it.
- * @param onDismiss called when the deck is swiped down, which leaves Search for Home.
+ * Slim top Search header: the search field and the single-row all-visible lens strip, docked
+ * cleanly under the status bar. Everything fits in ~98dp with zero progressive disclosure so
+ * results keep the vast majority of the viewport even when the keyboard is open.
  */
 @Composable
-fun SearchDeck(
+fun SearchTopHeader(
     focused: Boolean,
     onFocused: () -> Unit,
     onHeightChange: (Int) -> Unit,
@@ -75,21 +72,8 @@ fun SearchDeck(
     val query by viewModel.searchQuery
     val scope by viewModel.scope
     val counts by viewModel.lensCounts
-    val saved by viewModel.jotSaved
-    val customTargets by viewModel.commandDeckDispatchTargets.collectAsState(emptyList())
-    val recentQueries by viewModel.recentQueries.collectAsState()
     val replyTarget by viewModel.replyTarget
     val replyText by viewModel.replyText
-    val noticeText by viewModel.notice
-
-    val panesInstalled by viewModel.panesInstalled
-    val targets = remember(customTargets, isUnfolded, panesInstalled) {
-        DispatchTarget.resolveForDeck(
-            customIds = customTargets,
-            isUnfolded = isUnfolded,
-            panesInstalled = panesInstalled,
-        )
-    }
 
     fun tick() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
@@ -105,15 +89,6 @@ fun SearchDeck(
         tick()
         viewModel.toggleHidden()
     }
-    val onDispatch: (DispatchTarget) -> Unit = {
-        tick()
-        viewModel.recordQuery()
-        dispatchQueryToTarget(context, it, query)
-    }
-    val onSaveJot = {
-        tick()
-        viewModel.saveQueryAsJot()
-    }
 
     val reply = replyTarget?.let { target ->
         ReplyField(
@@ -127,19 +102,8 @@ fun SearchDeck(
             onCancel = { viewModel.cancelReply() },
         )
     }
-    // Starting a reply puts the cursor in the field, wherever the reply button was.
     LaunchedEffect(replyTarget?.key) {
         if (replyTarget != null) onFocused()
-    }
-    val notice = when {
-        reply != null -> StripNotice(
-            text = stringResource(R.string.search_reply_strip, reply.title),
-            icon = R.drawable.reply_24px,
-            actionLabel = stringResource(android.R.string.cancel),
-            onAction = reply.onCancel,
-        )
-
-        else -> noticeText?.let { StripNotice(text = it, icon = R.drawable.check_circle_20px) }
     }
     val onGo = {
         if (reply != null) reply.onSend() else viewModel.launchEnterTarget(context)
@@ -152,22 +116,17 @@ fun SearchDeck(
             .consumeAllScrolling()
             .swipeDownToDismiss(onDismiss)
             .background(colors.background)
-            .navigationBarsPadding()
-            .imePadding(),
+            .statusBarsPadding(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .onSizeChanged { onHeightChange(it.height) },
         ) {
-            HorizontalDivider(thickness = 1.dp, color = colors.divider)
-
             if (isUnfolded) {
-                // Full names fit on the widest screens; below that the short ones avoid scrolling.
-                val wideLabels = LocalConfiguration.current.screenWidthDp >= 900
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         DeckSearchInput(
@@ -194,27 +153,11 @@ fun SearchDeck(
                         onToggleOnline = onToggleOnline,
                         onToggleHidden = onToggleHidden,
                     )
-                    DeckActionStrip(
-                        query = query,
-                        saved = saved,
-                        targets = targets,
-                        height = 52.dp,
-                        colors = colors,
-                        labelFor = { if (wideLabels) it.unfoldedLabel else it.shortLabel },
-                        keepTargetsWhenIdle = true,
-                        onDispatch = onDispatch,
-                        onSaveJot = onSaveJot,
-                        onUndoJot = { viewModel.undoJotSave() },
-                        onInsert = { viewModel.search(it) },
-                        onPaste = { viewModel.search(it) },
-                        notice = notice,
-                        recent = recentQueries,
-                    )
                 }
             } else {
                 Column(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     DeckSearchInput(
                         query = query,
@@ -249,22 +192,6 @@ fun SearchDeck(
                             onToggle = onToggleHidden,
                         )
                     }
-                    DeckActionStrip(
-                        query = query,
-                        saved = saved,
-                        targets = targets,
-                        height = 48.dp,
-                        colors = colors,
-                        labelFor = { null },
-                        keepTargetsWhenIdle = false,
-                        onDispatch = onDispatch,
-                        onSaveJot = onSaveJot,
-                        onUndoJot = { viewModel.undoJotSave() },
-                        onInsert = { viewModel.search(it) },
-                        onPaste = { viewModel.search(it) },
-                        notice = notice,
-                        recent = recentQueries,
-                    )
                     DeckLensGrid(
                         scope = scope,
                         counts = counts,
@@ -274,14 +201,129 @@ fun SearchDeck(
                     )
                 }
             }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
         }
     }
 }
 
 /**
- * Leaves Search when the deck is dragged down by [DismissDistance], or flicked down. Only vertical
- * drags are claimed, so the action strip still scrolls sideways and the cursor still drags along
- * the field.
+ * Slim bottom action strip docked directly above the keyboard. Appears only when typing, saving a
+ * jot, replying, or when there is a real Paste/Recent chip to show — 0dp when idle with nothing to
+ * offer so zero-query results get the entire screen.
+ */
+@Composable
+fun SearchBottomBar(
+    onHeightChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit = {},
+) {
+    val viewModel: SearchVM = viewModel()
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val isUnfolded = LocalIsUnfolded.current
+    val colors = deckColors()
+
+    val query by viewModel.searchQuery
+    val saved by viewModel.jotSaved
+    val customTargets by viewModel.commandDeckDispatchTargets.collectAsState(emptyList())
+    val recentQueries by viewModel.recentQueries.collectAsState()
+    val replyTarget by viewModel.replyTarget
+    val noticeText by viewModel.notice
+    val panesInstalled by viewModel.panesInstalled
+    val clipboard = rememberClipboardPeek()
+
+    val targets = remember(customTargets, isUnfolded, panesInstalled) {
+        DispatchTarget.resolveForDeck(
+            customIds = customTargets,
+            isUnfolded = isUnfolded,
+            panesInstalled = panesInstalled,
+        )
+    }
+
+    fun tick() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+    val notice = when {
+        replyTarget != null -> StripNotice(
+            text = stringResource(R.string.search_reply_strip, replyTarget!!.title),
+            icon = R.drawable.reply_24px,
+            actionLabel = stringResource(android.R.string.cancel),
+            onAction = { viewModel.cancelReply() },
+        )
+
+        else -> noticeText?.let { StripNotice(text = it, icon = R.drawable.check_circle_20px) }
+    }
+
+    val hasActiveContent = query.isNotBlank() || saved != null || notice != null
+    val hasIdleContent = clipboard.hasText || recentQueries.isNotEmpty()
+    val visible = hasActiveContent || hasIdleContent
+
+    LaunchedEffect(visible) {
+        if (!visible) onHeightChange(0)
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier.fillMaxWidth(),
+        enter = fadeIn(tween(80)) + slideInVertically(tween(90)) { it / 2 },
+        exit = fadeOut(tween(65)) + slideOutVertically(tween(75)) { it / 2 },
+    ) {
+        val wideLabels = LocalConfiguration.current.screenWidthDp >= 900
+        val stripHeight = when {
+            !hasActiveContent -> 36.dp
+            isUnfolded -> 44.dp
+            else -> 42.dp
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .consumeAllScrolling()
+                .swipeDownToDismiss(onDismiss)
+                .background(colors.background)
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { onHeightChange(it.height) },
+            ) {
+                HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+                DeckActionStrip(
+                    query = query,
+                    saved = saved,
+                    targets = targets,
+                    height = stripHeight,
+                    colors = colors,
+                    labelFor = {
+                        if (!isUnfolded) null
+                        else if (wideLabels) it.unfoldedLabel
+                        else it.shortLabel
+                    },
+                    keepTargetsWhenIdle = false,
+                    onDispatch = { target ->
+                        tick()
+                        viewModel.recordQuery()
+                        dispatchQueryToTarget(context, target, query)
+                    },
+                    onSaveJot = {
+                        tick()
+                        viewModel.saveQueryAsJot()
+                    },
+                    onUndoJot = { viewModel.undoJotSave() },
+                    onInsert = { viewModel.search(it) },
+                    onPaste = { viewModel.search(it) },
+                    notice = notice,
+                    recent = recentQueries,
+                    modifier = Modifier.padding(horizontal = if (isUnfolded) 12.dp else 8.dp, vertical = 5.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Leaves Search when dragged down by [DismissDistance], or flicked down. Only vertical drags are
+ * claimed, so horizontal strips and cursor drags keep working.
  */
 @Composable
 private fun Modifier.swipeDownToDismiss(onDismiss: () -> Unit): Modifier {
@@ -305,7 +347,6 @@ private fun Modifier.swipeDownToDismiss(onDismiss: () -> Unit): Modifier {
     return draggable(
         orientation = Orientation.Vertical,
         state = rememberDraggableState { delta ->
-            // Dragging back up takes the pull back, so a hesitant swipe does not dismiss.
             pulled = (pulled + delta).coerceAtLeast(0f)
             if (pulled >= distancePx) leave()
         },

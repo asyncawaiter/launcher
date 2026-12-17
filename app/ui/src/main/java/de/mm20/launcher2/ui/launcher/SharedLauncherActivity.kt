@@ -269,7 +269,7 @@ abstract class SharedLauncherActivity(
                             ) {
                                 if (mode == LauncherActivityMode.Assistant) {
                                     val searchComponent = SearchComponent(
-                                        reverse = true,
+                                        reverse = false,
                                         openKeyboard = searchBarAutofocus,
                                     )
                                     val dismissComponent =
@@ -293,7 +293,7 @@ abstract class SharedLauncherActivity(
                                     )
                                 } else {
                                     val searchComponent = SearchComponent(
-                                        reverse = true,
+                                        reverse = false,
                                         openKeyboard = searchBarAutofocus,
                                     )
 

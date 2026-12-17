@@ -31,16 +31,16 @@ internal fun deckColors(): DeckColors {
     return if (isDark) {
         DeckColors(
             isDark = true,
-            background = lerp(Color(0xFF06070B), scheme.surfaceContainerLowest, 0.16f),
-            divider = Color.White.copy(alpha = 0.11f),
-            tile = Color.White.copy(alpha = 0.055f),
-            tileBorder = Color.White.copy(alpha = 0.09f),
-            field = Color.White.copy(alpha = 0.085f),
+            background = lerp(Color(0xF0080A0F), scheme.surfaceContainerLowest, 0.12f),
+            divider = Color.White.copy(alpha = 0.08f),
+            tile = Color.White.copy(alpha = 0.06f),
+            tileBorder = Color.White.copy(alpha = 0.08f),
+            field = Color.White.copy(alpha = 0.09f),
             content = scheme.onSurface,
             contentMuted = scheme.onSurfaceVariant,
             accent = scheme.primary,
-            accentTile = scheme.primary.copy(alpha = 0.22f),
-            accentBorder = scheme.primary.copy(alpha = 0.55f),
+            accentTile = scheme.primary.copy(alpha = 0.18f),
+            accentBorder = scheme.primary.copy(alpha = 0.45f),
             onAccent = scheme.onPrimary,
         )
     } else {

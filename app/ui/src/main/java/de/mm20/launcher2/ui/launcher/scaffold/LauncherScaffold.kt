@@ -125,7 +125,8 @@ import de.mm20.launcher2.ui.launcher.scaffold.animation.ZoomInScaffoldAnimationC
 import de.mm20.launcher2.ui.launcher.scaffold.components.ScaffoldComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.SearchComponent
 import de.mm20.launcher2.ui.launcher.search.SearchVM
-import de.mm20.launcher2.ui.launcher.search.deck.SearchDeck
+import de.mm20.launcher2.ui.launcher.search.deck.SearchBottomBar
+import de.mm20.launcher2.ui.launcher.search.deck.SearchTopHeader
 import de.mm20.launcher2.ui.launcher.searchbar.LauncherSearchBar
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
@@ -1124,14 +1125,14 @@ internal fun LauncherScaffold(
         val isDeckShown by remember(state, config) { derivedStateOf { searchProgress() > 0f } }
         val isHomeSearchBarShown by remember(state, config) { derivedStateOf { searchProgress() < 1f } }
 
-        var deckMeasuredHeightPx by remember { mutableIntStateOf(0) }
-        val deckHeight = if (deckMeasuredHeightPx > 0) {
-            with(density) { deckMeasuredHeightPx.toDp() }
-        } else if (isUnfolded) {
-            186.dp
+        var searchTopHeightPx by remember { mutableIntStateOf(0) }
+        var searchBottomHeightPx by remember { mutableIntStateOf(0) }
+        val searchTopHeight = if (searchTopHeightPx > 0) {
+            with(density) { searchTopHeightPx.toDp() }
         } else {
-            218.dp
+            100.dp
         }
+        val searchBottomHeight = with(density) { searchBottomHeightPx.toDp() }
 
         LaunchedEffect(state) {
             config.homeComponent.onPreActivate(state)
@@ -1334,11 +1335,10 @@ internal fun LauncherScaffold(
                 bottom = if (config.searchBarPosition == SearchBarPosition.Bottom) searchBarHeight + 8.dp else 8.dp
             )
 
-            // Inside Search the field sits in the deck at the bottom, whatever the home search
-            // bar's position, so results only keep clear of the deck.
+            // Inside Search, the slim header sits at the top and the optional dispatch strip at the bottom.
             val deckInsets = WindowInsets(
-                top = 8.dp,
-                bottom = deckHeight,
+                top = searchTopHeight + 4.dp,
+                bottom = searchBottomHeight + 6.dp,
             )
 
             val systemGestureBottomInset =
@@ -1456,25 +1456,41 @@ internal fun LauncherScaffold(
                 }
             }
             if (isDeckShown) {
+                val dismissSearch = {
+                    if (state.isSettledOnSecondaryPage) {
+                        scope.launch { state.navigateBack(fast = true) }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             val progress = searchProgress()
                             alpha = progress
-                            translationY = (1f - progress) * deckHeight.toPx()
+                            translationY = -(1f - progress) * searchTopHeight.toPx()
+                        },
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    SearchTopHeader(
+                        focused = state.isSearchBarFocused,
+                        onFocused = { state.isSearchBarFocused = true },
+                        onHeightChange = { searchTopHeightPx = it },
+                        onDismiss = dismissSearch,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val progress = searchProgress()
+                            alpha = progress
+                            translationY = (1f - progress) * searchBottomHeight.toPx()
                         },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
-                    SearchDeck(
-                        focused = state.isSearchBarFocused,
-                        onFocused = { state.isSearchBarFocused = true },
-                        onHeightChange = { deckMeasuredHeightPx = it },
-                        onDismiss = {
-                            if (state.isSettledOnSecondaryPage) {
-                                scope.launch { state.navigateBack(fast = true) }
-                            }
-                        },
+                    SearchBottomBar(
+                        onHeightChange = { searchBottomHeightPx = it },
+                        onDismiss = dismissSearch,
                     )
                 }
             }

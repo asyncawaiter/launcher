@@ -517,6 +517,9 @@ private fun SearchPanes(
                 TimezoneResultCard(result = timezoneResult)
                 DateMathResultCard(result = dateMathResult)
 
+                if (topHits.isNotEmpty()) {
+                    SectionLabelText("Top hits")
+                }
                 TopHits(
                     hits = topHits,
                     enterId = enterId,
@@ -531,6 +534,21 @@ private fun SearchPanes(
             }
 
             for (kind in sections) {
+                if (isAll) {
+                    val label = when (kind) {
+                        ResultKind.App -> if (apps.isNotEmpty()) "Apps" else null
+                        ResultKind.Shortcut -> if (shortcuts.isNotEmpty()) "Shortcuts" else null
+                        ResultKind.Contact -> if (contacts.isNotEmpty()) "People" else null
+                        ResultKind.Event -> if (events.isNotEmpty()) "Events" else null
+                        ResultKind.File -> if (files.isNotEmpty()) "Files" else null
+                        ResultKind.Jot -> if (jots.isNotEmpty()) "Jots" else null
+                        ResultKind.Alert -> if (alerts.isNotEmpty()) "Alerts" else null
+                        ResultKind.Setting -> if (settings.isNotEmpty()) "System" else null
+                        ResultKind.Web -> if (locations.isNotEmpty() || articles.isNotEmpty() || websites.isNotEmpty()) "Web" else null
+                        ResultKind.Command, ResultKind.Tool, ResultKind.JotCapture -> null
+                    }
+                    if (label != null) SectionLabelText(label)
+                }
                 when (kind) {
                     ResultKind.App -> {
                         AppResults(
@@ -731,9 +749,20 @@ private fun LazyListScope.SectionLabel(@StringRes text: Int) {
     item(key = "section-label-$text", contentType = "section-label") {
         Text(
             text = stringResource(text),
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
-            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun LazyListScope.SectionLabelText(text: String) {
+    item(key = "section-label-text-$text", contentType = "section-label") {
+        Text(
+            text = text.uppercase(),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
         )
     }
 }

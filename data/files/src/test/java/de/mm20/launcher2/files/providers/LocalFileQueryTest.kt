@@ -96,4 +96,16 @@ class LocalFileQueryTest {
         val q = query("pdf")
         assertTrue(q.score("b", now - day, now) > q.score("a", now - 10 * day, now))
     }
+
+    @Test
+    fun `encrypted backups, databases, trashed and cache files are excluded as junk`() {
+        val q = query("yr")
+        assertFalse(q.matches("YRFz1FCVywrmzkeGWDrKCEcrwME6kz.crypt14", "application/octet-stream", "/sdcard/WhatsApp/Databases/YRFz1FCVywrmzkeGWDrKCEcrwME6kz.crypt14"))
+        assertFalse(q.matches("yr-backup.crypt15", null, "/sdcard/Download/yr-backup.crypt15"))
+        assertFalse(q.matches("msgstore-yr.db", null, "/sdcard/Download/msgstore-yr.db"))
+        assertFalse(q.matches(".trashed-123-yr.jpg", "image/jpeg", "/sdcard/DCIM/.trashed-123-yr.jpg"))
+        assertFalse(q.matches("yr.nomedia", null, "/sdcard/Pictures/yr.nomedia"))
+        assertFalse(q.matches("yr-data.txt", "text/plain", "/sdcard/Android/data/com.example/files/yr-data.txt"))
+        assertTrue(q.matches("yr-report.pdf", "application/pdf", "/sdcard/Download/yr-report.pdf"))
+    }
 }

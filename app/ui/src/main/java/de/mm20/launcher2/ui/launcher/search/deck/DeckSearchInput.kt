@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -106,13 +107,13 @@ internal fun DeckSearchInput(
         field = TextFieldValue(text, TextRange(text.length))
     }
 
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(15.dp)
     Row(
         modifier = modifier
-            .height(54.dp)
+            .height(46.dp)
             .clip(shape)
             .background(colors.field)
-            .padding(start = if (replying) 6.dp else 14.dp, end = 4.dp),
+            .padding(start = if (replying) 6.dp else 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (reply != null) {
@@ -206,7 +207,7 @@ private fun ReplyPill(
     val pill = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
-            .height(54.dp)
+            .height(46.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -218,7 +219,7 @@ private fun ReplyPill(
     ) {
         Row(
             modifier = Modifier
-                .height(38.dp)
+                .height(34.dp)
                 .clip(pill)
                 .background(colors.accentTile)
                 .padding(start = 10.dp, end = 6.dp),
@@ -262,7 +263,7 @@ internal fun DeckIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -270,7 +271,7 @@ internal fun DeckIconButton(
         Icon(
             painter = painterResource(icon),
             contentDescription = contentDescription,
-            modifier = Modifier.size(if (accent) 22.dp else 20.dp),
+            modifier = Modifier.size(if (accent) 20.dp else 18.dp),
             tint = when {
                 !enabled -> colors.contentMuted.copy(alpha = 0.4f)
                 accent -> colors.accent
@@ -281,7 +282,7 @@ internal fun DeckIconButton(
 }
 
 /**
- * A 44dp icon toggle that lives inside the search field on the cover screen. On, it is filled
+ * Compact icon toggle that lives inside the search field on the cover screen. On, it is filled
  * with the accent colour so its state reads at a glance.
  */
 @Composable
@@ -295,7 +296,7 @@ internal fun DeckIconToggle(
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -308,15 +309,15 @@ internal fun DeckIconToggle(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(32.dp)
                 .clip(CircleShape)
-                .background(if (checked) colors.accent else colors.tile),
+                .background(if (checked) colors.accent else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = label,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(18.dp),
                 tint = if (checked) colors.onAccent else colors.contentMuted,
             )
         }

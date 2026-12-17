@@ -130,19 +130,18 @@ internal fun DeckActionStrip(
                             onClick = { clipboard.read()?.let(onPaste) },
                         )
                     }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(Gap),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        recent.take(MaxRecentIdle).forEach { past ->
-                            RecentChip(query = past, colors = colors, onClick = { onInsert(past) })
-                        }
-                        QuickBangs.forEach { (bang, name) ->
-                            BangChip(bang = bang, name = name, colors = colors, onClick = { onInsert("$bang ") })
+                    if (recent.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(Gap),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            recent.take(MaxRecentIdle).forEach { past ->
+                                RecentChip(query = past, colors = colors, onClick = { onInsert(past) })
+                            }
                         }
                     }
                 }
@@ -398,58 +397,5 @@ private fun StripChip(
     }
 }
 
-/** A bang as a key cap and what it does. Tapping it types the bang, ready for the search itself. */
-@Composable
-private fun BangChip(
-    bang: String,
-    name: String,
-    colors: DeckColors,
-    onClick: () -> Unit,
-) {
-    val hint = stringResource(R.string.search_deck_bang_hint)
-    Row(
-        modifier = Modifier
-            .fillMaxHeight()
-            .clip(ChipShape)
-            .clickable(role = Role.Button, onClickLabel = "$name: $bang, $hint", onClick = onClick)
-            .padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = bang,
-            modifier = Modifier
-                .clip(RoundedCornerShape(7.dp))
-                .background(colors.tile)
-                .border(0.5.dp, colors.tileBorder, RoundedCornerShape(7.dp))
-                .padding(horizontal = 7.dp, vertical = 3.dp),
-            fontSize = 12.5.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.content,
-            maxLines = 1,
-            softWrap = false,
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = name,
-            fontSize = 12.5.sp,
-            color = colors.contentMuted,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-private const val MaxRecentIdle = 3
+private const val MaxRecentIdle = 4
 private const val MaxRecentBesideTargets = 2
-
-/** The bangs shown while nothing is typed: the ones that save the most taps. */
-private val QuickBangs = listOf(
-    "j" to "Jot",
-    "g" to "Google",
-    "yt" to "YouTube",
-    "m" to "Maps",
-    "t" to "Timer",
-    "cl" to "Claude",
-    "gem" to "Gemini",
-)

@@ -69,7 +69,7 @@ fun ListItem(
     }
 
     val background by animateColorAsState(
-        if (highlight && !showDetails) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface.copy(
+        if (highlight && !showDetails) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface.copy(
             alpha = 0f
         )
     )

@@ -413,7 +413,14 @@ class SearchVM : ViewModel(), KoinComponent {
         val hiddenKeys = if (scope.hidden) flowOf(emptyList()) else searchableRepository.getKeys(
             maxVisibility = VisibilityLevel.Hidden,
         )
-        return searchService.search(query, filters = scope.toQueryFilters(), previousResults)
+        // Avoid firing Wikipedia/Places/Web network requests on 1-2 character queries in All mode.
+        val baseFilters = scope.toQueryFilters()
+        val effectiveFilters = if (scope.lens == SearchLens.All && query.trim().length < 3) {
+            baseFilters.copy(allowNetwork = false)
+        } else {
+            baseFilters
+        }
+        return searchService.search(query, filters = effectiveFilters, previousResults)
             .combine(hiddenKeys) { results, hidden ->
                 val hiddenSet = hidden.toSet()
                 fun <T : SavableSearchable> List<T>?.visible(): List<T>? =
