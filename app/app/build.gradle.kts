@@ -59,8 +59,8 @@ android {
         applicationId = "de.mm20.launcher2"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = System.getenv("VERSION_CODE_OVERRIDE")?.toIntOrNull() ?: 2026121130
-        versionName = "1.42.1-fold.30"
+        versionCode = System.getenv("VERSION_CODE_OVERRIDE")?.toIntOrNull() ?: 2026121131
+        versionName = "1.42.1-fold.31"
         signingConfig = signingConfigs.findByName("local-persistent")
             ?: signingConfigs.getByName("debug")
     }

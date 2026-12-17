@@ -824,7 +824,16 @@
     <string name="gesture_action_category_launcher">Launcher pages</string>
     <string name="gesture_action_category_system">System actions</string>
     <string name="gesture_action_category_apps">Apps and shortcuts</string>
-    <string name="gesture_action_open_search">Search / app drawer</string>
+    <string name="gesture_action_open_search">Search</string>
+    <string name="gesture_action_app_drawer">Open app drawer</string>
+    <!-- App drawer: the pill at its top that leads to Search -->
+    <string name="app_drawer_search_hint">Search apps, files, jots…</string>
+    <string name="app_drawer_open_search">Open search</string>
+    <!-- App drawer: the filter that shows every app -->
+    <string name="app_drawer_filter_all">All</string>
+    <string name="app_drawer_empty">No apps to show</string>
+    <!-- App drawer: accessibility label of the A–Z rail -->
+    <string name="app_drawer_index">Jump to a letter</string>
     <string name="gesture_action_widgets">Widgets</string>
     <string name="gesture_action_widgets_new">New widgets page</string>
     <string name="gesture_action_widgets_empty">Empty</string>
@@ -1325,6 +1334,9 @@
     <string name="search_now_recent_queries">Recent searches</string>
     <string name="search_now_clear">Clear</string>
     <string name="search_now_empty">Nothing needs you right now.</string>
+    <!-- Unfolded Search, the pane beside the Now list: recent files, the clipboard and past searches -->
+    <string name="search_recent_title">Recent</string>
+    <string name="search_recent_empty">Nothing recent yet.</string>
     <string name="search_clipboard_link">Link</string>
     <string name="search_clipboard_phone">Phone number</string>
     <string name="search_clipboard_email">Email address</string>

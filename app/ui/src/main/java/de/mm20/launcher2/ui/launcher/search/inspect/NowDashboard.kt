@@ -50,26 +50,32 @@ import de.mm20.launcher2.ui.launcher.search.results.AlertRow
  * is the recent files, so the pane does not repeat them, and likewise codes under Alerts, the next
  * meeting under Events and jots under Jots.
  *
+ * In All with nothing typed the list is itself what needs attention now (codes, the next meeting,
+ * jots), so there the pane is the other half: what was just made or copied, and what was
+ * searched for.
+ *
  * @param activeLens the lens whose browse view fills the list on the left.
+ * @param nowIsInList whether the list on the left is showing the Now stack.
  */
 @Composable
 internal fun NowDashboard(
     viewModel: SearchVM,
     modifier: Modifier = Modifier,
     activeLens: SearchLens = SearchLens.All,
+    nowIsInList: Boolean = false,
 ) {
     val context = LocalContext.current
-    val otps = if (activeLens == SearchLens.Alerts) emptyList() else viewModel.nowOtps
+    val otps = if (nowIsInList || activeLens == SearchLens.Alerts) emptyList() else viewModel.nowOtps
     val nextMeeting by viewModel.nowMeeting
-    val meeting = nextMeeting.takeUnless { activeLens == SearchLens.Events }
-    val jots = if (activeLens == SearchLens.Jots) emptyList() else viewModel.nowJots
+    val meeting = nextMeeting.takeUnless { nowIsInList || activeLens == SearchLens.Events }
+    val jots = if (nowIsInList || activeLens == SearchLens.Jots) emptyList() else viewModel.nowJots
     val files = if (activeLens == SearchLens.Files) emptyList() else viewModel.recentMediaFiles
     val queries by viewModel.recentQueries.collectAsState()
     val clipboard = rememberClipboardPeek()
 
     PaneSurface(scrollKey = Unit, modifier = modifier) {
         PaneHeader(
-            overline = stringResource(R.string.search_now_title),
+            overline = stringResource(if (nowIsInList) R.string.search_recent_title else R.string.search_now_title),
             title = remember {
                 DateUtils.formatDateTime(
                     context,
@@ -166,7 +172,9 @@ internal fun NowDashboard(
 
         val nothing = otps.isEmpty() && meeting == null && jots.isEmpty() && files.isEmpty() &&
                 clipboard.kind == null && queries.isEmpty()
-        if (nothing) PaneHint(stringResource(R.string.search_now_empty))
+        if (nothing) {
+            PaneHint(stringResource(if (nowIsInList) R.string.search_recent_empty else R.string.search_now_empty))
+        }
     }
 }
 

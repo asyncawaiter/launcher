@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
@@ -85,6 +86,10 @@ import de.mm20.launcher2.ui.theme.transparency.transparency
 import kotlin.math.pow
 
 
+/**
+ * @param iconPadding the air kept around the icon on every side. A strip that has to stay short
+ * gives up some of it.
+ */
 @Composable
 fun GridItem(
     modifier: Modifier = Modifier,
@@ -93,6 +98,7 @@ fun GridItem(
     labelMaxLines: Int = 1,
     highlight: Boolean = false,
     labelStyle: TextStyle? = null,
+    iconPadding: Dp = 4.dp,
 ) {
     val viewModel: SearchableItemVM = listItemViewModel(key = "search-${item.key}")
     val iconSize = LocalGridSettings.current.iconSize.dp.toPixels()
@@ -176,7 +182,7 @@ fun GridItem(
         ) {
             ShapedLauncherIcon(
                 modifier = Modifier
-                    .padding(4.dp)
+                    .padding(iconPadding)
                     .onGloballyPositioned {
                         bounds = it
                             .boundsInWindow()

@@ -11,7 +11,7 @@ import java.util.UUID
 @Serializable
 @ConsistentCopyVisibility
 data class LauncherSettingsData internal constructor(
-    val schemaVersion: Int = 6,
+    val schemaVersion: Int = 7,
 
     val uiColorScheme: ColorScheme = ColorScheme.System,
     @Serializable(with = UUIDSerializer::class)
@@ -162,7 +162,7 @@ data class LauncherSettingsData internal constructor(
     val widgetDrawerPageCount: Int = 2,
 
     val gesturesSwipeDown: GestureAction = GestureAction.Search,
-    val gesturesSwipeLeft: GestureAction = GestureAction.NoAction,
+    val gesturesSwipeLeft: GestureAction = GestureAction.AppDrawer,
     val gesturesSwipeRight: GestureAction = GestureAction.NoAction,
     val gesturesSwipeUp: GestureAction = GestureAction.Widgets(),
     val gesturesDoubleTap: GestureAction = GestureAction.ScreenLock,
@@ -448,6 +448,11 @@ sealed interface GestureAction {
     @Serializable
     @SerialName("launcher_settings")
     data object LauncherSettings : GestureAction
+
+    /** The full-screen app drawer: every app, filtered by tag or profile. */
+    @Serializable
+    @SerialName("app_drawer")
+    data object AppDrawer : GestureAction
 }
 
 

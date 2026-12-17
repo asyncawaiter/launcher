@@ -121,12 +121,16 @@ private const val MinSplitColumns = 4
  * The results of Search. The list is laid out from the bottom up when [reverse] is set, so the
  * first thing emitted here is the thing nearest the search field and the thumb.
  *
- * With nothing typed it shows what is useful now: in All, the Now stack, favourites and every app;
- * in a lens, that lens's own browse view. With a query, All shows the top hits from every source
- * followed by one section per source, best source first; a lens shows only its own sections.
+ * With nothing typed it shows what is useful now: in All, the Now stack, the recent files and
+ * quick access to the favourites and tags; in a lens, that lens's own browse view. Every app is a
+ * swipe away in the app drawer, or one tap away in the Apps lens, and is not listed in All. With a
+ * query, All shows the top hits from every source followed by one section per source, best source
+ * first; a lens shows only its own sections.
  *
  * Unfolded, and given [SplitMinWidth], Search is two steady panes: the list on the left and, on
- * the right, the Now dashboard before anything is typed and the inspector for one result after.
+ * the right, the dashboard before anything is typed and the inspector for one result after. In
+ * All with nothing typed the two halves share the work: quick access and what is next on the
+ * left, what was recently made, copied and searched for on the right.
  */
 @Composable
 fun SearchColumn(
@@ -191,14 +195,11 @@ private fun SearchPanes(
     val favorites by favoritesVM.favorites.collectAsState(emptyList())
     val pinnedTags by favoritesVM.pinnedTags.collectAsState(emptyList())
     val selectedTag by favoritesVM.effectiveSelectedTag.collectAsState(null)
-    val compactTags by favoritesVM.compactTags.collectAsState(false)
     val favoritesEditButton by favoritesVM.showEditButton.collectAsState(false)
-    val favoritesTagsExpanded by favoritesVM.tagsExpanded.collectAsState(false)
     val showFavoritesTab by favoritesVM.showFavoritesTab.collectAsState(false)
 
     val hideFavs by viewModel.hideFavorites
     val favoritesEnabled by viewModel.favoritesEnabled.collectAsState(false)
-    val allAppsEnabled by viewModel.allAppsEnabled.collectAsState(false)
 
     val profiles by viewModel.profiles.collectAsState(emptyList())
     val profileStates by viewModel.profileStates.collectAsState(emptyMap())
@@ -346,15 +347,23 @@ private fun SearchPanes(
             contentPadding = paddingValues,
             reverseLayout = reverse,
         ) {
-            // With nothing typed there is no strip above the keyboard: what it used to offer is here.
-            // Unfolded, the Now dashboard beside the list already has the clipboard and the last
-            // searches, so they are not shown a second time.
-            if (isSearchEmpty && isAll && !split) {
-                DeckIdleChipsItem(recent = recentQueries, onInsert = { viewModel.search(it) })
+            val quickAccess = {
+                if (!hideFavs && favoritesEnabled) {
+                    SearchFavorites(
+                        favorites = favorites,
+                        selectedTag = selectedTag,
+                        pinnedTags = pinnedTags,
+                        onSelectTag = { favoritesVM.selectTag(it) },
+                        reverse = reverse,
+                        editButton = favoritesEditButton,
+                        showFavoritesTab = showFavoritesTab,
+                    )
+                } else {
+                    // Empty item to maintain scroll position
+                    item(key = "favorites") {}
+                }
             }
-
-            // Unfolded, all of this is in the Now dashboard beside the list.
-            if (isSearchEmpty && isAll && !split) {
+            val nowStack = {
                 NowStack(
                     otps = viewModel.nowOtps,
                     meeting = viewModel.nowMeeting.value,
@@ -362,30 +371,40 @@ private fun SearchPanes(
                     reverse = reverse,
                     viewModel = viewModel,
                 )
-                RecentFilesStripCard(files = viewModel.recentMediaFiles)
             }
 
-            if (!hideFavs && favoritesEnabled) {
-                SearchFavorites(
-                    favorites = favorites,
-                    selectedTag = selectedTag,
-                    pinnedTags = pinnedTags,
-                    tagsExpanded = favoritesTagsExpanded,
-                    onSelectTag = { favoritesVM.selectTag(it) },
-                    reverse = reverse,
-                    onExpandTags = { favoritesVM.setTagsExpanded(it) },
-                    compactTags = compactTags,
-                    editButton = favoritesEditButton,
-                    showFavoritesTab = showFavoritesTab,
-                )
-            } else {
-                // Empty item to maintain scroll position
-                item(key = "favorites") {}
+            when {
+                // Unfolded, All with nothing typed is half of a two-pane page. This half is for
+                // acting: quick access, then what is next. The clipboard, the recent files and
+                // the last searches are in the dashboard beside it, and are not shown twice.
+                isSearchEmpty && isAll && split -> {
+                    quickAccess()
+                    nowStack()
+                    val nothingNext = viewModel.nowOtps.isEmpty() && viewModel.nowMeeting.value == null &&
+                            viewModel.nowJots.isEmpty()
+                    // Without it the half under the quick access card would be bare.
+                    if (nothingNext) QuietLine(key = "now-empty", text = R.string.search_now_empty)
+                }
+
+                // On the cover screen it is one column, most pressing first: paste and the last
+                // searches (which used to sit above the keyboard), what needs attention, what was
+                // just made, and then quick access.
+                isSearchEmpty && isAll -> {
+                    DeckIdleChipsItem(recent = recentQueries, onInsert = { viewModel.search(it) })
+                    nowStack()
+                    RecentFilesStripCard(files = viewModel.recentMediaFiles)
+                    quickAccess()
+                }
+
+                else -> quickAccess()
             }
 
             if (isSearchEmpty) {
                 when (lens) {
-                    SearchLens.All, SearchLens.Apps -> if (allAppsEnabled || lens == SearchLens.Apps) {
+                    // Every app lives in the app drawer. All is for searching, not for browsing.
+                    SearchLens.All -> Unit
+
+                    SearchLens.Apps -> {
                         val visibleProfiles = profiles.filter { profileStates[it.type]?.hidden == false }
                         val selectedProfile = visibleProfiles.getOrNull(selectedAppProfileIndex)
                         AppResults(
@@ -848,7 +867,12 @@ private fun SearchPanes(
                         modifier = pane,
                     )
                 } else {
-                    NowDashboard(viewModel = viewModel, modifier = pane, activeLens = lens)
+                    NowDashboard(
+                        viewModel = viewModel,
+                        modifier = pane,
+                        activeLens = lens,
+                        nowIsInList = isSearchEmpty && isAll,
+                    )
                 }
             }
         } else {
@@ -891,8 +915,10 @@ private fun LazyListScope.SectionLabel(@StringRes text: Int) {
 }
 
 /** One quiet line for a lens that has nothing to browse yet. */
-private fun LazyListScope.EmptyLens(@StringRes text: Int) {
-    item(key = "empty-lens") {
+private fun LazyListScope.EmptyLens(@StringRes text: Int) = QuietLine(key = "empty-lens", text = text)
+
+private fun LazyListScope.QuietLine(key: String, @StringRes text: Int) {
+    item(key = key, contentType = "quiet-line") {
         Box(
             modifier = Modifier
                 .fillMaxWidth()

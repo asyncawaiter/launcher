@@ -39,6 +39,7 @@ fun FailedGestureSheet(
 
         val actionName = stringResource(when(it.action) {
             is GestureAction.Search -> R.string.gesture_action_open_search
+            is GestureAction.AppDrawer -> R.string.gesture_action_app_drawer
             is GestureAction.Notifications -> R.string.gesture_action_notifications
             is GestureAction.ScreenLock -> R.string.gesture_action_lock_screen
             is GestureAction.QuickSettings -> R.string.gesture_action_quick_settings

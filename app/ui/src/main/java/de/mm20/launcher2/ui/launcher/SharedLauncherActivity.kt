@@ -57,6 +57,7 @@ import de.mm20.launcher2.ui.launcher.scaffold.ScaffoldAnimation
 import de.mm20.launcher2.ui.launcher.scaffold.ScaffoldConfiguration
 import de.mm20.launcher2.ui.launcher.scaffold.ScaffoldGesture
 import de.mm20.launcher2.ui.launcher.scaffold.SearchBarPosition
+import de.mm20.launcher2.ui.launcher.scaffold.components.AppDrawerComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.ClockAndWidgetsHomeComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.ClockHomeComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.DismissComponent
@@ -296,6 +297,8 @@ abstract class SharedLauncherActivity(
                                         reverse = false,
                                         openKeyboard = searchBarAutofocus,
                                     )
+                                    // One drawer, whichever gestures open it.
+                                    val appDrawerComponent = AppDrawerComponent()
 
                                     fun getScaffoldGesture(
                                         action: GestureAction?,
@@ -311,6 +314,11 @@ abstract class SharedLauncherActivity(
                                                     Gesture.DoubleTap -> ScaffoldAnimation.ZoomIn
                                                     else -> ScaffoldAnimation.Push
                                                 },
+                                            )
+
+                                            is GestureAction.AppDrawer -> ScaffoldGesture(
+                                                component = appDrawerComponent,
+                                                animation = if (gesture.orientation == null) ScaffoldAnimation.ZoomIn else ScaffoldAnimation.Push,
                                             )
 
                                             is GestureAction.Widgets ->

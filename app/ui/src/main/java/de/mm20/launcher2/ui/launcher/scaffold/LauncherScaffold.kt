@@ -1121,8 +1121,17 @@ internal fun LauncherScaffold(
                 else -> 0f
             }.coerceIn(0f, 1f)
         }
+        // How far the home search bar has made way for a page that brings its own header: Search,
+        // or any component that says so. Such a page pushes in from the side with its header
+        // already on it, so the bar is gone by the time the page is half way.
+        val homeSearchBarFade = {
+            when {
+                state.currentComponent?.ownsHeader == true -> state.currentProgress * 2f
+                else -> searchProgress()
+            }.coerceIn(0f, 1f)
+        }
         val isDeckShown by remember(state, config) { derivedStateOf { searchProgress() > 0f } }
-        val isHomeSearchBarShown by remember(state, config) { derivedStateOf { searchProgress() < 1f } }
+        val isHomeSearchBarShown by remember(state, config) { derivedStateOf { homeSearchBarFade() < 1f } }
 
         var searchTopHeightPx by remember { mutableIntStateOf(0) }
         val searchTopHeight = if (searchTopHeightPx > 0) {
@@ -1407,7 +1416,14 @@ internal fun LauncherScaffold(
                     .fillMaxSize(),
                 insets = systemBarInsets
                     .let { if (state.currentComponent?.hasIme == true) it.union(WindowInsets.ime) else it }
-                    .add(if (state.currentComponent is SearchComponent) deckInsets else searchBarInsets)
+                    .add(
+                        when {
+                            state.currentComponent is SearchComponent -> deckInsets
+                            // Its own header starts right under the status bar.
+                            state.currentComponent?.ownsHeader == true -> WindowInsets(0, 0, 0, 0)
+                            else -> searchBarInsets
+                        }
+                    )
                     .asPaddingValues(),
             )
 
@@ -1415,7 +1431,7 @@ internal fun LauncherScaffold(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = 1f - searchProgress() }
+                        .graphicsLayer { alpha = 1f - homeSearchBarFade() }
                         .searchBarAnimation(
                             state,
                             config,

@@ -68,7 +68,10 @@ class SearchableItemVM : ListItemViewModel(), KoinComponent {
     private val iconSize = MutableStateFlow(0)
     fun init(searchable: SavableSearchable, iconSize: Int) {
         this.searchable.value = searchable
-        this.iconSize.value = iconSize
+        // One item can be on screen at two sizes at once, in the app drawer's grid and in the
+        // quick access strip of Search. The icon is loaded once, at the larger, and drawn down
+        // to the smaller, instead of at whichever asked last and stretched for the other.
+        this.iconSize.value = maxOf(this.iconSize.value, iconSize)
     }
 
     val isPinned = searchable.flatMapLatest {

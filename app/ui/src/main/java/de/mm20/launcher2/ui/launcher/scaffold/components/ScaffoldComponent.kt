@@ -25,6 +25,13 @@ internal abstract class ScaffoldComponent {
     open val showSearchBar: Boolean = true
 
     /**
+     * Whether the component draws a header of its own under the status bar. If true, the home
+     * search bar fades out as the component opens, whatever its style, and the component's insets
+     * leave no room for it.
+     */
+    open val ownsHeader: Boolean = false
+
+    /**
      * Whether haptic feedback should be used when the component is activated / dismissed.
      */
     open val hapticFeedback: Boolean = true
