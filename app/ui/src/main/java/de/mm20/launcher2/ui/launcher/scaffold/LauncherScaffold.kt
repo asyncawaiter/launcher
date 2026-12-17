@@ -125,7 +125,9 @@ import de.mm20.launcher2.ui.launcher.scaffold.animation.ZoomInScaffoldAnimationC
 import de.mm20.launcher2.ui.launcher.scaffold.components.ScaffoldComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.SearchComponent
 import de.mm20.launcher2.ui.launcher.search.SearchVM
-import de.mm20.launcher2.ui.launcher.search.deck.SearchTopHeader
+import de.mm20.launcher2.ui.launcher.search.deck.SearchBottomDeck
+import de.mm20.launcher2.ui.launcher.search.deck.SearchDeckRestingHeight
+import de.mm20.launcher2.ui.launcher.search.deck.SearchStatusBarVeil
 import de.mm20.launcher2.ui.launcher.searchbar.LauncherSearchBar
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
@@ -1133,11 +1135,11 @@ internal fun LauncherScaffold(
         val isDeckShown by remember(state, config) { derivedStateOf { searchProgress() > 0f } }
         val isHomeSearchBarShown by remember(state, config) { derivedStateOf { homeSearchBarFade() < 1f } }
 
-        var searchTopHeightPx by remember { mutableIntStateOf(0) }
-        val searchTopHeight = if (searchTopHeightPx > 0) {
-            with(density) { searchTopHeightPx.toDp() }
+        var searchDeckHeightPx by remember { mutableIntStateOf(0) }
+        val searchDeckHeight = if (searchDeckHeightPx > 0) {
+            with(density) { searchDeckHeightPx.toDp() }
         } else {
-            136.dp
+            SearchDeckRestingHeight
         }
 
         LaunchedEffect(state) {
@@ -1341,12 +1343,13 @@ internal fun LauncherScaffold(
                 bottom = if (config.searchBarPosition == SearchBarPosition.Bottom) searchBarHeight + 8.dp else 8.dp
             )
 
-            // Inside Search, the unified top header holds the search input, lens filters, and
-            // launch triggers together. The first card gets 10dp of air under the header's edge,
-            // the last one 8dp, and there is no floating bottom bar.
+            // Inside Search, the deck holds the lens filters, the launch triggers and the search
+            // input together at the bottom, on top of the keyboard or the navigation bar, both of
+            // which the page is already kept clear of. The first card gets 8dp of air under the
+            // status bar, the last one 8dp above the deck's top edge.
             val deckInsets = WindowInsets(
-                top = searchTopHeight + 10.dp,
-                bottom = 8.dp,
+                top = 8.dp,
+                bottom = searchDeckHeight + 8.dp,
             )
 
             val systemGestureBottomInset =
@@ -1479,18 +1482,21 @@ internal fun LauncherScaffold(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            val progress = searchProgress()
-                            alpha = progress
-                            translationY = -(1f - progress) * searchTopHeight.toPx()
-                        },
-                    contentAlignment = Alignment.TopCenter,
+                        .graphicsLayer { alpha = searchProgress() },
                 ) {
-                    SearchTopHeader(
+                    SearchStatusBarVeil(modifier = Modifier.align(Alignment.TopCenter))
+                    // The deck slides up from the bottom edge as Search opens, and back down
+                    // under it on the way out.
+                    SearchBottomDeck(
                         focused = state.isSearchBarFocused,
                         onFocused = { state.isSearchBarFocused = true },
-                        onHeightChange = { searchTopHeightPx = it },
+                        onHeightChange = { searchDeckHeightPx = it },
                         onDismiss = dismissSearch,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .graphicsLayer {
+                                translationY = (1f - searchProgress()) * searchDeckHeight.toPx()
+                            },
                     )
                 }
             }

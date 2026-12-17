@@ -74,8 +74,8 @@ private val FieldHeight = 48.dp
 private val FieldShape = RoundedCornerShape(24.dp)
 
 /**
- * The command pill at the top of Search: frosted glass with a hairline that brightens while the
- * cursor is in it, and room on its trailing edge for the always-visible toggles.
+ * The command pill, the last row of the Search deck: frosted glass with a hairline that brightens
+ * while the cursor is in it, and room on its trailing edge for the always-visible toggles.
  *
  * While [reply] is set it is a reply box: a pill names who is being answered and cancels on tap,
  * the keyboard writes prose, and Enter or Send sends.

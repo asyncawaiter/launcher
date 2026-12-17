@@ -223,7 +223,6 @@ private fun SearchPanes(
     val firstHit by viewModel.firstHit
     val smsAccess by viewModel.smsAccess
     val callLogAccess by viewModel.callLogAccess
-    val recentQueries by viewModel.recentQueries.collectAsState()
 
     val missingCalendarPermission by viewModel.missingCalendarPermission.collectAsState(false)
     val missingShortcutsPermission by viewModel.missingAppShortcutPermission.collectAsState(false)
@@ -390,7 +389,7 @@ private fun SearchPanes(
                 // searches (which used to sit above the keyboard), what needs attention, what was
                 // just made, and then quick access.
                 isSearchEmpty && isAll -> {
-                    DeckIdleChipsItem(recent = recentQueries, onInsert = { viewModel.search(it) })
+                    DeckIdleChipsItem(onInsert = { viewModel.search(it) })
                     nowStack()
                     RecentFilesStripCard(files = viewModel.recentMediaFiles)
                     quickAccess()

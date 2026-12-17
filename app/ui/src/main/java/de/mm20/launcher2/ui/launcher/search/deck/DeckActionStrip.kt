@@ -48,10 +48,6 @@ import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.search.JotSaved
 import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 
-/** The launch dock and the Jot pill beside it are one height and one corner. */
-internal val DeckDockHeight = 38.dp
-private val DockShape = RoundedCornerShape(14.dp)
-
 private val IdleChipShape = RoundedCornerShape(10.dp)
 private val IdleChipHeight = 30.dp
 private val Gap = 6.dp
@@ -72,15 +68,17 @@ internal class StripNotice(
 )
 
 /**
- * The third row of the Search header, always visible under the lenses: the launch dock, a recessed
- * tray of glass that the AI and web targets stand in like the icons of a quick-launch dock, and
- * the Jot pill beside it at the same height.
+ * The middle row of the Search deck, always visible between the lenses and the field: the launch
+ * keys, one key of smoked glass for every AI and web target, and the Jot pill at the trailing end,
+ * cut the same as the keys.
  *
  * - Right after a jot is saved, the row is a confirmation with Undo;
  * - while a reply is being written, or right after something was sent, one line saying so;
- * - otherwise the dock and Jot. Tapping a target with text dispatches the query; with an empty
- *   field it opens the target app. Jot saves what is typed, and is a solid white pill while there
- *   is something to save.
+ * - otherwise the keys and Jot. Tapping a key with text dispatches the query; with an empty field
+ *   it opens the target app. Jot is white glass at rest and saves what is typed, and is a solid
+ *   white pill while there is something to save.
+ *
+ * Whatever it shows, the row is [DeckKeyHeight] tall, so nothing under or over it ever moves.
  *
  * @param labelFor the name to show beside a target's icon, or null for the icon alone.
  */
@@ -108,7 +106,7 @@ internal fun DeckActionStrip(
         targetState = mode,
         modifier = modifier
             .fillMaxWidth()
-            .height(DeckDockHeight),
+            .height(DeckKeyHeight),
         transitionSpec = { fadeIn(tween(90)) togetherWith fadeOut(tween(70)) },
         label = "deck action strip",
     ) { current ->
@@ -123,7 +121,7 @@ internal fun DeckActionStrip(
                 StripMode.Notice -> NoticeRow(notice = notice, colors = colors)
 
                 StripMode.Typing -> {
-                    LaunchDock(
+                    LaunchKeys(
                         targets = targets,
                         colors = colors,
                         labelFor = labelFor,
@@ -138,7 +136,8 @@ internal fun DeckActionStrip(
                         contentDescription = stringResource(R.string.search_deck_save_as_jot),
                         colors = colors,
                         solid = hasQuery,
-                        shape = DockShape,
+                        prominent = true,
+                        shape = DeckKeyShape,
                         onClick = onSaveJot,
                     )
                 }
@@ -147,9 +146,13 @@ internal fun DeckActionStrip(
     }
 }
 
-/** The recessed tray, and the targets in it: sharing its width on the cover, named when unfolded. */
+/**
+ * The launch keys. On the cover they are icons alone and share the row's width evenly. Unfolded
+ * each key is as wide as its name needs, the assistants stand apart from the web targets, and the
+ * row scrolls if the screen is short of it: a name is never cut to fit.
+ */
 @Composable
-private fun LaunchDock(
+private fun LaunchKeys(
     targets: List<DispatchTarget>,
     colors: DeckColors,
     labelFor: (DispatchTarget) -> String?,
@@ -157,56 +160,47 @@ private fun LaunchDock(
     modifier: Modifier = Modifier,
 ) {
     val showLabels = targets.any { labelFor(it) != null }
-    Row(
-        modifier = modifier
-            .clip(DockShape)
-            .background(colors.dock)
-            .border(BorderStroke(0.5.dp, colors.dockRim), DockShape)
-            .padding(horizontal = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (showLabels) {
-            // Targets take the width their names need and scroll if the screen is short of it.
-            // A name is never cut to fit.
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val (ai, web) = targets.partition { it.isAiTarget }
-                ai.forEach { target ->
-                    DispatchTile(
-                        target = target,
-                        label = labelFor(target),
-                        enabled = true,
-                        colors = colors,
-                        onClick = { onDispatch(target) },
-                        modifier = Modifier.fillMaxHeight(),
-                    )
-                }
-                if (ai.isNotEmpty() && web.isNotEmpty()) {
-                    Spacer(
-                        Modifier
-                            .padding(horizontal = 5.dp)
-                            .width(1.dp)
-                            .height(16.dp)
-                            .background(colors.divider)
-                    )
-                }
-                web.forEach { target ->
-                    DispatchTile(
-                        target = target,
-                        label = labelFor(target),
-                        enabled = true,
-                        colors = colors,
-                        onClick = { onDispatch(target) },
-                        modifier = Modifier.fillMaxHeight(),
-                    )
-                }
+    if (showLabels) {
+        Row(
+            modifier = modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val (ai, web) = targets.partition { it.isAiTarget }
+            ai.forEach { target ->
+                DispatchTile(
+                    target = target,
+                    label = labelFor(target),
+                    enabled = true,
+                    colors = colors,
+                    onClick = { onDispatch(target) },
+                )
             }
-        } else {
+            if (ai.isNotEmpty() && web.isNotEmpty()) {
+                Spacer(
+                    Modifier
+                        .padding(horizontal = 2.dp)
+                        .width(1.dp)
+                        .height(16.dp)
+                        .background(colors.divider)
+                )
+            }
+            web.forEach { target ->
+                DispatchTile(
+                    target = target,
+                    label = labelFor(target),
+                    enabled = true,
+                    colors = colors,
+                    onClick = { onDispatch(target) },
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(Gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             targets.forEach { target ->
                 DispatchTile(
                     target = target,
@@ -214,9 +208,7 @@ private fun LaunchDock(
                     enabled = true,
                     colors = colors,
                     onClick = { onDispatch(target) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -224,20 +216,16 @@ private fun LaunchDock(
 }
 
 /**
- * Paste and the last few searches, as one quiet row of glass pills that scrolls sideways. It sits
- * at the top of the results while nothing is typed, and takes no room at all when the clipboard is
- * empty and nothing has been searched yet.
- *
- * @param recent the last searches, newest first. Tapping one types it again.
+ * Paste, as a quiet glass pill at the top of the results while nothing is typed, taking no room at
+ * all when the clipboard has no pasteable text.
  */
 @Composable
 internal fun DeckIdleChips(
-    recent: List<String>,
     onInsert: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val clipboard = rememberClipboardPeek()
-    if (!clipboard.hasText && recent.isEmpty()) return
+    if (!clipboard.hasText) return
     val colors = deckColors()
     Row(
         modifier = modifier
@@ -249,37 +237,31 @@ internal fun DeckIdleChips(
         horizontalArrangement = Arrangement.spacedBy(Gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (clipboard.hasText) {
-            StripChip(
-                icon = R.drawable.content_paste_24px,
-                label = stringResource(R.string.search_deck_paste),
-                colors = colors,
-                shape = IdleChipShape,
-                compact = true,
-                onClick = { clipboard.read()?.let(onInsert) },
-            )
-        }
-        recent.take(MaxRecentIdle).forEach { past ->
-            RecentChip(query = past, colors = colors, onClick = { onInsert(past) })
-        }
+        StripChip(
+            icon = R.drawable.content_paste_24px,
+            label = stringResource(R.string.search_deck_paste),
+            colors = colors,
+            shape = IdleChipShape,
+            compact = true,
+            onClick = { clipboard.read()?.let(onInsert) },
+        )
     }
 }
 
-/** The zero-query chips as the first row of the results. */
+/** The zero-query Paste chip as the first row of the results. */
 fun LazyListScope.DeckIdleChipsItem(
-    recent: List<String>,
     onInsert: (String) -> Unit,
 ) {
     item(key = "idle-chips", contentType = "idle-chips") {
-        DeckIdleChips(recent = recent, onInsert = onInsert)
+        DeckIdleChips(onInsert = onInsert)
     }
 }
 
-/** The tray the dock stands in, emptied to carry one line of text instead. */
+/** One recessed tray in the keys' place and of their cut, carrying a line of text instead. */
 private fun Modifier.messageTray(colors: DeckColors): Modifier = this
-    .clip(DockShape)
+    .clip(DeckKeyShape)
     .background(colors.dock)
-    .border(BorderStroke(0.5.dp, colors.dockRim), DockShape)
+    .border(BorderStroke(0.5.dp, colors.dockRim), DeckKeyShape)
     .padding(horizontal = 12.dp)
 
 @Composable
@@ -319,48 +301,8 @@ private fun RowScope.NoticeRow(
             icon = R.drawable.close_20px,
             label = action,
             colors = colors,
-            shape = DockShape,
+            shape = DeckKeyShape,
             onClick = notice.onAction,
-        )
-    }
-}
-
-/** A past search. Its words are the user's own, so they are cut rather than left to crowd the strip. */
-@Composable
-private fun RecentChip(
-    query: String,
-    colors: DeckColors,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxHeight()
-            .clip(IdleChipShape)
-            .background(colors.tile)
-            .border(BorderStroke(0.5.dp, colors.tileBorder), IdleChipShape)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = stringResource(R.string.search_recent_again, query),
-                onClick = onClick,
-            )
-            .padding(start = 9.dp, end = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.history_24px),
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = colors.contentFaint,
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = query,
-            modifier = Modifier.widthIn(max = 132.dp),
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = colors.content,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -409,7 +351,7 @@ private fun RowScope.SavedRow(
         icon = R.drawable.undo_24px,
         label = stringResource(R.string.action_undo),
         colors = colors,
-        shape = DockShape,
+        shape = DeckKeyShape,
         onClick = onUndo,
     )
 }
@@ -419,6 +361,8 @@ private fun RowScope.SavedRow(
  * row. At rest it is frosted glass. While it is [solid] it is the one thing to press: a white pill
  * with dark text.
  *
+ * @param prominent at rest it is the white glass of something picked rather than a quiet tile:
+ * for the one button of the row that is always worth pressing.
  * @param compact the smaller cut, for the chips above the results.
  */
 @Composable
@@ -430,19 +374,23 @@ private fun StripChip(
     onClick: () -> Unit,
     contentDescription: String? = null,
     solid: Boolean = false,
+    prominent: Boolean = false,
     compact: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val fill by animateColorAsState(if (solid) colors.cta else colors.tile, tween(140))
-    val rim by animateColorAsState(if (solid) Color.Transparent else colors.tileBorder, tween(140))
+    val restFill = if (prominent) colors.accentTile else colors.tile
+    val restRim = if (prominent) colors.accentBorder else colors.tileBorder
+    val restGlyph = if (prominent) colors.accent else colors.contentMuted
+    val fill by animateColorAsState(if (solid) colors.cta else restFill, tween(140))
+    val rim by animateColorAsState(if (solid) Color.Transparent else restRim, tween(140))
     val ink by animateColorAsState(if (solid) colors.onCta else colors.content, tween(140))
-    val glyph by animateColorAsState(if (solid) colors.onCta else colors.contentMuted, tween(140))
+    val glyph by animateColorAsState(if (solid) colors.onCta else restGlyph, tween(140))
     Row(
         modifier = Modifier
             .fillMaxHeight()
             .clip(shape)
             .background(fill)
-            .border(BorderStroke(0.5.dp, rim), shape)
+            .border(BorderStroke(if (prominent) 0.75.dp else 0.5.dp, rim), shape)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = contentDescription ?: label, onClick = onClick)
             .alpha(if (enabled) 1f else 0.42f)
             .padding(start = if (compact) 9.dp else 11.dp, end = if (compact) 11.dp else 14.dp),

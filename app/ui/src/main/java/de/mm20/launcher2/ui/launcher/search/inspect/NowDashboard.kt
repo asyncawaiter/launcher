@@ -1,34 +1,12 @@
 package de.mm20.launcher2.ui.launcher.search.inspect
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.search.SearchHit
 import de.mm20.launcher2.ui.launcher.search.SearchVM
@@ -71,7 +49,6 @@ internal fun NowDashboard(
     val meeting = nextMeeting.takeUnless { nowIsInList || activeLens == SearchLens.Events }
     val jots = if (nowIsInList || activeLens == SearchLens.Jots) emptyList() else viewModel.nowJots
     val files = if (activeLens == SearchLens.Files) emptyList() else viewModel.recentMediaFiles
-    val queries by viewModel.recentQueries.collectAsState()
     val clipboard = rememberClipboardPeek()
 
     PaneSurface(scrollKey = Unit, modifier = modifier) {
@@ -150,67 +127,10 @@ internal fun NowDashboard(
             }
         }
 
-        if (queries.isNotEmpty()) {
-            PaneSection(
-                title = stringResource(R.string.search_now_recent_queries),
-                action = {
-                    Text(
-                        text = stringResource(R.string.search_now_clear),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button) { viewModel.clearRecentQueries() }
-                            .padding(horizontal = 12.dp, vertical = 14.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LocalPaneColors.current.contentMuted,
-                    )
-                },
-            ) {
-                PaneActions {
-                    queries.forEach { query -> QueryChip(query = query, onClick = { viewModel.search(query) }) }
-                }
-            }
-        }
-
         val nothing = otps.isEmpty() && meeting == null && jots.isEmpty() && files.isEmpty() &&
-                clipboard.kind == null && queries.isEmpty()
+                clipboard.kind == null
         if (nothing) {
             PaneHint(stringResource(if (nowIsInList) R.string.search_recent_empty else R.string.search_now_empty))
         }
-    }
-}
-
-@Composable
-private fun QueryChip(query: String, onClick: () -> Unit) {
-    val colors = LocalPaneColors.current
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .height(44.dp)
-            .clip(shape)
-            .background(colors.tile)
-            .border(BorderStroke(0.5.dp, colors.tileBorder), shape)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = stringResource(R.string.search_recent_again, query),
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.history_24px),
-            contentDescription = null,
-            modifier = Modifier.size(17.dp),
-            tint = colors.contentMuted,
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = query,
-            modifier = Modifier.widthIn(max = 220.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.content,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

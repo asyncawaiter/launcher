@@ -8,11 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -24,6 +29,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -43,25 +56,32 @@ import de.mm20.launcher2.ui.launcher.search.lens.iconRes
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 
+/** The deck is a sheet that rises from the bottom of the screen: only its top corners are round. */
+private val SheetCorner = 20.dp
+private val SheetShape = RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)
+
+/** How tall the cover deck is, for the frame before it has been measured. */
+internal val SearchDeckRestingHeight = 154.dp
+
 /**
- * The unified top header of Search, docked under the status bar. Three rows, always visible, that
- * read as one cockpit rather than three toolbars: nothing is ruled off from anything else, and the
- * only line is the hairline that finishes the header's bottom edge.
- * 1. The command pill (+ Online / Hidden on cover).
- * 2. The lens strip (all 8 lenses).
- * 3. The launch dock (AI & web targets in a recessed tray) and Jot beside it.
+ * The command deck of Search: one sheet of obsidian docked at the bottom of the screen, right on
+ * top of the keyboard while it is up and right above the navigation bar while it is not, so
+ * everything that is pressed in Search is under the thumbs. Three rows, always visible, that read
+ * as one piece of hardware rather than three toolbars:
+ * 1. The lens rail (all 8 lenses).
+ * 2. The launch keys (AI & web targets) and Jot beside them.
+ * 3. The command pill (+ Online / Hidden on cover), last, so the field rests on the keyboard.
  *
- * Keeping filters and launch triggers together at the top leaves 0dp at the bottom above the
- * keyboard so nothing ever covers the results.
+ * The results read top to bottom above it, from under the status bar down to the deck.
  *
  * @param focused whether the search field should hold focus.
  * @param onFocused called when the user puts the cursor in the field.
- * @param onHeightChange reports the header's height without the status bar, so the results can
- * start below it.
- * @param onDismiss called when the header is swiped down, which leaves Search for Home.
+ * @param onHeightChange reports the deck's own height, without the navigation bar or the keyboard
+ * under it, so the results can end above it.
+ * @param onDismiss called when the deck is swiped down, which leaves Search for Home.
  */
 @Composable
-fun SearchTopHeader(
+fun SearchBottomDeck(
     focused: Boolean,
     onFocused: () -> Unit,
     onHeightChange: (Int) -> Unit,
@@ -155,66 +175,72 @@ fun SearchTopHeader(
         }
     }
 
+    val lenses: @Composable () -> Unit = {
+        if (isUnfolded) {
+            DeckLensRow(
+                scope = scope,
+                counts = counts,
+                hasQuery = query.isNotEmpty(),
+                colors = colors,
+                onSelect = onSelectLens,
+                onToggleOnline = onToggleOnline,
+                onToggleHidden = onToggleHidden,
+            )
+        } else {
+            DeckLensGrid(
+                scope = scope,
+                counts = counts,
+                hasQuery = query.isNotEmpty(),
+                colors = colors,
+                onSelect = onSelectLens,
+            )
+        }
+    }
+    val launchKeys: @Composable () -> Unit = {
+        DeckActionStrip(
+            query = query,
+            saved = saved,
+            targets = targets,
+            colors = colors,
+            labelFor = { if (!isUnfolded) null else if (wideLabels) it.unfoldedLabel else it.shortLabel },
+            onDispatch = onDispatch,
+            onSaveJot = onSaveJot,
+            onUndoJot = { viewModel.undoJotSave() },
+            notice = notice,
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .consumeAllScrolling()
             .swipeDownToDismiss(onDismiss)
+            .clip(SheetShape)
             .background(colors.background)
-            .statusBarsPadding(),
+            .sheetTopEdge(colors.headerEdge)
+            // The sheet itself runs down behind the navigation bar and the keyboard. Its rows stop
+            // above whichever of the two is taller.
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .onSizeChanged { onHeightChange(it.height) },
+                // Measured inside the two paddings above: the results are already kept clear of
+                // the navigation bar and the keyboard, and only need to know the deck's own height.
+                .onSizeChanged { onHeightChange(it.height) }
+                .padding(
+                    start = if (isUnfolded) 12.dp else 8.dp,
+                    end = if (isUnfolded) 12.dp else 8.dp,
+                    top = 8.dp,
+                    bottom = 6.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            lenses()
+            launchKeys()
             if (isUnfolded) {
-                Column(
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        DeckSearchInput(
-                            query = query,
-                            onQueryChange = { viewModel.search(it) },
-                            hint = stringResource(scope.lens.hintRes),
-                            leadingIcon = scope.lens.iconRes,
-                            focused = focused,
-                            onFocused = onFocused,
-                            onGo = onGo,
-                            colors = colors,
-                            reply = reply,
-                            modifier = Modifier
-                                .widthIn(max = 720.dp)
-                                .fillMaxWidth(),
-                        )
-                    }
-                    DeckLensRow(
-                        scope = scope,
-                        counts = counts,
-                        hasQuery = query.isNotEmpty(),
-                        colors = colors,
-                        onSelect = onSelectLens,
-                        onToggleOnline = onToggleOnline,
-                        onToggleHidden = onToggleHidden,
-                    )
-                    DeckActionStrip(
-                        query = query,
-                        saved = saved,
-                        targets = targets,
-                        colors = colors,
-                        labelFor = { if (wideLabels) it.unfoldedLabel else it.shortLabel },
-                        onDispatch = onDispatch,
-                        onSaveJot = onSaveJot,
-                        onUndoJot = { viewModel.undoJotSave() },
-                        notice = notice,
-                    )
-                }
-            } else {
-                Column(
-                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     DeckSearchInput(
                         query = query,
                         onQueryChange = { viewModel.search(it) },
@@ -225,59 +251,103 @@ fun SearchTopHeader(
                         onGo = onGo,
                         colors = colors,
                         reply = reply,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        DeckIconToggle(
-                            icon = R.drawable.public_20px,
-                            checked = scope.online,
-                            label = stringResource(R.string.search_deck_online),
-                            stateDescription = stringResource(
-                                if (scope.online) R.string.search_deck_online_on else R.string.search_deck_online_off
-                            ),
-                            colors = colors,
-                            onToggle = onToggleOnline,
-                        )
-                        DeckIconToggle(
-                            icon = if (scope.hidden) R.drawable.visibility_20px else R.drawable.visibility_off_20px,
-                            checked = scope.hidden,
-                            label = stringResource(R.string.search_deck_hidden),
-                            stateDescription = stringResource(
-                                if (scope.hidden) R.string.search_deck_hidden_on else R.string.search_deck_hidden_off
-                            ),
-                            colors = colors,
-                            onToggle = onToggleHidden,
-                            // Online is a live connection and takes the signal colour. Hidden is
-                            // only a filter, and is plain white when it is on.
-                            tone = colors.content,
-                        )
-                    }
-                    DeckLensGrid(
-                        scope = scope,
-                        counts = counts,
-                        hasQuery = query.isNotEmpty(),
-                        colors = colors,
-                        onSelect = onSelectLens,
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth(),
                     )
-                    DeckActionStrip(
-                        query = query,
-                        saved = saved,
-                        targets = targets,
+                }
+            } else {
+                DeckSearchInput(
+                    query = query,
+                    onQueryChange = { viewModel.search(it) },
+                    hint = stringResource(scope.lens.hintRes),
+                    leadingIcon = scope.lens.iconRes,
+                    focused = focused,
+                    onFocused = onFocused,
+                    onGo = onGo,
+                    colors = colors,
+                    reply = reply,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    DeckIconToggle(
+                        icon = R.drawable.public_20px,
+                        checked = scope.online,
+                        label = stringResource(R.string.search_deck_online),
+                        stateDescription = stringResource(
+                            if (scope.online) R.string.search_deck_online_on else R.string.search_deck_online_off
+                        ),
                         colors = colors,
-                        labelFor = { null },
-                        onDispatch = onDispatch,
-                        onSaveJot = onSaveJot,
-                        onUndoJot = { viewModel.undoJotSave() },
-                        notice = notice,
+                        onToggle = onToggleOnline,
+                    )
+                    DeckIconToggle(
+                        icon = if (scope.hidden) R.drawable.visibility_20px else R.drawable.visibility_off_20px,
+                        checked = scope.hidden,
+                        label = stringResource(R.string.search_deck_hidden),
+                        stateDescription = stringResource(
+                            if (scope.hidden) R.string.search_deck_hidden_on else R.string.search_deck_hidden_off
+                        ),
+                        colors = colors,
+                        onToggle = onToggleHidden,
+                        // Online is a live connection and takes the signal colour. Hidden is
+                        // only a filter, and is plain white when it is on.
+                        tone = colors.content,
                     )
                 }
             }
-            Spacer(
-                Modifier
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(colors.headerEdge)
-            )
         }
+    }
+}
+
+/**
+ * Keeps the status bar readable now that nothing of Search is docked under it: the deck's own
+ * obsidian behind the clock and the icons, melting away over the 8dp the first card stands clear
+ * of it, so results scroll out from under a clean edge instead of through the clock.
+ */
+@Composable
+fun SearchStatusBarVeil(modifier: Modifier = Modifier) {
+    val colors = deckColors()
+    Column(modifier = modifier.fillMaxWidth()) {
+        Spacer(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsTopHeight(WindowInsets.statusBars)
+                .background(colors.background)
+        )
+        Spacer(
+            Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .background(Brush.verticalGradient(listOf(colors.background, colors.background.copy(alpha = 0f))))
+        )
+    }
+}
+
+/**
+ * The hairline of light along the sheet's top edge. It follows the round corners and fades out
+ * down the sides, so the sheet is finished along the top without being boxed in at the edges of
+ * the screen.
+ */
+private fun Modifier.sheetTopEdge(color: Color): Modifier = drawWithCache {
+    val stroke = 0.5.dp.toPx()
+    val half = stroke / 2f
+    val corner = SheetCorner.toPx()
+    val edge = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = half,
+                top = half,
+                right = size.width - half,
+                // Closed far below the sheet, where it is never drawn.
+                bottom = size.height + corner,
+                topLeftCornerRadius = CornerRadius(corner),
+                topRightCornerRadius = CornerRadius(corner),
+            )
+        )
+    }
+    val fade = Brush.verticalGradient(0f to color, 1f to Color.Transparent, startY = 0f, endY = corner * 1.5f)
+    onDrawWithContent {
+        drawContent()
+        drawPath(edge, fade, style = Stroke(stroke))
     }
 }
 
