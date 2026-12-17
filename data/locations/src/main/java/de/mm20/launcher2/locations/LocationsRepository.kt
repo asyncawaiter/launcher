@@ -73,13 +73,20 @@ internal class LocationsRepository(
 
                 for (provider in providers) {
                     launch {
-                        val r = provider.search(
-                            query,
-                            userLocation,
-                            allowNetwork,
-                            settingsData.searchRadius,
-                            settingsData.hideUncategorized
-                        )
+                        val r = try {
+                            provider.search(
+                                query,
+                                userLocation,
+                                allowNetwork,
+                                settingsData.searchRadius,
+                                settingsData.hideUncategorized
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.util.Log.e("LocationsRepository", "Location provider search failed", e)
+                            emptyList()
+                        }
                         result.update {
                             (it + r).toPersistentList()
                         }

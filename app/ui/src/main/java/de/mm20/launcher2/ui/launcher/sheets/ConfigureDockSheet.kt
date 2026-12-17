@@ -108,7 +108,7 @@ class ConfigureDockSheetVM : ViewModel(), KoinComponent {
     fun loadApps() {
         viewModelScope.launch(Dispatchers.Default) {
             loading.value = true
-            val apps = appRepository.findMany().first { it.isNotEmpty() }.sorted()
+            val apps = appRepository.findMany().first { it.isNotEmpty() }.distinctBy { it.key }.sorted()
             allApps.value = apps
             loading.value = false
         }

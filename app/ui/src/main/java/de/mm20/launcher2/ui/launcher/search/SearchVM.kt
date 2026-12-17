@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import de.mm20.launcher2.calendar.CalendarRepository
+import de.mm20.launcher2.crashreporter.CrashReporter
 import de.mm20.launcher2.devicepose.DevicePoseProvider
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
 import de.mm20.launcher2.notifications.NotificationRepository
@@ -58,6 +59,7 @@ import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
 import de.mm20.launcher2.ui.launcher.search.command.loadQuickContacts
 import de.mm20.launcher2.ui.launcher.search.command.loadRecentMediaFiles
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
@@ -324,18 +326,22 @@ class SearchVM : ViewModel(), KoinComponent {
         return activeScope.value != CommandScope.All || filters.value != defaultFilters.value
     }
 
+    private val searchErrors = CoroutineExceptionHandler { _, e ->
+        CrashReporter.logException((e as? Exception) ?: RuntimeException(e))
+    }
+
     private var zeroQueryJob: Job? = null
     fun refreshZeroQueryScope(scope: CommandScope, context: Context) {
         zeroQueryJob?.cancel()
         when (scope) {
             CommandScope.Files -> {
-                zeroQueryJob = viewModelScope.launch {
+                zeroQueryJob = viewModelScope.launch(searchErrors) {
                     val files = loadRecentMediaFiles(context)
                     recentMediaFiles.updateItems(files)
                 }
             }
             CommandScope.Calendar -> {
-                zeroQueryJob = viewModelScope.launch {
+                zeroQueryJob = viewModelScope.launch(searchErrors) {
                     val now = System.currentTimeMillis()
                     calendarRepository.findMany(
                         from = now,
@@ -346,7 +352,7 @@ class SearchVM : ViewModel(), KoinComponent {
                 }
             }
             CommandScope.People -> {
-                zeroQueryJob = viewModelScope.launch {
+                zeroQueryJob = viewModelScope.launch(searchErrors) {
                     val enabled = contactSearchSettings.isProviderEnabled("local").first()
                     if (!enabled) {
                         quickContacts.clear()
@@ -434,7 +440,7 @@ class SearchVM : ViewModel(), KoinComponent {
         }
         hideFavorites.value = query.isNotEmpty() || isNarrowed
 
-        searchJob = viewModelScope.launch {
+        searchJob = viewModelScope.launch(searchErrors) {
             if (query.isEmpty()) {
                 searchActionResults.clear()
                 appShortcutResults.clear()

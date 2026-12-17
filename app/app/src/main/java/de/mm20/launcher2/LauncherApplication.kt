@@ -135,8 +135,8 @@ class LauncherApplication : Application(), CoroutineScope, ImageLoaderFactory, C
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            val aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            val aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
             GlobalContext.getOrNull()?.getOrNull<IconService>()?.trimCache(aggressive)
             Coil.imageLoader(applicationContext).memoryCache?.let { cache ->
                 if (aggressive) cache.clear() else cache.trimMemory(level)

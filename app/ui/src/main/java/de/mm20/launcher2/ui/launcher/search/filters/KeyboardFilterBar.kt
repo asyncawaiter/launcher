@@ -1,6 +1,7 @@
 package de.mm20.launcher2.ui.launcher.search.filters
 
 import android.content.Intent
+import android.graphics.drawable.Drawable
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -38,8 +39,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1341,6 +1346,30 @@ private fun CustomizeDeckIconButton(
     }
 }
 
+private val dispatchIconCache = ConcurrentHashMap<String, Drawable>()
+private val dispatchIconMissing = ConcurrentHashMap.newKeySet<String>()
+
+@Composable
+private fun rememberPackageIconAsync(packageName: String?): Drawable? {
+    val context = LocalContext.current
+    val cached = remember(packageName) {
+        if (packageName == null) null else dispatchIconCache[packageName]
+    }
+    val loaded by produceState<Drawable?>(initialValue = cached, key1 = packageName) {
+        if (packageName == null || value != null || packageName in dispatchIconMissing) return@produceState
+        val drawable = withContext(Dispatchers.IO) {
+            context.packageManager.getApplicationIconOrNull(packageName)
+        }
+        if (drawable != null) {
+            dispatchIconCache[packageName] = drawable
+            value = drawable
+        } else {
+            dispatchIconMissing.add(packageName)
+        }
+    }
+    return loaded
+}
+
 @Composable
 private fun UnfoldedDispatchTile(
     target: DispatchTarget,
@@ -1349,20 +1378,15 @@ private fun UnfoldedDispatchTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
     val shape = RoundedCornerShape(14.dp)
     val isPanes = target == DispatchTarget.PanesAI
 
-    val appDrawable = remember(target.appPackage) {
-        target.appPackage?.let { context.packageManager.getApplicationIconOrNull(it) }
-    }
-    val panesAiDrawables = remember(isPanes) {
-        if (!isPanes) emptyList()
-        else listOf(
-            "com.google.android.apps.bard",
-            "com.anthropic.claude",
-            "com.openai.chatgpt",
-        ).mapNotNull { context.packageManager.getApplicationIconOrNull(it) }
+    val appDrawable = rememberPackageIconAsync(target.appPackage)
+    val geminiIcon = rememberPackageIconAsync(if (isPanes) "com.google.android.apps.bard" else null)
+    val claudeIcon = rememberPackageIconAsync(if (isPanes) "com.anthropic.claude" else null)
+    val gptIcon = rememberPackageIconAsync(if (isPanes) "com.openai.chatgpt" else null)
+    val panesAiDrawables = remember(isPanes, geminiIcon, claudeIcon, gptIcon) {
+        if (!isPanes) emptyList() else listOfNotNull(geminiIcon, claudeIcon, gptIcon)
     }
 
     val accent = MaterialTheme.colorScheme.primary
@@ -1450,13 +1474,10 @@ private fun CoverDispatchTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
     val shape = RoundedCornerShape(15.dp)
     val isPanes = target == DispatchTarget.PanesAI
 
-    val appDrawable = remember(target.appPackage) {
-        target.appPackage?.let { context.packageManager.getApplicationIconOrNull(it) }
-    }
+    val appDrawable = rememberPackageIconAsync(target.appPackage)
     val accent = MaterialTheme.colorScheme.primary
     val bg = when {
         isPanes && isDark -> accent.copy(alpha = 0.22f)

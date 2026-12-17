@@ -74,10 +74,17 @@ internal class FileRepository(
 
                 for (provider in providers) {
                     launch {
-                        val r = provider.search(
-                            query,
-                            allowNetwork,
-                        )
+                        val r = try {
+                            provider.search(
+                                query,
+                                allowNetwork,
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.util.Log.e("FilesRepository", "File provider search failed", e)
+                            emptyList()
+                        }
                         result.update {
                             (it + r).toPersistentList()
                         }

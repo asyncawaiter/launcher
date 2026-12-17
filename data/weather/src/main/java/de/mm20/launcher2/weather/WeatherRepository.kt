@@ -106,7 +106,7 @@ internal class WeatherRepositoryImpl(
                         .build()
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     "weather",
-                    ExistingPeriodicWorkPolicy.KEEP, weatherRequest
+                    ExistingPeriodicWorkPolicy.UPDATE, weatherRequest
                 )
                 if (it.lastUpdate == 0L) {
                     requestUpdate()

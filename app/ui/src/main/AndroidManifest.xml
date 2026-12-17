@@ -100,6 +100,7 @@
         </activity>
         <activity
             android:name=".launcher.jot.JotAlarmActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"

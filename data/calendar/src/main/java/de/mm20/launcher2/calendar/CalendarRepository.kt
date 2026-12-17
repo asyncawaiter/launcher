@@ -140,19 +140,26 @@ internal class CalendarRepositoryImpl(
 
             for (provider in providers) {
                 launch {
-                    val r = provider.search(
-                        query,
-                        from = intervalStart,
-                        to = intervalEnd,
-                        excludedCalendars = excludeCalendars.mapNotNull {
-                            // Plugin calendar IDs may contain ':' themselves, only split once
-                            val (namespace, id) = it.split(":", limit = 2)
-                                .takeIf { it.size == 2 } ?: return@mapNotNull null
-                            if (namespace == provider.namespace) id else null
-                        },
-                        excludeAllDayEvents = excludeAllDayEvents,
-                        allowNetwork = allowNetwork,
-                    )
+                    val r = try {
+                        provider.search(
+                            query,
+                            from = intervalStart,
+                            to = intervalEnd,
+                            excludedCalendars = excludeCalendars.mapNotNull {
+                                // Plugin calendar IDs may contain ':' themselves, only split once
+                                val (namespace, id) = it.split(":", limit = 2)
+                                    .takeIf { it.size == 2 } ?: return@mapNotNull null
+                                if (namespace == provider.namespace) id else null
+                            },
+                            excludeAllDayEvents = excludeAllDayEvents,
+                            allowNetwork = allowNetwork,
+                        )
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.e("CalendarRepository", "Calendar provider search failed", e)
+                        emptyList()
+                    }
                     result.update {
                         (it + r).toPersistentList()
                     }
@@ -209,7 +216,14 @@ internal class CalendarRepositoryImpl(
                 val result = MutableStateFlow(emptyList<CalendarList>())
                 for (provider in providers) {
                     launch {
-                        val r = provider.getCalendarLists()
+                        val r = try {
+                            provider.getCalendarLists()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.util.Log.e("CalendarRepository", "Calendar list load failed", e)
+                            emptyList()
+                        }
                         result.update { it + r }
                     }
                 }

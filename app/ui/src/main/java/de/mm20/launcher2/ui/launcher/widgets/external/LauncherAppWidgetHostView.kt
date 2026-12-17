@@ -133,10 +133,13 @@ class LauncherAppWidgetHostView(
         }
         appliedUseThemeColors = useThemeColors
         appliedColorHash = colorHash
-        if (useThemeColors && colorMapping != null) {
-            setColorResources(colorMapping)
-        } else {
-            resetColorResources()
+        try {
+            if (useThemeColors && colorMapping != null) {
+                setColorResources(colorMapping)
+            } else {
+                resetColorResources()
+            }
+        } catch (_: Exception) {
         }
     }
 

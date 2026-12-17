@@ -46,10 +46,17 @@ internal class ContactRepository(
 
                 for (provider in providers) {
                     launch {
-                        val r = provider.search(
-                            query,
-                            allowNetwork = allowNetwork,
-                        )
+                        val r = try {
+                            provider.search(
+                                query,
+                                allowNetwork = allowNetwork,
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.util.Log.e("ContactRepository", "Contact provider search failed", e)
+                            emptyList()
+                        }
                         result.update { it + r }
                     }
                 }

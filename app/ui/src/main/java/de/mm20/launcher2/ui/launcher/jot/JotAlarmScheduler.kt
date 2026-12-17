@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -34,6 +35,7 @@ object JotAlarmScheduler {
     const val CHANNEL_NUDGE = "jot_board_nudge_v1"
 
     const val EXTRA_TASK_ID = "jot_task_id"
+    const val PREVIEW_TASK_ID = "__jot_preview__"
     const val EXTRA_TASK_TEXT = "jot_task_text"
     const val EXTRA_ALERT_TIER = "jot_alert_tier"
     const val EXTRA_SNOOZE_COUNT = "jot_snooze_count"
@@ -137,12 +139,18 @@ object JotAlarmScheduler {
 
     fun syncTaskAlarm(context: Context, task: JotTask) {
         val triggerAt = task.dueAt
+        val now = System.currentTimeMillis()
         if (task.isCompleted || triggerAt == null || task.alertTier == JotAlertTier.Passive) {
             cancelTaskAlarm(context, task.id)
             return
         }
+        // Never re-trigger an already-overdue alarm when editing or toggling undo.
+        if (triggerAt < now - 60_000L) {
+            cancelTaskAlarm(context, task.id)
+            return
+        }
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        val effectiveTrigger = triggerAt.coerceAtLeast(System.currentTimeMillis() + 1_000L)
+        val effectiveTrigger = triggerAt.coerceAtLeast(now + 1_000L)
         val firePendingIntent = buildFirePendingIntent(context, task)
 
         try {
@@ -201,12 +209,47 @@ object JotAlarmScheduler {
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
             )
-            putExtra(EXTRA_TASK_ID, task.id)
+            putExtra(EXTRA_TASK_ID, PREVIEW_TASK_ID)
             putExtra(EXTRA_TASK_TEXT, task.text)
             putExtra(EXTRA_SNOOZE_COUNT, task.snoozeCount)
         }
-        JotAlarmRingManager.start(context, task.id)
+        JotAlarmRingManager.start(context, PREVIEW_TASK_ID)
         context.startActivity(intent)
+    }
+
+    fun postMissedAlarmNotification(context: Context, task: JotTask) {
+        ensureChannels(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        val donePi = buildActionPendingIntent(context, ACTION_NOTIF_DONE, task.id, 11)
+        val snooze30Pi = buildActionPendingIntent(context, ACTION_NOTIF_SNOOZE_30, task.id, 44)
+        val openHomeIntent = Intent(context, LauncherActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val openHomePi = PendingIntent.getActivity(
+            context,
+            requestCodeFor(task.id) xor 0x0055AA55,
+            openHomeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val dueLabel = task.dueAt?.let { JotTimeParser.formatShortTime(it) } ?: "earlier"
+        val notification = NotificationCompat.Builder(context, CHANNEL_NUDGE)
+            .setSmallIcon(R.drawable.alarm_24px)
+            .setContentTitle("Missed Jot Alarm ($dueLabel)")
+            .setContentText(task.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(task.text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(openHomePi)
+            .addAction(R.drawable.check_20px, "Done", donePi)
+            .addAction(R.drawable.schedule_24px, "+30m", snooze30Pi)
+            .build()
+        try {
+            nm.notify(notificationIdFor(task.id), notification)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "POST_NOTIFICATIONS not granted; missed alarm notice skipped", e)
+        }
     }
 
     private fun buildFirePendingIntent(context: Context, task: JotTask): PendingIntent {
@@ -390,7 +433,19 @@ object JotAlarmRingManager {
                     val timings = longArrayOf(0L, 450L, 250L, 450L, 700L)
                     val amplitudes = intArrayOf(0, 230, 0, 255, 0)
                     val effect = VibrationEffect.createWaveform(timings, amplitudes, 0)
-                    vib.vibrate(effect)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val attrs = VibrationAttributes.Builder()
+                            .setUsage(VibrationAttributes.USAGE_ALARM)
+                            .build()
+                        vib.vibrate(effect, attrs)
+                    } else {
+                        val audioAttrs = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                        @Suppress("DEPRECATION")
+                        vib.vibrate(effect, audioAttrs)
+                    }
                     vibrator = vib
                 }
             } catch (e: Exception) {

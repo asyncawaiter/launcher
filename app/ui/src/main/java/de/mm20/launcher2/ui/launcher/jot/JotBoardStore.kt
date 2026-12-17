@@ -28,7 +28,7 @@ enum class JotAlertTier {
 @Serializable
 data class JotTask(
     val id: String = UUID.randomUUID().toString(),
-    val text: String,
+    val text: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val bucket: JotBucket = JotBucket.Now,
     val pinned: Boolean = false,
@@ -74,7 +74,14 @@ object JotBoardRepository {
                 try {
                     json.decodeFromString<JotBoardSnapshot>(file.readText()).tasks
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to read jot_board.json, falling back to empty", e)
+                    Log.e(TAG, "Failed to read jot_board.json, backing up corrupt file", e)
+                    runCatching {
+                        val backup = File(
+                            context.applicationContext.filesDir,
+                            "$FILE_NAME.corrupt-${System.currentTimeMillis()}"
+                        )
+                        file.copyTo(backup, overwrite = true)
+                    }
                     emptyList()
                 }
             } else {
@@ -261,8 +268,13 @@ object JotBoardRepository {
         ensureLoaded(context)
         val now = System.currentTimeMillis()
         _tasks.value.forEach { task ->
-            if (task.hasActiveTrigger && (task.dueAt ?: 0L) > now - 60_000L) {
+            val due = task.dueAt ?: return@forEach
+            if (!task.hasActiveTrigger) return@forEach
+            if (due > now - 60_000L) {
                 JotAlarmScheduler.syncTaskAlarm(context, task)
+            } else {
+                // Missed while powered off or rebooting: surface immediately so it isn't silently lost.
+                JotAlarmScheduler.postMissedAlarmNotification(context, task)
             }
         }
     }

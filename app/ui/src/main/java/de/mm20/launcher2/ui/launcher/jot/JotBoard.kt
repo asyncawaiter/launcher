@@ -2,8 +2,10 @@ package de.mm20.launcher2.ui.launcher.jot
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import de.mm20.launcher2.ktx.tryStartActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -120,7 +122,8 @@ fun JotBoard(
 ) {
     val context = LocalContext.current
     val isUnfolded = LocalIsUnfolded.current
-    val nowTime = LocalTime.current
+    val rawTime = LocalTime.current
+    val nowTime = (rawTime / 60_000L) * 60_000L
     val timeFormat = LocalTimeFormat.current
     val twentyFourHours = timeFormat.isTwentyFourHours(context)
     val haptic = LocalHapticFeedback.current
@@ -146,10 +149,15 @@ fun JotBoard(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    var notifPromptAttempted by remember { mutableStateOf(false) }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-    ) {
+    ) { granted ->
         permissionVersion++
+        if (!granted && notifPromptAttempted) {
+            context.tryStartActivity(JotAlarmScheduler.notificationSettingsIntent(context))
+        }
+        notifPromptAttempted = true
     }
 
     val hasNotifPerm = remember(permissionVersion) { JotAlarmScheduler.hasNotificationPermission(context) }
@@ -198,6 +206,12 @@ fun JotBoard(
 
     val primaryListState = rememberLazyListState()
     val secondaryListState = rememberLazyListState()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onScrollAtTopChanged?.invoke(true)
+        }
+    }
 
     LaunchedEffect(
         primaryListState.canScrollBackward,
@@ -282,14 +296,14 @@ fun JotBoard(
                 onEnableClick = {
                     when {
                         needsNotif -> {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifPromptAttempted) {
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
-                                context.startActivity(JotAlarmScheduler.notificationSettingsIntent(context))
+                                context.tryStartActivity(JotAlarmScheduler.notificationSettingsIntent(context))
                             }
                         }
-                        needsFsi -> context.startActivity(JotAlarmScheduler.fullScreenIntentSettingsIntent(context))
-                        needsExact -> context.startActivity(JotAlarmScheduler.exactAlarmSettingsIntent(context))
+                        needsFsi -> context.tryStartActivity(JotAlarmScheduler.fullScreenIntentSettingsIntent(context))
+                        needsExact -> context.tryStartActivity(JotAlarmScheduler.exactAlarmSettingsIntent(context))
                     }
                 },
             )
@@ -830,22 +844,28 @@ private fun QuickCaptureCard(
     var manualDueAt by remember { mutableStateOf<Long?>(null) }
     var manualBucket by remember { mutableStateOf<JotBucket?>(null) }
     var manualTier by remember { mutableStateOf<JotAlertTier?>(null) }
+    var timeDismissed by remember { mutableStateOf(false) }
     var showCustomTimePicker by remember { mutableStateOf(false) }
 
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
+    BackHandler(enabled = focused) {
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+
     val parsed = remember(draft, nowMillis) { JotTimeParser.parse(draft, nowMillis) }
-    val effectiveDueAt = manualDueAt ?: parsed.dueAt
+    val effectiveDueAt = if (timeDismissed) null else (manualDueAt ?: parsed.dueAt)
     val effectiveBucket = manualBucket ?: parsed.suggestedBucket
     val effectiveTier = when {
+        effectiveDueAt == null -> JotAlertTier.Passive
         manualTier != null -> manualTier!!
-        effectiveDueAt != null -> parsed.suggestedTier.takeIf { it != JotAlertTier.Passive } ?: JotAlertTier.Nudge
-        else -> JotAlertTier.Passive
+        else -> parsed.suggestedTier.takeIf { it != JotAlertTier.Passive } ?: JotAlertTier.Nudge
     }
 
     fun submitDraft() {
-        val clean = if (manualDueAt != null) draft.trim() else parsed.cleanText.trim()
+        val clean = if (manualDueAt != null || timeDismissed) draft.trim() else parsed.cleanText.trim()
         if (clean.isEmpty()) return
         val finalDue = effectiveDueAt
         val finalTier = if (finalDue == null) JotAlertTier.Passive else effectiveTier
@@ -854,6 +874,7 @@ private fun QuickCaptureCard(
         manualDueAt = null
         manualBucket = null
         manualTier = null
+        timeDismissed = false
         focusManager.clearFocus()
         keyboard?.hide()
     }
@@ -918,7 +939,10 @@ private fun QuickCaptureCard(
                     }
                     BasicTextField(
                         value = draft,
-                        onValueChange = { draft = it },
+                        onValueChange = {
+                            draft = it
+                            if (it.isBlank()) timeDismissed = false
+                        },
                         singleLine = true,
                         textStyle = TextStyle(
                             color = Color.White,
@@ -1039,6 +1063,7 @@ private fun QuickCaptureCard(
                             .clickable {
                                 manualDueAt = null
                                 manualTier = JotAlertTier.Passive
+                                timeDismissed = true
                             },
                     )
                 }
@@ -1061,6 +1086,7 @@ private fun QuickCaptureCard(
                             selected = false,
                             modifier = Modifier.weight(1f),
                             onClick = {
+                                timeDismissed = false
                                 manualDueAt = System.currentTimeMillis() + 15 * 60_000L
                                 manualBucket = JotBucket.Now
                                 if (manualTier == null || manualTier == JotAlertTier.Passive) {
@@ -1073,6 +1099,7 @@ private fun QuickCaptureCard(
                             selected = false,
                             modifier = Modifier.weight(1f),
                             onClick = {
+                                timeDismissed = false
                                 manualDueAt = System.currentTimeMillis() + 60 * 60_000L
                                 manualBucket = JotBucket.Now
                                 if (manualTier == null || manualTier == JotAlertTier.Passive) {
@@ -1085,6 +1112,7 @@ private fun QuickCaptureCard(
                             selected = false,
                             modifier = Modifier.weight(1f),
                             onClick = {
+                                timeDismissed = false
                                 manualDueAt = System.currentTimeMillis() + 180 * 60_000L
                                 manualBucket = JotBucket.Today
                                 if (manualTier == null || manualTier == JotAlertTier.Passive) {
@@ -1098,6 +1126,7 @@ private fun QuickCaptureCard(
                             accent = MorningGold,
                             modifier = Modifier.weight(1.25f),
                             onClick = {
+                                timeDismissed = false
                                 manualBucket = JotBucket.Morning
                                 manualDueAt = JotTimeParser.nextMorningMillis()
                                 if (manualTier == null || manualTier == JotAlertTier.Passive) {
@@ -1126,6 +1155,7 @@ private fun QuickCaptureCard(
                             onClick = {
                                 manualTier = JotAlertTier.Passive
                                 manualDueAt = null
+                                timeDismissed = true
                             },
                         )
                         TierChip(
@@ -1134,6 +1164,7 @@ private fun QuickCaptureCard(
                             accent = NudgeAmber,
                             modifier = Modifier.weight(1f),
                             onClick = {
+                                timeDismissed = false
                                 if (effectiveDueAt == null) {
                                     manualDueAt = System.currentTimeMillis() + 60 * 60_000L
                                 }
@@ -1146,6 +1177,7 @@ private fun QuickCaptureCard(
                             accent = AlarmCrimson,
                             modifier = Modifier.weight(1.2f),
                             onClick = {
+                                timeDismissed = false
                                 if (effectiveDueAt == null) {
                                     manualDueAt = System.currentTimeMillis() + 60 * 60_000L
                                 }
@@ -1164,6 +1196,7 @@ private fun QuickCaptureCard(
             twentyFourHours = twentyFourHours,
             onDismiss = { showCustomTimePicker = false },
             onConfirm = { pickedMillis ->
+                timeDismissed = false
                 manualDueAt = pickedMillis
                 if (manualTier == null || manualTier == JotAlertTier.Passive) {
                     manualTier = JotAlertTier.Alarm

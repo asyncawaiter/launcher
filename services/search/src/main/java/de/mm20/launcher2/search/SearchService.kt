@@ -11,10 +11,13 @@ import de.mm20.launcher2.search.data.UnitConverter
 import de.mm20.launcher2.searchactions.SearchActionService
 import de.mm20.launcher2.searchactions.actions.SearchAction
 import de.mm20.launcher2.unitconverter.UnitConverterRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
@@ -113,9 +116,24 @@ internal class SearchServiceImpl(
                         locations = locations,
                         searchActions = searchActions,
                     )
-                }.shareIn(this, SharingStarted.WhileSubscribed(), 1)
+                }
+                .catch { e ->
+                    Log.e("SearchService", "Custom attributes search failed", e)
+                    emit(SearchResults())
+                }
+                .shareIn(this, SharingStarted.WhileSubscribed(), 1)
 
-            launch {
+            fun CoroutineScope.launchSafe(tag: String, block: suspend CoroutineScope.() -> Unit) = launch {
+                try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("SearchService", "Search provider '$tag' failed", e)
+                }
+            }
+
+            launchSafe("searchActions") {
                 searchActionService.search(query)
                     .collectLatest { r ->
                         results.update {
@@ -124,7 +142,7 @@ internal class SearchServiceImpl(
                     }
             }
             if (filters.apps) {
-                launch {
+                launchSafe("apps") {
                     appRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { apps, customAttrs ->
                             if (customAttrs.apps != null) apps + customAttrs.apps
@@ -139,7 +157,7 @@ internal class SearchServiceImpl(
                 }
             }
             if (filters.shortcuts) {
-                launch {
+                launchSafe("shortcuts") {
                     appShortcutRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { shortcuts, customAttrs ->
                             if (customAttrs.shortcuts != null) shortcuts + customAttrs.shortcuts
@@ -154,7 +172,7 @@ internal class SearchServiceImpl(
                 }
             }
             if (filters.contacts) {
-                launch {
+                launchSafe("contacts") {
                     contactRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { contacts, customAttrs ->
                             if (customAttrs.contacts != null) contacts + customAttrs.contacts
@@ -169,7 +187,7 @@ internal class SearchServiceImpl(
                 }
             }
             if (filters.events) {
-                launch {
+                launchSafe("calendar") {
                     calendarRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { calendars, customAttrs ->
                             if (customAttrs.calendars != null) calendars + customAttrs.calendars
@@ -184,7 +202,7 @@ internal class SearchServiceImpl(
                 }
             }
             if (filters.tools) {
-                launch {
+                launchSafe("calculator") {
                     calculatorRepository.search(query).collectLatest { r ->
                         results.update {
                             it.copy(calculators = r?.let { listOf(it) }
@@ -192,7 +210,7 @@ internal class SearchServiceImpl(
                         }
                     }
                 }
-                launch {
+                launchSafe("unitConverter") {
                     unitConverterRepository.search(query)
                         .collectLatest { r ->
                             results.update {
@@ -203,7 +221,7 @@ internal class SearchServiceImpl(
                 }
             }
             if (filters.websites) {
-                launch {
+                launchSafe("websites") {
                     websiteRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { websites, customAttrs ->
                             if (customAttrs.websites != null) websites + customAttrs.websites
@@ -218,7 +236,7 @@ internal class SearchServiceImpl(
                 }
             }
             if (filters.articles) {
-                launch {
+                launchSafe("wikipedia") {
                     delay(if (filters.enabledCategories <= 2) 220 else 550)
                     articleRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { articles, customAttrs ->
@@ -234,7 +252,7 @@ internal class SearchServiceImpl(
                 }
             }
             if (filters.places) {
-                launch {
+                launchSafe("locations") {
                     delay(if (filters.enabledCategories <= 2) 150 else 250)
                     locationRepository.search(query, filters.allowNetwork)
                         .combine(customAttrResults) { locations, customAttrs ->
@@ -250,7 +268,7 @@ internal class SearchServiceImpl(
                 }
             }
             if (filters.files) {
-                launch {
+                launchSafe("files") {
                     fileRepository.search(
                         query,
                         filters.allowNetwork

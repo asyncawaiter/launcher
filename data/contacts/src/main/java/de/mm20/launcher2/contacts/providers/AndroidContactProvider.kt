@@ -38,12 +38,12 @@ internal class AndroidContactProvider(
             val cursor = context.contentResolver.query(
                 ContactsContract.RawContacts.CONTENT_URI, proj, sel, selArgs, null
             ) ?: return@withContext mutableListOf()
-            //Maps raw contact ids to contact ids
             val contactMap = mutableMapOf<Long, MutableSet<Long>>()
-            while (cursor.moveToNext()) {
-                contactMap.getOrPut(cursor.getLong(0)) { mutableSetOf() }.add(cursor.getLong(1))
+            cursor.use { c ->
+                while (c.moveToNext()) {
+                    contactMap.getOrPut(c.getLong(0)) { mutableSetOf() }.add(c.getLong(1))
+                }
             }
-            cursor.close()
             val results = mutableListOf<Contact>()
             for ((id, rawIds) in contactMap) {
                 getWithRawIds(id, rawIds)?.let { results.add(it) }
@@ -60,23 +60,10 @@ internal class AndroidContactProvider(
     private suspend fun getWithRawIds(id: Long, rawIds: Set<Long>): Contact? =
         withContext(Dispatchers.IO) {
             val s = "${ContactsContract.Data.RAW_CONTACT_ID} IN (${rawIds.joinToString(", ")})"
-        val projection = arrayOf(
-            ContactsContract.Data._ID,
-            ContactsContract.Data.MIMETYPE,
-            ContactsContract.CommonDataKinds.Contactables.TYPE,
-            ContactsContract.CommonDataKinds.Email.ADDRESS,
-            ContactsContract.CommonDataKinds.Phone.NUMBER,
-            ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
-            ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME,
-            ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME,
-            ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME,
-            ContactsContract.Data.ACCOUNT_TYPE_AND_DATA_SET,
-            ContactsContract.Data.DATA3,
-        )
-        val dataCursor = context.contentResolver.query(
-            ContactsContract.Data.CONTENT_URI,
-            projection, s, null, null
-        ) ?: return@withContext null
+            val dataCursor = context.contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                null, s, null, null
+            ) ?: return@withContext null
             var firstName: String? = null
             var lastName: String? = null
             var displayName: String? = null
@@ -85,89 +72,92 @@ internal class AndroidContactProvider(
             val postalAddresses = mutableListOf<PostalAddress>()
             val customActions = mutableListOf<CustomContactAction>()
 
-            val mimeTypeColumn = dataCursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
-            val typeColumn =
-                dataCursor.getColumnIndex(ContactsContract.CommonDataKinds.Contactables.TYPE)
-            val emailAddressColumn =
-                dataCursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
-            val numberColumn =
-                dataCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-            val addressColumn =
-                dataCursor.getColumnIndex(ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS)
-            val displayNameColumn =
-                dataCursor.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME)
-            val givenNameColumn =
-                dataCursor.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME)
-            val familyNameColumn =
-                dataCursor.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME)
-            val accountTypeColumn =
-                dataCursor.getColumnIndex(ContactsContract.Data.ACCOUNT_TYPE_AND_DATA_SET)
+            dataCursor.use { dc ->
+                val mimeTypeColumn = dc.getColumnIndex(ContactsContract.Data.MIMETYPE)
+                val typeColumn =
+                    dc.getColumnIndex(ContactsContract.CommonDataKinds.Contactables.TYPE)
+                val emailAddressColumn =
+                    dc.getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
+                val numberColumn =
+                    dc.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val addressColumn =
+                    dc.getColumnIndex(ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS)
+                val displayNameColumn =
+                    dc.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME)
+                val givenNameColumn =
+                    dc.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME)
+                val familyNameColumn =
+                    dc.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME)
+                val accountTypeColumn =
+                    dc.getColumnIndex(ContactsContract.Data.ACCOUNT_TYPE_AND_DATA_SET)
+                        .takeIf { it >= 0 }
+                        ?: dc.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE)
 
-            val data3Column = dataCursor.getColumnIndex(ContactsContract.Data.DATA3)
-            val idColumn = dataCursor.getColumnIndex(ContactsContract.Data._ID)
-            fun safeString(col: Int): String? = if (col >= 0) dataCursor.getStringOrNull(col) else null
-            fun safeInt(col: Int): Int = if (col >= 0 && !dataCursor.isNull(col)) dataCursor.getInt(col) else 0
-            fun safeLong(col: Int): Long? = if (col >= 0) dataCursor.getLongOrNull(col) else null
-            loop@ while (dataCursor.moveToNext()) {
-                when (safeString(mimeTypeColumn)) {
-                    ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE ->
-                        safeString(emailAddressColumn)?.let {
-                            emailAddresses += EmailAddress(
-                                it,
-                                when (safeInt(typeColumn)) {
-                                    ContactsContract.CommonDataKinds.Email.TYPE_HOME -> ContactInfoType.Home
-                                    ContactsContract.CommonDataKinds.Email.TYPE_WORK -> ContactInfoType.Work
-                                    ContactsContract.CommonDataKinds.Email.TYPE_MOBILE -> ContactInfoType.Mobile
-                                    else -> ContactInfoType.Other
-                                }
-                            )
+                val data3Column = dc.getColumnIndex(ContactsContract.Data.DATA3)
+                val idColumn = dc.getColumnIndex(ContactsContract.Data._ID)
+                fun safeString(col: Int): String? = if (col >= 0) dc.getStringOrNull(col) else null
+                fun safeInt(col: Int): Int = if (col >= 0 && !dc.isNull(col)) dc.getInt(col) else 0
+                fun safeLong(col: Int): Long? = if (col >= 0) dc.getLongOrNull(col) else null
+                loop@ while (dc.moveToNext()) {
+                    when (safeString(mimeTypeColumn)) {
+                        ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE ->
+                            safeString(emailAddressColumn)?.let {
+                                emailAddresses += EmailAddress(
+                                    it,
+                                    when (safeInt(typeColumn)) {
+                                        ContactsContract.CommonDataKinds.Email.TYPE_HOME -> ContactInfoType.Home
+                                        ContactsContract.CommonDataKinds.Email.TYPE_WORK -> ContactInfoType.Work
+                                        ContactsContract.CommonDataKinds.Email.TYPE_MOBILE -> ContactInfoType.Mobile
+                                        else -> ContactInfoType.Other
+                                    }
+                                )
+                            }
+
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE ->
+                            safeString(numberColumn)?.let { phone ->
+                                phoneNumbers += PhoneNumber(
+                                    phone,
+                                    when (safeInt(typeColumn)) {
+                                        ContactsContract.CommonDataKinds.Phone.TYPE_HOME -> ContactInfoType.Home
+                                        ContactsContract.CommonDataKinds.Phone.TYPE_WORK -> ContactInfoType.Work
+                                        ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE -> ContactInfoType.Mobile
+                                        else -> ContactInfoType.Other
+                                    }
+                                )
+                            }
+
+                        ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE ->
+                            safeString(addressColumn)?.let {
+                                postalAddresses += PostalAddress(
+                                    it,
+                                    when (safeInt(typeColumn)) {
+                                        ContactsContract.CommonDataKinds.StructuredPostal.TYPE_HOME -> ContactInfoType.Home
+                                        ContactsContract.CommonDataKinds.StructuredPostal.TYPE_WORK -> ContactInfoType.Work
+                                        else -> ContactInfoType.Other
+                                    }
+                                )
+                            }
+
+                        ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE -> {
+                            firstName = safeString(givenNameColumn)
+                            lastName = safeString(familyNameColumn)
+                            displayName = safeString(displayNameColumn)
                         }
 
-                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE ->
-                        safeString(numberColumn)?.let { phone ->
-                            phoneNumbers += PhoneNumber(
-                                phone,
-                                when (safeInt(typeColumn)) {
-                                    ContactsContract.CommonDataKinds.Phone.TYPE_HOME -> ContactInfoType.Home
-                                    ContactsContract.CommonDataKinds.Phone.TYPE_WORK -> ContactInfoType.Work
-                                    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE -> ContactInfoType.Mobile
-                                    else -> ContactInfoType.Other
-                                }
+                        else -> {
+                            customActions += CustomContactAction(
+                                label = safeString(data3Column) ?: continue,
+                                packageName = safeString(accountTypeColumn) ?: continue,
+                                mimeType = safeString(mimeTypeColumn) ?: continue,
+                                uri = ContentUris.withAppendedId(
+                                    ContactsContract.Data.CONTENT_URI,
+                                    safeLong(idColumn) ?: continue
+                                ),
                             )
                         }
-
-                    ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE ->
-                        safeString(addressColumn)?.let {
-                            postalAddresses += PostalAddress(
-                                it,
-                                when (safeInt(typeColumn)) {
-                                    ContactsContract.CommonDataKinds.StructuredPostal.TYPE_HOME -> ContactInfoType.Home
-                                    ContactsContract.CommonDataKinds.StructuredPostal.TYPE_WORK -> ContactInfoType.Work
-                                    else -> ContactInfoType.Other
-                                }
-                            )
-                        }
-
-                    ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE -> {
-                        firstName = safeString(givenNameColumn)
-                        lastName = safeString(familyNameColumn)
-                        displayName = safeString(displayNameColumn)
-                    }
-
-                    else -> {
-                        customActions += CustomContactAction(
-                            label = safeString(data3Column) ?: continue,
-                            packageName = safeString(accountTypeColumn) ?: continue,
-                            mimeType = safeString(mimeTypeColumn) ?: continue,
-                            uri = ContentUris.withAppendedId(
-                                ContactsContract.Data.CONTENT_URI,
-                                safeLong(idColumn) ?: continue
-                            ),
-                        )
                     }
                 }
             }
-            dataCursor.close()
 
             val lookupKeyCursor = context.contentResolver.query(
                 ContactsContract.Contacts.CONTENT_URI,
@@ -177,10 +167,11 @@ internal class AndroidContactProvider(
                 null
             ) ?: return@withContext null
             var lookUpKey = ""
-            if (lookupKeyCursor.moveToNext()) {
-                lookUpKey = lookupKeyCursor.getString(0)
+            lookupKeyCursor.use { lkc ->
+                if (lkc.moveToNext()) {
+                    lookUpKey = lkc.getStringOrNull(0).orEmpty()
+                }
             }
-            lookupKeyCursor.close()
 
             val defaultCountryIso = context.resources.configuration.locales[0].country
 
@@ -226,10 +217,11 @@ internal class AndroidContactProvider(
             return@withContext null
         }
         val rawContacts = mutableSetOf<Long>()
-        while (rawContactsCursor.moveToNext()) {
-            rawContacts.add(rawContactsCursor.getLong(0))
+        rawContactsCursor.use { rcc ->
+            while (rcc.moveToNext()) {
+                rawContacts.add(rcc.getLong(0))
+            }
         }
-        rawContactsCursor.close()
         if (rawContacts.isEmpty()) {
             return@withContext null
         }

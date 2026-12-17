@@ -1488,17 +1488,27 @@ internal fun LauncherScaffold(
             }
             if (isFilterBarVisible) {
                 val customDispatchIds by searchVM.commandDeckDispatchTargets.collectAsState(emptyList())
-                val alertCount = remember(rawNotifications, searchQuery) {
-                    NotificationAlertEngine.buildItems(rawNotifications, activity, searchQuery).size
+                val allAlerts = remember(rawNotifications) {
+                    NotificationAlertEngine.buildAllItems(rawNotifications, activity)
                 }
-                val scopeCounts = mapOf(
-                    CommandScope.Apps to (searchVM.appResults.size + searchVM.appShortcutResults.size),
-                    CommandScope.People to searchVM.contactResults.size,
-                    CommandScope.Calendar to searchVM.calendarResults.size,
-                    CommandScope.Files to searchVM.fileResults.size,
-                    CommandScope.Settings to searchVM.systemSettingResults.size,
-                    CommandScope.Alerts to alertCount,
-                )
+                val alertCount = remember(allAlerts, searchQuery) {
+                    NotificationAlertEngine.filterItems(allAlerts, searchQuery).size
+                }
+                val appsCount = searchVM.appResults.size + searchVM.appShortcutResults.size
+                val peopleCount = searchVM.contactResults.size
+                val calCount = searchVM.calendarResults.size
+                val filesCount = searchVM.fileResults.size
+                val settingsCount = searchVM.systemSettingResults.size
+                val scopeCounts = remember(appsCount, peopleCount, calCount, filesCount, settingsCount, alertCount) {
+                    mapOf(
+                        CommandScope.Apps to appsCount,
+                        CommandScope.People to peopleCount,
+                        CommandScope.Calendar to calCount,
+                        CommandScope.Files to filesCount,
+                        CommandScope.Settings to settingsCount,
+                        CommandScope.Alerts to alertCount,
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

@@ -99,7 +99,7 @@ class JotAlarmActivity : ComponentActivity() {
                 onMarkDone = {
                     val id = taskIdState.value
                     JotAlarmRingManager.stop()
-                    if (id.isNotBlank()) {
+                    if (id.isNotBlank() && id != JotAlarmScheduler.PREVIEW_TASK_ID) {
                         JotBoardRepository.markCompleted(this, id)
                     }
                     finishAndRemoveTask()
@@ -107,7 +107,7 @@ class JotAlarmActivity : ComponentActivity() {
                 onSnoozeMinutes = { mins ->
                     val id = taskIdState.value
                     JotAlarmRingManager.stop()
-                    if (id.isNotBlank()) {
+                    if (id.isNotBlank() && id != JotAlarmScheduler.PREVIEW_TASK_ID) {
                         JotBoardRepository.snoozeTask(this, id, delayMinutes = mins, promoteToAlarm = true)
                     }
                     finishAndRemoveTask()
@@ -115,7 +115,7 @@ class JotAlarmActivity : ComponentActivity() {
                 onSnoozeMorning = {
                     val id = taskIdState.value
                     JotAlarmRingManager.stop()
-                    if (id.isNotBlank()) {
+                    if (id.isNotBlank() && id != JotAlarmScheduler.PREVIEW_TASK_ID) {
                         JotBoardRepository.snoozeTask(
                             this,
                             id,
@@ -128,7 +128,7 @@ class JotAlarmActivity : ComponentActivity() {
                 onDismissKeep = {
                     val id = taskIdState.value
                     JotAlarmRingManager.stop()
-                    if (id.isNotBlank()) {
+                    if (id.isNotBlank() && id != JotAlarmScheduler.PREVIEW_TASK_ID) {
                         JotAlarmScheduler.dismissNotification(this, id)
                     }
                     finishAndRemoveTask()
@@ -164,7 +164,9 @@ class JotAlarmActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        JotAlarmRingManager.stop()
+        if (isFinishing) {
+            JotAlarmRingManager.stop()
+        }
         super.onDestroy()
     }
 }
