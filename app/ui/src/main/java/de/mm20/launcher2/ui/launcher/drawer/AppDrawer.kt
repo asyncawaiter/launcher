@@ -423,7 +423,7 @@ private fun DrawerMessage(
     }
 }
 
-/** A labelled button on the page: a tile, or a tint of the accent for the one thing to do. */
+/** A labelled button on the page: glass, or a solid pill for the one thing there is to do. */
 @Composable
 private fun DrawerAction(
     @DrawableRes icon: Int,
@@ -436,8 +436,8 @@ private fun DrawerAction(
         modifier = Modifier
             .height(if (accent) 40.dp else 32.dp)
             .clip(ActionShape)
-            .background(if (accent) colors.accentTile else colors.tile)
-            .then(if (accent) Modifier.border(BorderStroke(0.75.dp, colors.accentBorder), ActionShape) else Modifier)
+            .background(if (accent) colors.cta else colors.tile)
+            .then(if (accent) Modifier else Modifier.border(BorderStroke(0.5.dp, colors.tileBorder), ActionShape))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = if (accent) 16.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -446,14 +446,14 @@ private fun DrawerAction(
             painter = painterResource(icon),
             contentDescription = null,
             modifier = Modifier.size(if (accent) 18.dp else 16.dp),
-            tint = if (accent) colors.accent else colors.contentMuted,
+            tint = if (accent) colors.onCta else colors.contentMuted,
         )
         Spacer(Modifier.width(if (accent) 8.dp else 6.dp))
         Text(
             text = label,
             fontSize = if (accent) 14.sp else 12.5.sp,
             fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (accent) colors.content else colors.contentMuted,
+            color = if (accent) colors.onCta else colors.contentMuted,
             maxLines = 1,
             softWrap = false,
         )

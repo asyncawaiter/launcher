@@ -1342,10 +1342,10 @@ internal fun LauncherScaffold(
             )
 
             // Inside Search, the unified top header holds the search input, lens filters, and
-            // launch triggers together. Results get 8dp breathing room at top and bottom with zero
-            // floating bottom bar.
+            // launch triggers together. The first card gets 10dp of air under the header's edge,
+            // the last one 8dp, and there is no floating bottom bar.
             val deckInsets = WindowInsets(
-                top = searchTopHeight + 8.dp,
+                top = searchTopHeight + 10.dp,
                 bottom = 8.dp,
             )
 

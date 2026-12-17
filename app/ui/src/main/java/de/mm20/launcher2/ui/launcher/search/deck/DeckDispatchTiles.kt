@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -38,7 +38,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
+/** Every launch icon in the dock is framed the same: this square, with this corner. */
+private val DockIconSize = 24.dp
+private val DockIconShape = RoundedCornerShape(7.dp)
+
+/** What a press on a target lights up, and the badge that sets Panes apart. */
 private val TileShape = RoundedCornerShape(11.dp)
+private val BadgeShape = RoundedCornerShape(9.dp)
+private val BadgeHeight = 28.dp
 
 private val iconCache = ConcurrentHashMap<String, Drawable>()
 private val iconMissing = ConcurrentHashMap.newKeySet<String>()
@@ -64,11 +71,11 @@ private fun rememberAppIcon(packageName: String?): Drawable? {
 }
 
 /**
- * One place to send the query.
+ * One place to send the query, as it stands in the launch dock.
  *
  * @param label the name to show beside the icon, or null for the icon alone, which is how the
  * narrow cover screen fits six targets beside the Jot button.
- * @param enabled false while the strip is still on screen with nothing left to send: the target
+ * @param enabled false while the dock is still on screen with nothing left to send: the target
  * stays in place, dimmed, and does nothing.
  */
 @Composable
@@ -80,53 +87,64 @@ internal fun DispatchTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isPanes = target == DispatchTarget.PanesAI
-
-    // The icons stand on the strip itself. Only Panes, which opens three assistants at once, is
-    // set apart with the accent tint.
-    Row(
+    Box(
         modifier = modifier
             .clip(TileShape)
-            .then(
-                if (isPanes) {
-                    Modifier
-                        .background(colors.accentTile)
-                        .border(BorderStroke(0.75.dp, colors.accentBorder), TileShape)
-                } else {
-                    Modifier
-                }
-            )
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = target.label, onClick = onClick)
             .alpha(if (enabled) 1f else 0.42f)
-            .padding(horizontal = if (label == null) 4.dp else 8.dp),
+            .padding(horizontal = if (label == null) 2.dp else 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (target == DispatchTarget.PanesAI) {
+            PanesBadge(label = label, short = target.shortLabel, colors = colors)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TargetIcon(target = target, colors = colors)
+                if (label != null) {
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.content,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Panes opens three assistants at once, so it is the one target that is not an app icon: a badge
+ * in the signal colour. On the cover, where there is no room for names, it is its short name.
+ */
+@Composable
+private fun PanesBadge(label: String?, short: String, colors: DeckColors) {
+    Row(
+        modifier = Modifier
+            .height(BadgeHeight)
+            .clip(BadgeShape)
+            .background(colors.signalTile)
+            .border(BorderStroke(0.75.dp, colors.signalBorder), BadgeShape)
+            .padding(horizontal = if (label == null) 7.dp else 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when {
-            // Panes has no icon of its own that reads at this size, so on the cover it is its name.
-            isPanes && label == null -> Text(
-                text = target.shortLabel,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.content,
-                maxLines = 1,
-                softWrap = false,
-            )
-
-            isPanes -> PanesIcons()
-            else -> TargetIcon(target = target, size = 24.dp, colors = colors)
-        }
         if (label != null) {
+            PanesIcons()
             Spacer(Modifier.width(7.dp))
-            Text(
-                text = label,
-                fontSize = 13.sp,
-                fontWeight = if (isPanes) FontWeight.Bold else FontWeight.Medium,
-                color = colors.content,
-                maxLines = 1,
-                softWrap = false,
-            )
         }
+        Text(
+            text = label ?: short,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.2.sp,
+            color = colors.signal,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -141,7 +159,7 @@ private fun PanesIcons() {
                 model = icon,
                 contentDescription = null,
                 modifier = Modifier
-                    .size(19.dp)
+                    .size(18.dp)
                     .clip(RoundedCornerShape(5.dp)),
             )
         }
@@ -149,16 +167,14 @@ private fun PanesIcons() {
 }
 
 /**
- * Draws every target inside the same rounded square, so a plain vector such as Google's G sits at
- * the same optical size as an installed app's adaptive icon.
+ * Draws every target inside the same rounded square with the same hairline around it, so a plain
+ * vector such as Google's G and an installed app's adaptive icon stand in the dock as one set.
  */
 @Composable
 private fun TargetIcon(
     target: DispatchTarget,
-    size: Dp,
     colors: DeckColors,
 ) {
-    val shape = RoundedCornerShape(size * 0.30f)
     val rim = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
     val appIcon = rememberAppIcon(target.appPackage)
 
@@ -167,25 +183,25 @@ private fun TargetIcon(
             model = appIcon,
             contentDescription = null,
             modifier = Modifier
-                .size(size)
-                .clip(shape)
-                .border(0.5.dp, rim, shape),
+                .size(DockIconSize)
+                .clip(DockIconShape)
+                .border(0.5.dp, rim, DockIconShape),
         )
         return
     }
     val plate = if (target == DispatchTarget.Google) Color.White else colors.accentTile
     Box(
         modifier = Modifier
-            .size(size)
-            .clip(shape)
+            .size(DockIconSize)
+            .clip(DockIconShape)
             .background(plate)
-            .border(0.5.dp, rim, shape),
+            .border(0.5.dp, rim, DockIconShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(target.iconRes),
             contentDescription = null,
-            modifier = Modifier.size(size * 0.68f),
+            modifier = Modifier.size(DockIconSize * 0.68f),
             tint = if (target.tintUnspecified || target == DispatchTarget.Google) Color.Unspecified else colors.accent,
         )
     }

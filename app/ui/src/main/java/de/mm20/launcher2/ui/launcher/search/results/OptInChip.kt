@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -23,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -33,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.ui.R
-import de.mm20.launcher2.ui.theme.transparency.transparency
+import de.mm20.launcher2.ui.launcher.search.deck.searchGlass
 
 /**
  * The sources Search only reads if the user says so. Each is offered by one quiet line in its own
@@ -95,10 +93,10 @@ fun LazyListScope.OptInChip(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+                // Flush with the cards under it, and the same 8dp from the next one.
+                .padding(bottom = 8.dp)
                 .height(48.dp)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = MaterialTheme.transparency.surface))
+                .searchGlass(shape)
                 .clickable(role = Role.Button, onClick = onAllow)
                 .padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

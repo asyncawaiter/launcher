@@ -7,11 +7,12 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,10 +44,12 @@ import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 
 /**
- * The unified top header of Search, docked under the status bar:
- * 1. The search field (+ Online / Hidden on cover).
- * 2. The lens filter row (all 8 lenses, always visible).
- * 3. The AI & app launch triggers + Jot row (separate row in the same top area, always visible).
+ * The unified top header of Search, docked under the status bar. Three rows, always visible, that
+ * read as one cockpit rather than three toolbars: nothing is ruled off from anything else, and the
+ * only line is the hairline that finishes the header's bottom edge.
+ * 1. The command pill (+ Online / Hidden on cover).
+ * 2. The lens strip (all 8 lenses).
+ * 3. The launch dock (AI & web targets in a recessed tray) and Jot beside it.
  *
  * Keeping filters and launch triggers together at the top leaves 0dp at the bottom above the
  * keyboard so nothing ever covers the results.
@@ -167,8 +170,8 @@ fun SearchTopHeader(
         ) {
             if (isUnfolded) {
                 Column(
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 5.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         DeckSearchInput(
@@ -195,12 +198,10 @@ fun SearchTopHeader(
                         onToggleOnline = onToggleOnline,
                         onToggleHidden = onToggleHidden,
                     )
-                    HorizontalDivider(thickness = 0.5.dp, color = colors.divider.copy(alpha = 0.6f))
                     DeckActionStrip(
                         query = query,
                         saved = saved,
                         targets = targets,
-                        height = 36.dp,
                         colors = colors,
                         labelFor = { if (wideLabels) it.unfoldedLabel else it.shortLabel },
                         onDispatch = onDispatch,
@@ -211,8 +212,8 @@ fun SearchTopHeader(
                 }
             } else {
                 Column(
-                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 5.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     DeckSearchInput(
                         query = query,
@@ -245,6 +246,9 @@ fun SearchTopHeader(
                             ),
                             colors = colors,
                             onToggle = onToggleHidden,
+                            // Online is a live connection and takes the signal colour. Hidden is
+                            // only a filter, and is plain white when it is on.
+                            tone = colors.content,
                         )
                     }
                     DeckLensGrid(
@@ -254,12 +258,10 @@ fun SearchTopHeader(
                         colors = colors,
                         onSelect = onSelectLens,
                     )
-                    HorizontalDivider(thickness = 0.5.dp, color = colors.divider.copy(alpha = 0.6f))
                     DeckActionStrip(
                         query = query,
                         saved = saved,
                         targets = targets,
-                        height = 34.dp,
                         colors = colors,
                         labelFor = { null },
                         onDispatch = onDispatch,
@@ -269,7 +271,12 @@ fun SearchTopHeader(
                     )
                 }
             }
-            HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+            Spacer(
+                Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(colors.headerEdge)
+            )
         }
     }
 }

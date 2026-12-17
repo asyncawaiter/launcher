@@ -38,7 +38,7 @@ import de.mm20.launcher2.ktx.getApplicationIconOrNull
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
-import de.mm20.launcher2.ui.component.LauncherCard
+import de.mm20.launcher2.ui.launcher.search.deck.SearchGlassCard
 import de.mm20.launcher2.ui.launcher.jot.JotTimeParser
 import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
 
@@ -56,7 +56,7 @@ fun LazyListScope.RecentCallsCard(
         val context = LocalContext.current
         val whatsAppIcon = remember { context.packageManager.getApplicationIconOrNull("com.whatsapp") }
         val now = remember(calls) { System.currentTimeMillis() }
-        LauncherCard(
+        SearchGlassCard(
             // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()

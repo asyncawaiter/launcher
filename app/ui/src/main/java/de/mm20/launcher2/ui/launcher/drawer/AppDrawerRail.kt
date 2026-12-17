@@ -212,7 +212,9 @@ internal fun AlphaRail(
                     .size(BubbleSize)
                     .shadow(10.dp, BubbleShape)
                     .clip(BubbleShape)
-                    .background(colors.card)
+                    // Solid under the glass: the bubble casts a shadow, and a see-through one
+                    // would show it.
+                    .background(colors.card.copy(alpha = 1f))
                     .background(colors.accentTile)
                     .border(BorderStroke(0.75.dp, colors.accentBorder), BubbleShape),
                 contentAlignment = Alignment.Center,

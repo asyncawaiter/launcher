@@ -65,15 +65,20 @@ internal data class DeckPillSize(
             horizontalPadding = 12.dp,
             glyph = 16.dp,
             glyphGap = 6.dp,
-            corner = 11.dp,
-            text = TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+            corner = 12.dp,
+            text = TextStyle(
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.1.sp,
+            ),
         )
         val Slim = DeckPillSize(
-            height = 26.dp,
-            horizontalPadding = 9.dp,
+            height = 28.dp,
+            horizontalPadding = 10.dp,
             glyph = 13.dp,
-            glyphGap = 4.dp,
-            corner = 9.dp,
+            glyphGap = 5.dp,
+            corner = 10.dp,
             text = TextStyle(
                 fontSize = 11.5.sp,
                 lineHeight = 14.sp,
@@ -86,7 +91,7 @@ internal data class DeckPillSize(
 
 /**
  * One choice in a row of filters, in the deck's own language: a quiet tile when it is not picked,
- * and a tint of the accent with a hairline around it when it is. Never a solid slab of colour.
+ * and white glass with a crisp rim and white content when it is. Never a solid slab of colour.
  *
  * @param label the text, or null for a pill that is only its [glyph].
  * @param description read out instead of [label]. Needed when there is no label.
@@ -109,6 +114,7 @@ internal fun DeckPill(
     val border by animateColorAsState(if (selected) colors.accentBorder else Color.Transparent, tween(90))
     val glyphTint = if (selected) colors.accent else colors.contentMuted
     val textColor = if (selected) colors.content else colors.contentMuted
+    val weight = if (selected) FontWeight.SemiBold else size.text.fontWeight
 
     Row(
         modifier = modifier
@@ -135,6 +141,7 @@ internal fun DeckPill(
                 // A tag is named by the user. A long one is cut, not left to push the others away.
                 modifier = Modifier.widthIn(max = 148.dp),
                 style = size.text,
+                fontWeight = weight,
                 color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -1,6 +1,5 @@
 package de.mm20.launcher2.ui.launcher.search.favorites
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -47,26 +46,27 @@ import de.mm20.launcher2.ui.launcher.search.deck.DeckPillSize
 import de.mm20.launcher2.ui.launcher.search.deck.FavoritesGlyph
 import de.mm20.launcher2.ui.launcher.search.deck.TagGlyph
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
+import de.mm20.launcher2.ui.launcher.search.deck.searchGlass
 import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
 import de.mm20.launcher2.ui.locals.LocalGridSettings
-import de.mm20.launcher2.ui.theme.transparency.transparency
 import kotlin.math.floor
 
 /** The icon of one item in the strip, whatever size the user's grid draws them at. */
-private const val QuickIconSize = 40
+private const val QuickIconSize = 42
 
 /** One line under each icon. */
-private val QuickLabel = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp)
+private val QuickLabel = TextStyle(fontSize = 11.sp, lineHeight = 14.sp)
 
-/** The pills are the card's heading, this tall. */
+/** The pills are the card's heading, this tall, with this much air before the icons. */
 private val HeaderHeight = 28.dp
+private val HeaderGap = 6.dp
 
 /** The row of icons is at least this tall, which is what it comes to at the default font size. */
-private val StripMinHeight = 62.dp
+private val StripMinHeight = 66.dp
 
 /** The card's own padding above the pills and below the icons, and the icons' margin at each end. */
-private val CardPadding = 6.dp
-private val StripMargin = 4.dp
+private val CardPadding = 10.dp
+private val StripMargin = 6.dp
 
 /** An item's slot is never narrower than this, and never wider than [MaxSlotWidth] when all fit. */
 internal const val MinSlotWidth = 56f
@@ -120,9 +120,11 @@ fun LazyListScope.SearchFavorites(
 }
 
 /**
- * The favourites and tagged items as a card about 102dp tall, whatever is in it: a slim row of
+ * The favourites and tagged items as a card about 120dp tall, whatever is in it: a slim row of
  * tag pills for a heading, and under it one row of icons that scrolls sideways. Six apps under a
  * tag and sixteen take the same room, and there is never a second, half-empty row.
+ *
+ * It is cut from the same glass as every other card of Search.
  *
  * An icon is an ordinary [GridItem] at a smaller size, so a tap launches, a long press opens the
  * same popup, and badges and custom icons are what they are everywhere else.
@@ -144,24 +146,22 @@ internal fun CompactTaggedQuickAccess(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                MaterialTheme.colorScheme.surface.copy(alpha = MaterialTheme.transparency.surface),
-                MaterialTheme.shapes.medium,
-            )
+            .searchGlass()
             .padding(vertical = CardPadding),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(bottom = HeaderGap)
                 .height(HeaderHeight)
-                .padding(start = 8.dp, end = 4.dp),
+                .padding(start = CardPadding, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (showFavoritesTab) {
@@ -202,7 +202,7 @@ internal fun CompactTaggedQuickAccess(
                     Icon(
                         painter = painterResource(R.drawable.edit_20px),
                         contentDescription = editLabel,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = colors.contentFaint,
                     )
                 }
@@ -233,6 +233,8 @@ internal fun CompactTaggedQuickAccess(
             }
         } else {
             val rowState = rememberLazyListState()
+            // A step back from the icons, which are what the eye is meant to land on.
+            val labelColor = colors.content.copy(alpha = 0.82f)
             // Another tag is another row: it starts at its first app.
             LaunchedEffect(selectedTag) { rowState.scrollToItem(0) }
             val grid = LocalGridSettings.current
@@ -254,6 +256,7 @@ internal fun CompactTaggedQuickAccess(
                                 item = item,
                                 showLabels = true,
                                 labelStyle = QuickLabel,
+                                labelColor = labelColor,
                                 iconPadding = 1.5.dp,
                             )
                         }

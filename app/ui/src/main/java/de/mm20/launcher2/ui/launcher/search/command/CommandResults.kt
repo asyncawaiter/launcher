@@ -49,11 +49,11 @@ import de.mm20.launcher2.search.Application
 import de.mm20.launcher2.services.favorites.FavoritesService
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
+import de.mm20.launcher2.ui.launcher.search.deck.SearchGlassCard
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.files.CopyGlyph
 import de.mm20.launcher2.ui.launcher.search.files.rememberCopyFlash
 import de.mm20.launcher2.ui.launcher.search.files.typeIcon
-import de.mm20.launcher2.ui.component.LauncherCard
 import de.mm20.launcher2.ui.component.ShapedLauncherIcon
 import de.mm20.launcher2.ui.ktx.toPixels
 import de.mm20.launcher2.ui.theme.transparency.transparency
@@ -145,14 +145,11 @@ fun LazyListScope.TimezoneResultCard(
     if (result == null) return
     item(key = "timezone-result-${result.copyText}") {
         val context = LocalContext.current
-        LauncherCard(
+        SearchGlassCard(
             // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 8.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(
-                alpha = MaterialTheme.transparency.surface.coerceAtLeast(0.88f)
-            ),
         ) {
             Row(
                 modifier = Modifier
@@ -223,7 +220,7 @@ fun LazyListScope.TimezoneResultCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Copy",
+                        text = stringResource(R.string.search_inspect_copy),
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -239,14 +236,11 @@ fun LazyListScope.DateMathResultCard(
     if (result == null) return
     item(key = "date-math-result", contentType = "date-math-result") {
         val context = LocalContext.current
-        LauncherCard(
+        SearchGlassCard(
             // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 8.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(
-                alpha = MaterialTheme.transparency.surface.coerceAtLeast(0.88f)
-            ),
         ) {
             Row(
                 modifier = Modifier
@@ -322,7 +316,7 @@ fun LazyListScope.QuickContactsCard(
         val whatsAppIcon = remember {
             context.packageManager.getApplicationIconOrNull("com.whatsapp")
         }
-        LauncherCard(
+        SearchGlassCard(
             // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
@@ -341,7 +335,7 @@ fun LazyListScope.QuickContactsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                return@LauncherCard
+                return@SearchGlassCard
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -484,7 +478,7 @@ fun LazyListScope.RecentFilesCard(
     if (files.isEmpty() && !showEmptyState) return
     item(key = "recent-files-card") {
         val context = LocalContext.current
-        LauncherCard(
+        SearchGlassCard(
             // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
@@ -503,7 +497,7 @@ fun LazyListScope.RecentFilesCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                return@LauncherCard
+                return@SearchGlassCard
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -587,7 +581,7 @@ fun LazyListScope.RecentFilesCard(
                             CopyGlyph(
                                 copied = flash.copied,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                copiedTint = MaterialTheme.colorScheme.primary,
+                                copiedTint = deckColors().live,
                                 size = 18.dp,
                                 modifier = Modifier.semantics {
                                     contentDescription = copyLabel

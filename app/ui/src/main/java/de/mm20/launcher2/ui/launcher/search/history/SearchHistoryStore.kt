@@ -16,6 +16,9 @@ import kotlinx.serialization.builtins.serializer
 /**
  * The queries that last led somewhere, most recent first. A query used again moves to the front
  * instead of appearing twice, whatever its capitalisation.
+ *
+ * Only a query of at least [MinLength] characters is kept. Anything shorter is a fragment of a
+ * word, typed on the way to something else, and offering it again helps nobody.
  */
 class SearchHistoryStore(private val capacity: Int = DefaultCapacity) {
 
@@ -24,8 +27,8 @@ class SearchHistoryStore(private val capacity: Int = DefaultCapacity) {
 
     /** Returns true if [query] changed the history. */
     fun record(query: String): Boolean {
-        val clean = query.trim().replace(whitespace, " ")
-        if (clean.length < MinLength) return false
+        val clean = clean(query)
+        if (!isWorthKeeping(clean)) return false
         val next = (listOf(clean) + entries.filterNot { it.equals(clean, ignoreCase = true) }).take(capacity)
         if (next == entries) return false
         entries = next
@@ -36,19 +39,30 @@ class SearchHistoryStore(private val capacity: Int = DefaultCapacity) {
         entries = emptyList()
     }
 
-    /** Replaces the history with what was saved, cleaned up the way [record] would have. */
-    fun restore(saved: List<String>) {
+    /**
+     * Replaces the history with what was saved, cleaned up the way [record] would have: entries
+     * that are too short to keep, such as ones saved before [MinLength] was what it is, are dropped.
+     *
+     * Returns true if that changed anything, which means the saved copy should be written again.
+     */
+    fun restore(saved: List<String>): Boolean {
         entries = emptyList()
         saved.asReversed().forEach { record(it) }
+        return entries != saved
     }
 
     companion object {
         const val DefaultCapacity = 12
 
-        /** A single character is never worth offering again. */
-        const val MinLength = 2
+        /** One or two characters are the start of a word, never a search worth offering again. */
+        const val MinLength = 3
 
         private val whitespace = Regex("\\s+")
+
+        private fun clean(query: String): String = query.trim().replace(whitespace, " ")
+
+        /** Whether [query] would be kept by [record]. */
+        fun isWorthKeeping(query: String): Boolean = clean(query).length >= MinLength
     }
 }
 
@@ -64,6 +78,19 @@ object SearchHistoryRepository {
 
     private val _queries = MutableStateFlow<List<String>>(emptyList())
     val queries: StateFlow<List<String>> = _queries.asStateFlow()
+
+    /**
+     * What is typed in Search at the moment. It is only a draft: it becomes history when
+     * [commitDraft] says it led somewhere, and never just because the screen was left.
+     */
+    @Volatile
+    var draft: String = ""
+
+    /** Records [draft]. Called when a result was opened, by whatever opened it. */
+    fun commitDraft(context: Context) {
+        val query = draft
+        if (SearchHistoryStore.isWorthKeeping(query)) record(context, query)
+    }
 
     fun ensureLoaded(context: Context) {
         val appContext = context.applicationContext
@@ -91,9 +118,11 @@ object SearchHistoryRepository {
     private fun load(context: Context): Boolean {
         if (loaded) return true
         if (!file.isAvailable(context)) return false
-        store.restore(file.read(context).orEmpty())
+        val pruned = store.restore(file.read(context).orEmpty())
         loaded = true
         _queries.value = store.entries
+        // What was dropped on the way in is dropped from the file too.
+        if (pruned) file.write(context, store.entries)
         return true
     }
 

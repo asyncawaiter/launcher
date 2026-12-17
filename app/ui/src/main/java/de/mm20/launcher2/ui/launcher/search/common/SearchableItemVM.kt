@@ -31,6 +31,7 @@ import de.mm20.launcher2.services.favorites.FavoritesService
 import de.mm20.launcher2.services.tags.TagsService
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.search.ListItemViewModel
+import de.mm20.launcher2.ui.launcher.search.history.SearchHistoryRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,6 +149,8 @@ class SearchableItemVM : ListItemViewModel(), KoinComponent {
         val bundle = options.toBundle()
         if (searchable.launch(context, bundle)) {
             reportUsage(searchable)
+            // Whatever was typed to find it led here, so it is worth offering again.
+            SearchHistoryRepository.commitDraft(context)
             return true
         } else if (searchable is Application || searchable is AppShortcut) {
             favoritesService.reset(searchable)
@@ -178,6 +181,7 @@ class SearchableItemVM : ListItemViewModel(), KoinComponent {
     fun launchChild(context: Context, child: SavableSearchable) {
         if (child.launch(context, null)) {
             reportUsage(child)
+            SearchHistoryRepository.commitDraft(context)
         }
     }
 

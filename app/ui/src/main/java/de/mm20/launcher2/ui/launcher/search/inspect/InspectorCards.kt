@@ -261,7 +261,7 @@ private fun InlineReply(
                         .padding(vertical = 10.dp),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.content),
                     maxLines = 4,
-                    cursorBrush = SolidColor(colors.accent),
+                    cursorBrush = SolidColor(colors.signal),
                     keyboardOptions = KeyboardOptions(
                         imeAction = ImeAction.Send,
                         capitalization = KeyboardCapitalization.Sentences,

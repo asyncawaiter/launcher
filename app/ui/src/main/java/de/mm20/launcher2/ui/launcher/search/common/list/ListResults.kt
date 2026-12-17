@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,6 +22,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.search.SavableSearchable
 import de.mm20.launcher2.ui.ktx.animateShapeAsState
+import de.mm20.launcher2.ui.launcher.search.deck.LocalSearchGlass
+import de.mm20.launcher2.ui.launcher.search.deck.glassSlice
 import de.mm20.launcher2.ui.layout.BottomReversed
 import de.mm20.launcher2.ui.theme.transparency.transparency
 
@@ -87,6 +90,16 @@ fun <T : SavableSearchable> LazyListScope.ListResults(
     }
 }
 
+/** Rows of one glass card meet flush, with no corner of their own where they touch. */
+private val SquareCorners = RoundedCornerShape(0.dp)
+
+/**
+ * One row of a card that is laid out as several list items.
+ *
+ * In Search the rows of a card are one sheet of glass: they meet flush, the card's rim runs around
+ * all of them together, and a hairline separates one from the next. A row that is opened lifts out
+ * as a card of its own. Everywhere else rows keep the theme's look, a small gap apart.
+ */
 @Composable
 fun LazyItemScope.ListItemSurface(
     isFirst: Boolean = false,
@@ -106,15 +119,19 @@ fun LazyItemScope.ListItemSurface(
     }
 
 
+    val glass = LocalSearchGlass.current
+    val rowGap = if (glass != null) 0.dp else 1.dp
+    val innerShape = if (glass != null) SquareCorners else MaterialTheme.shapes.extraSmall
+
     val padding by transition.animateDp {
-        if (it) 8.dp else 1.dp
+        if (it) 8.dp else rowGap
     }
 
     val shape by animateShapeAsState(
         if (isExpanded) MaterialTheme.shapes.medium
-        else if (!isFirst && !isLast && !isAfterExpanded && !isBeforeExpanded) MaterialTheme.shapes.extraSmall
+        else if (!isFirst && !isLast && !isAfterExpanded && !isBeforeExpanded) innerShape
         else {
-            val xs = MaterialTheme.shapes.extraSmall
+            val xs = innerShape
             val md = MaterialTheme.shapes.medium
             if (reverse) {
                 xs.copy(
@@ -158,11 +175,28 @@ fun LazyItemScope.ListItemSurface(
             )
     }
 
+    // Which of the row's two edges is an outer edge of its card. Laid out in reverse, the first
+    // row is the one at the bottom.
+    val leadsCard = isFirst || isAfterExpanded || isExpanded
+    val endsCard = isLast || isBeforeExpanded || isExpanded
+
     Column(
         modifier = modifier
             .animateItem()
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface.copy(backgroundAlpha)),
+            .background(MaterialTheme.colorScheme.surface.copy(backgroundAlpha))
+            .then(
+                if (glass != null) {
+                    Modifier.glassSlice(
+                        glass = glass,
+                        shape = shape,
+                        topIsEdge = if (reverse) endsCard else leadsCard,
+                        bottomIsEdge = if (reverse) leadsCard else endsCard,
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         verticalArrangement = if (reverse) Arrangement.BottomReversed else Arrangement.Top
     ) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {

@@ -33,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -87,6 +89,7 @@ import kotlin.math.pow
 
 
 /**
+ * @param labelColor the colour of the name under the icon, or unspecified for the theme's own.
  * @param iconPadding the air kept around the icon on every side. A strip that has to stay short
  * gives up some of it.
  */
@@ -98,6 +101,7 @@ fun GridItem(
     labelMaxLines: Int = 1,
     highlight: Boolean = false,
     labelStyle: TextStyle? = null,
+    labelColor: Color = Color.Unspecified,
     iconPadding: Dp = 4.dp,
 ) {
     val viewModel: SearchableItemVM = listItemViewModel(key = "search-${item.key}")
@@ -211,7 +215,7 @@ fun GridItem(
                 style = labelStyle ?: MaterialTheme.typography.bodySmall,
                 maxLines = labelMaxLines,
                 overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = if (labelColor.isSpecified) labelColor else MaterialTheme.colorScheme.onBackground,
             )
         }
     }

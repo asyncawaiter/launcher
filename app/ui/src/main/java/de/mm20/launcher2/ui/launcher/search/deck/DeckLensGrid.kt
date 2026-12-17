@@ -48,17 +48,17 @@ import de.mm20.launcher2.ui.launcher.search.lens.SearchScope
 import de.mm20.launcher2.ui.launcher.search.lens.iconRes
 import de.mm20.launcher2.ui.launcher.search.lens.labelRes
 
-private val PillShape = RoundedCornerShape(11.dp)
-private val CoverLensHeight = 42.dp
-private val UnfoldedLensHeight = 40.dp
+private val PillShape = RoundedCornerShape(12.dp)
+private val CoverLensHeight = 44.dp
+private val UnfoldedLensHeight = 38.dp
 
 /** A lens with nothing for the query steps back, but stays readable and tappable. */
 private const val EmptyLensAlpha = 0.40f
 
 /**
- * All eight lenses in a single borderless 42dp strip for the cover screen — zero progressive
- * disclosure and half the height of a 2-row grid. Only the active lens gets an accent pill;
- * tapping it again returns to All.
+ * All eight lenses in a single 44dp strip for the cover screen: every one always visible, none
+ * cut short. The active lens is a pill of white glass with white content; the others sit back in
+ * a muted grey, so which one is on reads at once. Tapping the active lens again returns to All.
  */
 @Composable
 internal fun DeckLensGrid(
@@ -143,7 +143,7 @@ private fun CoverLensSegment(
                 Icon(
                     painter = painterResource(lens.iconRes),
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(17.dp),
                     tint = iconTint,
                 )
                 if (showsCount(count, hasQuery)) {
@@ -153,15 +153,16 @@ private fun CoverLensSegment(
                         colors = colors,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .hangOffCorner(gap = 1.dp, rise = 5.dp),
+                            .hangOffCorner(gap = 1.dp, rise = 4.dp),
                     )
                 }
             }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = stringResource(lens.labelRes),
-                fontSize = 10.sp,
-                lineHeight = 11.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
+                letterSpacing = 0.15.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = textColor,
                 maxLines = 1,
@@ -172,7 +173,8 @@ private fun CoverLensSegment(
 }
 
 /**
- * All, the eight lenses and both modifiers in one sleek borderless row, for the unfolded screen.
+ * All, the eight lenses and both modifiers in one row, for the unfolded screen. The lenses speak
+ * the same language as on the cover: white glass for the one that is picked.
  */
 @Composable
 internal fun DeckLensRow(
@@ -222,6 +224,7 @@ internal fun DeckLensRow(
             icon = R.drawable.public_20px,
             label = stringResource(R.string.search_deck_online),
             checked = scope.online,
+            tone = colors.signal,
             colors = colors,
             onToggle = onToggleOnline,
             modifier = Modifier.weight(0.95f),
@@ -230,6 +233,7 @@ internal fun DeckLensRow(
             icon = if (scope.hidden) R.drawable.visibility_20px else R.drawable.visibility_off_20px,
             label = stringResource(R.string.search_deck_hidden),
             checked = scope.hidden,
+            tone = colors.content,
             colors = colors,
             onToggle = onToggleHidden,
             modifier = Modifier.weight(1f),
@@ -271,13 +275,14 @@ private fun UnfoldedLensSegment(
             Icon(
                 painter = painterResource(lens.iconRes),
                 contentDescription = null,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(16.dp),
                 tint = tint,
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 text = stringResource(lens.labelRes),
                 fontSize = 12.sp,
+                letterSpacing = 0.1.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) colors.content else colors.contentMuted,
                 maxLines = 1,
@@ -332,25 +337,28 @@ private fun Modifier.hangOffCorner(gap: Dp, rise: Dp): Modifier = layout { measu
     layout(0, 0) { placeable.placeRelative(gap.roundToPx(), -rise.roundToPx()) }
 }
 
+/**
+ * Online or Hidden on the unfolded screen. On, it is its glyph in [tone] inside a whisper-thin
+ * ring of the same colour: lit, never filled, and not to be mistaken for the lens that is picked.
+ */
 @Composable
 private fun ModifierSegment(
     @DrawableRes icon: Int,
     label: String,
     checked: Boolean,
+    tone: Color,
     colors: DeckColors,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // On is a raised tile with the icon in the accent colour: clearly lit, never a solid slab,
-    // and not to be mistaken for the selected lens, which has the accent tint and border.
-    val background by animateColorAsState(if (checked) colors.tile else Color.Transparent, tween(90))
-    val iconTint by animateColorAsState(if (checked) colors.accent else colors.contentMuted, tween(90))
+    val ring by animateColorAsState(if (checked) tone.copy(alpha = 0.34f) else Color.Transparent, tween(120))
+    val iconTint by animateColorAsState(if (checked) tone else colors.contentMuted, tween(120))
     val content = if (checked) colors.content else colors.contentMuted
     Row(
         modifier = modifier
             .height(UnfoldedLensHeight)
             .clip(PillShape)
-            .background(background)
+            .border(BorderStroke(0.75.dp, ring), PillShape)
             .toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
             .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.Center,
@@ -359,14 +367,15 @@ private fun ModifierSegment(
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(16.dp),
             tint = iconTint,
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             text = label,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.1.sp,
+            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
             color = content,
             maxLines = 1,
             softWrap = false,

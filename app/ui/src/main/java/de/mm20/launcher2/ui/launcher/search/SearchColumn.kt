@@ -237,8 +237,8 @@ private fun SearchPanes(
     }
     // Text messages and the call log are granted from a system dialog or from Settings.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshAccess() }
-    // Leaving the launcher with something typed means a result was opened: worth remembering.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.recordQuery() }
+    // A query is remembered where it leads somewhere (a result opened, a target sent to, a jot
+    // saved), never here on the way out: locking the screen mid-word is not a search.
 
     var smsOfferDismissed by remember { mutableStateOf(SearchOptIn.SmsCodes.isDismissed(context)) }
     var callsOfferDismissed by remember { mutableStateOf(SearchOptIn.CallLog.isDismissed(context)) }

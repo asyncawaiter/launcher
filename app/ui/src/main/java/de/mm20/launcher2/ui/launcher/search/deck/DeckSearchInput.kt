@@ -1,8 +1,10 @@
 package de.mm20.launcher2.ui.launcher.search.deck
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -37,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.annotation.DrawableRes
 import de.mm20.launcher2.ui.R
 
@@ -65,9 +69,13 @@ internal class ReplyField(
     val onCancel: () -> Unit,
 )
 
+/** The command pill is this tall, and a full pill: its corner is half of that. */
+private val FieldHeight = 48.dp
+private val FieldShape = RoundedCornerShape(24.dp)
+
 /**
- * The search field docked at the bottom of Search, with room on its trailing edge for the
- * always-visible toggles.
+ * The command pill at the top of Search: frosted glass with a hairline that brightens while the
+ * cursor is in it, and room on its trailing edge for the always-visible toggles.
  *
  * While [reply] is set it is a reply box: a pill names who is being answered and cancels on tap,
  * the keyboard writes prose, and Enter or Send sends.
@@ -109,26 +117,35 @@ internal fun DeckSearchInput(
         field = TextFieldValue(text, TextRange(text.length))
     }
 
-    val shape = RoundedCornerShape(16.dp)
+    var hasFocus by remember { mutableStateOf(false) }
+    val rim by animateColorAsState(if (hasFocus) colors.fieldBorderFocused else colors.fieldBorder, tween(140))
+    val glyph by animateColorAsState(if (hasFocus) colors.content else colors.contentMuted, tween(140))
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.1.sp,
+    )
     Row(
         modifier = modifier
-            .height(46.dp)
-            .clip(shape)
+            .height(FieldHeight)
+            .clip(FieldShape)
             .background(colors.field)
-            .padding(start = if (replying) 6.dp else 12.dp, end = 4.dp),
+            .border(0.75.dp, rim, FieldShape)
+            // A reply's pill sits the same 7dp from the field's edge on every side it touches.
+            .padding(start = if (replying) 7.dp else 16.dp, end = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (reply != null) {
             ReplyPill(title = reply.title, colors = colors, onCancel = reply.onCancel)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(9.dp))
         } else {
             Icon(
                 painter = painterResource(leadingIcon),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
-                tint = colors.contentMuted,
+                tint = glyph,
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(11.dp))
         }
         Box(
             modifier = Modifier.weight(1f),
@@ -137,8 +154,8 @@ internal fun DeckSearchInput(
             if (field.text.isEmpty()) {
                 Text(
                     text = if (replying) stringResource(R.string.search_reply_hint) else hint,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.contentMuted,
+                    style = textStyle,
+                    color = colors.contentFaint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -153,10 +170,13 @@ internal fun DeckSearchInput(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)
-                    .onFocusChanged { if (it.isFocused) onFocused() },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.content),
+                    .onFocusChanged {
+                        hasFocus = it.isFocused
+                        if (it.isFocused) onFocused()
+                    },
+                textStyle = textStyle.copy(color = colors.content),
                 singleLine = true,
-                cursorBrush = SolidColor(colors.accent),
+                cursorBrush = SolidColor(colors.signal),
                 keyboardOptions = if (replying) {
                     KeyboardOptions(
                         imeAction = ImeAction.Send,
@@ -206,10 +226,10 @@ private fun ReplyPill(
     colors: DeckColors,
     onCancel: () -> Unit,
 ) {
-    val pill = RoundedCornerShape(12.dp)
+    val pill = RoundedCornerShape(17.dp)
     Box(
         modifier = Modifier
-            .height(46.dp)
+            .height(FieldHeight)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -224,7 +244,8 @@ private fun ReplyPill(
                 .height(34.dp)
                 .clip(pill)
                 .background(colors.accentTile)
-                .padding(start = 10.dp, end = 6.dp),
+                .border(0.75.dp, colors.accentBorder, pill)
+                .padding(start = 11.dp, end = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -284,9 +305,11 @@ internal fun DeckIconButton(
 }
 
 /**
- * Compact icon toggle that lives inside the search field on the cover screen. On, the icon takes
- * the accent colour on a faint tint of it, so its state reads at a glance without a solid disc of
- * colour sitting in the dark field.
+ * A bare icon toggle that lives inside the command pill on the cover screen. Off, it is a quiet
+ * glyph. On, the glyph takes [tone] and a small dot of it appears underneath: the state reads at a
+ * glance, and no disc of colour ever sits in the field.
+ *
+ * @param tone the colour of the glyph and its dot while the toggle is on.
  */
 @Composable
 internal fun DeckIconToggle(
@@ -296,13 +319,13 @@ internal fun DeckIconToggle(
     stateDescription: String,
     colors: DeckColors,
     onToggle: () -> Unit,
+    tone: Color = colors.signal,
 ) {
-    val background by animateColorAsState(if (checked) colors.accentTile else Color.Transparent, tween(90))
-    val tint by animateColorAsState(if (checked) colors.accent else colors.contentMuted, tween(90))
+    val tint by animateColorAsState(if (checked) tone else colors.contentMuted, tween(120))
+    val lit by animateFloatAsState(if (checked) 1f else 0f, tween(140))
     Box(
         modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
+            .size(width = 40.dp, height = FieldHeight)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -312,19 +335,23 @@ internal fun DeckIconToggle(
             .semantics { this.stateDescription = stateDescription },
         contentAlignment = Alignment.Center,
     ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = label,
+            modifier = Modifier.size(19.dp),
+            tint = tint,
+        )
         Box(
             modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(background),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = label,
-                modifier = Modifier.size(18.dp),
-                tint = tint,
-            )
-        }
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 7.dp)
+                .size(4.dp)
+                .graphicsLayer {
+                    alpha = lit
+                    scaleX = lit
+                    scaleY = lit
+                }
+                .background(tone, CircleShape),
+        )
     }
 }

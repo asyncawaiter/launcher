@@ -30,6 +30,7 @@ import de.mm20.launcher2.ui.launcher.jot.JotAlertTier
 import de.mm20.launcher2.ui.launcher.jot.JotTask
 import de.mm20.launcher2.ui.launcher.jot.JotTimeParser
 import de.mm20.launcher2.ui.launcher.jot.icon
+import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.common.ShowAllButton
 import de.mm20.launcher2.ui.launcher.search.results.CardRows
@@ -118,7 +119,8 @@ internal fun JotRow(
                 contentDescription = stringResource(
                     if (task.isCompleted) R.string.search_jot_reopen else R.string.search_jot_done
                 ),
-                tint = if (task.isCompleted) MaterialTheme.colorScheme.primary else muted,
+                // Done is said in the one colour that means done.
+                tint = if (task.isCompleted) deckColors().live else muted,
             )
         }
         Column(
@@ -220,11 +222,7 @@ internal fun SaveJotRow(
         highlight = highlight,
         onClick = onSave,
         leading = {
-            RowIcon(
-                icon = R.drawable.add_24px,
-                background = MaterialTheme.colorScheme.primaryContainer,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            RowIcon(icon = R.drawable.add_24px)
         },
     )
 }

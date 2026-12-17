@@ -10,11 +10,24 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.search.SavableSearchable
 import de.mm20.launcher2.ui.ktx.withCorners
+import de.mm20.launcher2.ui.launcher.search.deck.LocalSearchGlass
+import de.mm20.launcher2.ui.launcher.search.deck.glassSlice
 import de.mm20.launcher2.ui.theme.transparency.transparency
 import kotlin.math.ceil
+
+/**
+ * In Search, the rim of the glass card this slice of a grid belongs to. Rows of icons need no
+ * hairline between them, so only the rim is drawn. Nothing at all outside Search.
+ */
+@Composable
+private fun Modifier.gridSlice(shape: Shape, topIsEdge: Boolean, bottomIsEdge: Boolean): Modifier {
+    val glass = LocalSearchGlass.current ?: return this
+    return glassSlice(glass = glass, shape = shape, topIsEdge = topIsEdge, bottomIsEdge = bottomIsEdge, hairline = false)
+}
 
 fun <T : SavableSearchable> LazyListScope.GridResults(
     key: String,
@@ -32,6 +45,12 @@ fun <T : SavableSearchable> LazyListScope.GridResults(
         ) {
             val isTop = !reverse || items.isEmpty() && after == null
             val isBottom = reverse || items.isEmpty() && after == null
+            val shape = MaterialTheme.shapes.medium.withCorners(
+                topStart = isTop,
+                topEnd = isTop,
+                bottomEnd = isBottom,
+                bottomStart = isBottom,
+            )
             Box(
                 modifier = Modifier
                     .padding(
@@ -40,13 +59,9 @@ fun <T : SavableSearchable> LazyListScope.GridResults(
                     )
                     .background(
                         MaterialTheme.colorScheme.surface.copy(alpha = MaterialTheme.transparency.surface),
-                        MaterialTheme.shapes.medium.withCorners(
-                            topStart = isTop,
-                            topEnd = isTop,
-                            bottomEnd = isBottom,
-                            bottomStart = isBottom,
-                        )
+                        shape,
                     )
+                    .gridSlice(shape, topIsEdge = isTop, bottomIsEdge = isBottom)
             ) {
                 before()
             }
@@ -66,6 +81,14 @@ fun <T : SavableSearchable> LazyListScope.GridResults(
         val isLast = it == rows - 1 && after == null
         val isTopRow = if (reverse) it == rows - 1 else it == 0
         val isBottomRow = if (reverse) it == 0 else it == rows - 1
+        val roundTop = isFirst && !reverse || isLast && reverse
+        val roundBottom = isLast && !reverse || isFirst && reverse
+        val shape = MaterialTheme.shapes.medium.withCorners(
+            topStart = roundTop,
+            topEnd = roundTop,
+            bottomEnd = roundBottom,
+            bottomStart = roundBottom,
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -75,13 +98,9 @@ fun <T : SavableSearchable> LazyListScope.GridResults(
                 )
                 .background(
                     MaterialTheme.colorScheme.surface.copy(alpha = MaterialTheme.transparency.surface),
-                    MaterialTheme.shapes.medium.withCorners(
-                        topStart = isFirst && !reverse || isLast && reverse,
-                        topEnd = isFirst && !reverse || isLast && reverse,
-                        bottomEnd = isLast && !reverse || isFirst && reverse,
-                        bottomStart = isLast && !reverse || isFirst && reverse,
-                    )
+                    shape,
                 )
+                .gridSlice(shape, topIsEdge = roundTop, bottomIsEdge = roundBottom)
                 .padding(
                     top = if (isTopRow) 8.dp else 0.dp,
                     bottom = if (isBottomRow) 8.dp else 0.dp,
@@ -115,6 +134,12 @@ fun <T : SavableSearchable> LazyListScope.GridResults(
         ) {
             val isTop = reverse || items.isEmpty() && before == null
             val isBottom = !reverse || items.isEmpty() && before == null
+            val shape = MaterialTheme.shapes.medium.withCorners(
+                topStart = isTop,
+                topEnd = isTop,
+                bottomEnd = isBottom,
+                bottomStart = isBottom,
+            )
             Box(
                 modifier = Modifier
                     .padding(
@@ -123,13 +148,9 @@ fun <T : SavableSearchable> LazyListScope.GridResults(
                     )
                     .background(
                         MaterialTheme.colorScheme.surface.copy(alpha = MaterialTheme.transparency.surface),
-                        MaterialTheme.shapes.medium.withCorners(
-                            topStart = isTop,
-                            topEnd = isTop,
-                            bottomEnd = isBottom,
-                            bottomStart = isBottom,
-                        )
+                        shape,
                     )
+                    .gridSlice(shape, topIsEdge = isTop, bottomIsEdge = isBottom)
             ) {
                 after()
             }

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -46,12 +45,14 @@ import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.ui.launcher.search.deck.DeckColors
 import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
+import de.mm20.launcher2.ui.launcher.search.deck.searchGlass
 
 /** The deck's palette, handed down so every part of the pane is cut from the same glass. */
 internal val LocalPaneColors = compositionLocalOf<DeckColors> { error("No pane colours provided") }
 
-private val TileShape = RoundedCornerShape(16.dp)
+private val TileShape = RoundedCornerShape(14.dp)
 private val PillShape = RoundedCornerShape(14.dp)
+private val BadgeShape = RoundedCornerShape(16.dp)
 
 /**
  * The right-hand pane of unfolded Search: one tall sheet of the deck's smoked glass that scrolls
@@ -66,8 +67,6 @@ internal fun PaneSurface(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = deckColors()
-    // Rounded like the cards of the list, whatever shape the theme gives them.
-    val shape = MaterialTheme.shapes.medium
     CompositionLocalProvider(
         LocalPaneColors provides colors,
         LocalContentColor provides colors.content,
@@ -75,11 +74,9 @@ internal fun PaneSurface(
         key(scrollKey) {
             Column(
                 modifier = modifier
-                    .clip(shape)
-                    // The same surface as the cards of the list beside it, so the two panes
-                    // read as one sheet.
-                    .background(if (colors.isDark) colors.card else colors.background.copy(alpha = 0.94f))
-                    .border(BorderStroke(0.5.dp, colors.tileBorder), shape)
+                    // The very card the list beside it is made of: same glass, same corner, same
+                    // rim, so the two panes read as one sheet.
+                    .searchGlass()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -113,9 +110,8 @@ internal fun PaneHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = overline,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.accent,
+                style = DeckEyebrowStyle,
+                color = colors.contentFaint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -141,15 +137,16 @@ internal fun PaneHeader(
     }
 }
 
-/** A round badge for a header that has no picture of its own. */
+/** A badge of the deck's glass for a header that has no picture of its own. */
 @Composable
 internal fun PaneBadge(@DrawableRes icon: Int, modifier: Modifier = Modifier) {
     val colors = LocalPaneColors.current
     Box(
         modifier = modifier
             .size(52.dp)
-            .clip(CircleShape)
-            .background(colors.accentTile),
+            .clip(BadgeShape)
+            .background(colors.tile)
+            .border(BorderStroke(0.5.dp, colors.tileBorder), BadgeShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -226,7 +223,8 @@ internal fun PaneActions(
 /**
  * One thing the pane can do, as a 48dp pill with its name written out.
  *
- * @param primary the action a tap on the row itself would run.
+ * @param primary the action a tap on the row itself would run. It is the one solid pill in the
+ * pane; every other action is glass.
  */
 @Composable
 internal fun PaneAction(
@@ -243,27 +241,24 @@ internal fun PaneAction(
         modifier = modifier
             .height(48.dp)
             .clip(PillShape)
-            .background(if (primary) colors.accentTile else colors.tile)
-            .border(
-                BorderStroke(if (primary) 1.dp else 0.5.dp, if (primary) colors.accentBorder else colors.tileBorder),
-                PillShape,
-            )
+            .background(if (primary) colors.cta.copy(alpha = alpha) else colors.tile)
+            .then(if (primary) Modifier else Modifier.border(BorderStroke(0.5.dp, colors.tileBorder), PillShape))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (primary) 16.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
             modifier = Modifier.size(19.dp),
-            tint = (if (primary) colors.accent else colors.contentMuted).copy(alpha = alpha),
+            tint = if (primary) colors.onCta else colors.contentMuted.copy(alpha = alpha),
         )
         Spacer(Modifier.width(8.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = colors.content.copy(alpha = alpha),
+            color = if (primary) colors.onCta else colors.content.copy(alpha = alpha),
             maxLines = 1,
             softWrap = false,
         )

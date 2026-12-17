@@ -2,12 +2,14 @@ package de.mm20.launcher2.ui.launcher.search.results
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.SpanStyle
@@ -17,8 +19,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,7 +39,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,9 +54,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +79,7 @@ import de.mm20.launcher2.ui.launcher.search.command.SystemToggleEngine
 import de.mm20.launcher2.ui.launcher.search.command.ToggleStatus
 import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
 import de.mm20.launcher2.ui.launcher.search.common.list.ListItemSurface
+import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 
 /**
  * Marks the one row Enter runs. Wherever this badge is drawn, pressing Enter does what tapping
@@ -126,25 +134,35 @@ fun LazyListScope.CardRows(
     }
 }
 
-/** The fill behind the row Enter runs. Deep enough to read on a dark card, never a grey slab. */
-internal const val EnterHighlightAlpha = 0.14f
+/** The fill behind the row Enter runs: a lift on the dark glass, a tint of the accent in the light. */
+private const val EnterLiftAlpha = 0.06f
+private const val EnterTintAlpha = 0.14f
 
 /**
- * Marks the row Enter runs: a tint of the accent colour, and a bar of it down the leading edge.
- * Both fade, so the mark slides from row to row as the best result changes.
+ * Marks the row Enter runs: the row is lifted a shade, and a short rounded bar in the signal
+ * colour floats beside its leading edge, clear of the card's corner. Both fade, so the mark slides
+ * from row to row as the best result changes.
  */
 @Composable
 internal fun Modifier.enterHighlight(highlight: Boolean): Modifier {
-    val accent = MaterialTheme.colorScheme.primary
+    val colors = deckColors()
+    val fill = if (colors.isDark) Color.White.copy(alpha = EnterLiftAlpha) else colors.accent.copy(alpha = EnterTintAlpha)
+    val bar = colors.signal
     val strength by animateFloatAsState(if (highlight) 1f else 0f, label = "enter highlight")
     return drawBehind {
         if (strength <= 0f) return@drawBehind
-        drawRect(accent.copy(alpha = EnterHighlightAlpha * strength))
-        val bar = 2.dp.toPx()
-        drawRect(
-            color = accent.copy(alpha = strength),
-            topLeft = if (layoutDirection == LayoutDirection.Rtl) Offset(size.width - bar, 0f) else Offset.Zero,
-            size = Size(bar, size.height),
+        drawRect(fill.copy(alpha = fill.alpha * strength))
+        val width = 3.dp.toPx()
+        val gap = 3.dp.toPx()
+        val inset = 11.dp.toPx().coerceAtMost(size.height / 4f)
+        drawRoundRect(
+            color = bar.copy(alpha = strength),
+            topLeft = Offset(
+                x = if (layoutDirection == LayoutDirection.Rtl) size.width - gap - width else gap,
+                y = inset,
+            ),
+            size = Size(width, size.height - inset * 2),
+            cornerRadius = CornerRadius(width / 2f),
         )
     }
 }
@@ -233,41 +251,80 @@ internal val HitRowMinHeight = 50.dp
 internal val HitTitleStyle = TextStyle(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
 internal val HitMetaStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
 
-/** A text button small enough for a [HitRow]: Allow, Join, a code to copy. */
+private val HitButtonStyle = TextStyle(
+    fontSize = 13.5.sp,
+    lineHeight = 17.sp,
+    fontWeight = FontWeight.SemiBold,
+    letterSpacing = 0.1.sp,
+)
+
+/**
+ * A pill button small enough for a [HitRow]: Allow, Join, a code to copy. It is a full pill,
+ * [height] tall.
+ *
+ * @param primary the one thing its row is there for, such as joining the meeting that is on now.
+ * It is then solid and high-contrast, white with dark text on the dark glass. Otherwise it is
+ * white glass with a hairline, which is how a row offers something without shouting.
+ */
 @Composable
 internal fun HitRowButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    height: Dp = 32.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
-    FilledTonalButton(
-        onClick = onClick,
+    val colors = deckColors()
+    val shape = RoundedCornerShape(height / 2)
+    Row(
         modifier = modifier
             .padding(end = 6.dp)
-            .height(32.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        content = content,
-    )
+            .height(height)
+            .clip(shape)
+            .background(if (primary) colors.cta else colors.accentTile)
+            .then(if (primary) Modifier else Modifier.border(BorderStroke(0.75.dp, colors.accentBorder), shape))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = if (primary) 16.dp else 13.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides if (primary) colors.onCta else colors.content) {
+            ProvideTextStyle(HitButtonStyle) { content() }
+        }
+    }
 }
 
+/**
+ * The icon of a row that has no picture of its own: a small tile of the deck's glass with a
+ * hairline around it and the glyph in [tint]. It is neutral unless a row gives it a colour that
+ * means something.
+ *
+ * @param fill what the tile is filled with, for a row whose state the tile should carry.
+ */
 @Composable
 internal fun RowIcon(
     @DrawableRes icon: Int,
-    background: Color = MaterialTheme.colorScheme.secondaryContainer,
-    tint: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    modifier: Modifier = Modifier,
+    size: Dp = 32.dp,
+    tint: Color = Color.Unspecified,
+    fill: Color = Color.Unspecified,
+    rim: Color = Color.Unspecified,
 ) {
+    val colors = deckColors()
+    val shape = RoundedCornerShape(size * 0.31f)
     Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(background),
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(if (fill.isSpecified) fill else colors.tile)
+            .border(BorderStroke(0.5.dp, if (rim.isSpecified) rim else colors.tileBorder), shape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            modifier = Modifier.size(17.dp),
-            tint = tint,
+            modifier = Modifier.size(size * 0.53f),
+            tint = if (tint.isSpecified) tint else colors.content,
         )
     }
 }
@@ -352,13 +409,11 @@ internal fun AlertIcon(item: NotificationAlertItem, modifier: Modifier = Modifie
     val context = LocalContext.current
     val notification = item.notification
     if (notification == null) {
-        Box(modifier) {
-            RowIcon(
-                icon = if (item.source == AlertSource.Sms) R.drawable.sms_24px else R.drawable.history_24px,
-                background = MaterialTheme.colorScheme.surfaceContainerHighest,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        RowIcon(
+            icon = if (item.source == AlertSource.Sms) R.drawable.sms_24px else R.drawable.history_24px,
+            modifier = modifier,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         return
     }
     val icon = remember(notification.smallIcon) { notification.smallIcon?.loadDrawable(context) }
@@ -477,11 +532,19 @@ internal fun CommandRow(
         onClick = onClick,
         onLongClick = onLongClick,
         leading = {
-            RowIcon(
-                icon = command.iconRes,
-                background = MaterialTheme.colorScheme.primaryContainer,
-                tint = if (unspecifiedTint) Color.Unspecified else MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            if (unspecifiedTint) {
+                // A target with its own colours, such as Google's G, keeps them.
+                Icon(
+                    painter = painterResource(command.iconRes),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(4.dp)
+                        .size(24.dp),
+                    tint = Color.Unspecified,
+                )
+            } else {
+                RowIcon(icon = command.iconRes)
+            }
         },
         trailing = {
             Icon(

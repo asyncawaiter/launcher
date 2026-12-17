@@ -2,6 +2,7 @@ package de.mm20.launcher2.ui.launcher.drawer
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.profiles.Profile
 import de.mm20.launcher2.search.Tag
 import de.mm20.launcher2.ui.R
@@ -50,13 +51,14 @@ import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 /** The header is one row from this width on: the search pill, the filters, then the profiles. */
 private val SingleRowMinWidth = 680.dp
 
-private val SearchPillHeight = 42.dp
-private val SearchPillShape = RoundedCornerShape(14.dp)
+/** The same command pill that heads Search: as tall, as round, with the same hairline. */
+private val SearchPillHeight = 48.dp
+private val SearchPillShape = RoundedCornerShape(24.dp)
 private val PillGap = 6.dp
 
 /**
  * The top of the app drawer, docked under the status bar on the same obsidian glass as the header
- * of Search, with the same hairline under it.
+ * of Search, and finished with the same single hairline along its bottom edge.
  *
  * On the cover screen it is two rows: the way into Search and the edit button, then the filters.
  * Unfolded there is room for all of it on one.
@@ -148,8 +150,8 @@ internal fun AppDrawerHeader(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SearchJumpPill(
@@ -171,7 +173,12 @@ internal fun AppDrawerHeader(
                 }
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+        Spacer(
+            Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(colors.headerEdge)
+        )
     }
 }
 
@@ -190,12 +197,13 @@ private fun SearchJumpPill(
             .height(SearchPillHeight)
             .clip(SearchPillShape)
             .background(colors.field)
+            .border(0.75.dp, colors.fieldBorder, SearchPillShape)
             .clickable(
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.app_drawer_open_search),
                 onClick = onClick,
             )
-            .padding(start = 12.dp, end = 12.dp),
+            .padding(start = 16.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -204,18 +212,22 @@ private fun SearchJumpPill(
             modifier = Modifier.size(20.dp),
             tint = colors.contentMuted,
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(11.dp))
         Text(
             text = stringResource(R.string.app_drawer_search_hint),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.contentMuted,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                letterSpacing = 0.1.sp,
+            ),
+            color = colors.contentFaint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** A quiet icon in a 42dp target, the height of the search pill beside it. */
+/** A quiet icon in a round target, the height of the search pill beside it. */
 @Composable
 private fun HeaderIconButton(
     @DrawableRes icon: Int,

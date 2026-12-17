@@ -36,6 +36,7 @@ import de.mm20.launcher2.ui.launcher.search.deck.ClipKind
 import de.mm20.launcher2.ui.launcher.search.deck.rememberClipboardPeek
 import de.mm20.launcher2.ui.launcher.search.files.RecentFilesStrip
 import de.mm20.launcher2.ui.launcher.search.files.RecentStripFiles
+import de.mm20.launcher2.ui.launcher.search.files.RecentTileUnfolded
 import de.mm20.launcher2.ui.launcher.search.jots.JotRow
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
@@ -123,7 +124,7 @@ internal fun NowDashboard(
 
         if (files.isNotEmpty()) {
             PaneSection(title = stringResource(R.string.search_recent_strip_title)) {
-                RecentFilesStrip(files = files.take(RecentStripFiles), tile = 88.dp)
+                RecentFilesStrip(files = files.take(RecentStripFiles), tile = RecentTileUnfolded)
             }
         }
 
@@ -160,7 +161,7 @@ internal fun NowDashboard(
                             .clickable(role = Role.Button) { viewModel.clearRecentQueries() }
                             .padding(horizontal = 12.dp, vertical = 14.dp),
                         style = MaterialTheme.typography.labelLarge,
-                        color = LocalPaneColors.current.accent,
+                        color = LocalPaneColors.current.contentMuted,
                     )
                 },
             ) {
@@ -181,10 +182,10 @@ internal fun NowDashboard(
 @Composable
 private fun QueryChip(query: String, onClick: () -> Unit) {
     val colors = LocalPaneColors.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
-            .height(48.dp)
+            .height(44.dp)
             .clip(shape)
             .background(colors.tile)
             .border(BorderStroke(0.5.dp, colors.tileBorder), shape)

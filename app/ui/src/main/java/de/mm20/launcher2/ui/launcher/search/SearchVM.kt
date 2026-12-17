@@ -76,6 +76,7 @@ import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
 import de.mm20.launcher2.ui.launcher.search.command.loadQuickContacts
 import de.mm20.launcher2.ui.launcher.search.files.LocalFileIndex
 import de.mm20.launcher2.ui.launcher.search.history.SearchHistoryRepository
+import de.mm20.launcher2.ui.launcher.search.history.SearchHistoryStore
 import de.mm20.launcher2.ui.launcher.search.jots.JotCapture
 import de.mm20.launcher2.ui.launcher.search.jots.JotCaptureParser
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
@@ -374,6 +375,7 @@ class SearchVM : ViewModel(), KoinComponent {
         if (searchQuery.value == query && !forceRestart) return
         if (searchQuery.value != query) expandedCategory.value = null
         searchQuery.value = query
+        SearchHistoryRepository.draft = query
         isSearchEmpty.value = query.isEmpty()
 
         val scope = scope.value
@@ -867,10 +869,14 @@ class SearchVM : ViewModel(), KoinComponent {
         else -> hit
     }
 
-    /** Remembers what is typed, so it is one tap away the next time Search opens. */
+    /**
+     * Remembers what is typed, so it is one tap away the next time Search opens. It is called when
+     * the query led somewhere: a result was opened, it was sent to a target, or it was saved as a
+     * jot. A fragment of a word is never remembered.
+     */
     fun recordQuery() {
         val query = searchQuery.value
-        if (query.isNotBlank()) SearchHistoryRepository.record(context, query)
+        if (SearchHistoryStore.isWorthKeeping(query)) SearchHistoryRepository.record(context, query)
     }
 
     fun clearRecentQueries() {
