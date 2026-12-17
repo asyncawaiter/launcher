@@ -167,6 +167,13 @@ class SearchVM : ViewModel(), KoinComponent {
 
     val selectedAppProfileType = mutableStateOf(Profile.Type.Personal)
 
+    private val searchErrors = CoroutineExceptionHandler { _, e ->
+        CrashReporter.logException((e as? Exception) ?: RuntimeException(e))
+    }
+
+    private var zeroQueryJob: Job? = null
+    private var searchJob: Job? = null
+
     init {
         search("", forceRestart = true)
     }
@@ -326,11 +333,6 @@ class SearchVM : ViewModel(), KoinComponent {
         return activeScope.value != CommandScope.All || filters.value != defaultFilters.value
     }
 
-    private val searchErrors = CoroutineExceptionHandler { _, e ->
-        CrashReporter.logException((e as? Exception) ?: RuntimeException(e))
-    }
-
-    private var zeroQueryJob: Job? = null
     fun refreshZeroQueryScope(scope: CommandScope, context: Context) {
         zeroQueryJob?.cancel()
         when (scope) {
@@ -388,7 +390,6 @@ class SearchVM : ViewModel(), KoinComponent {
         search("", forceRestart = true)
     }
 
-    private var searchJob: Job? = null
     fun search(query: String, forceRestart: Boolean = false) {
         if (searchQuery.value == query && !forceRestart) return
         if (searchQuery.value != query) {

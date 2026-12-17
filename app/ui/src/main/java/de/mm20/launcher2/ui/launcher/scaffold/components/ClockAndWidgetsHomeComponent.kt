@@ -173,7 +173,10 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
                         then if (effectiveFillHeight) {
                             Modifier
                                 .padding(bottom = bottomPadding)
-                                .height(state.size.height.toDp() - insets.calculateTopPadding() - insets.calculateBottomPadding())
+                                .height(
+                                    (state.size.height.toDp() - insets.calculateTopPadding() - insets.calculateBottomPadding())
+                                        .coerceAtLeast(0.dp)
+                                )
                     } else Modifier,
                     editMode = editMode,
                     fillScreenHeight = effectiveFillHeight,
