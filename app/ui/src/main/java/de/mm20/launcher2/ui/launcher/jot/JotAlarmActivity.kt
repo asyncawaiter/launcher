@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.text.format.DateFormat
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -14,30 +15,27 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,12 +45,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
@@ -171,6 +174,12 @@ class JotAlarmActivity : ComponentActivity() {
     }
 }
 
+/**
+ * The full-screen alarm. Black, so it is calm on an OLED panel in a dark room, with a slow
+ * breathing glow as the only motion. The jot is the headline; the actions sit in the bottom
+ * third and are large enough to hit half asleep: one unmistakable Done, four snooze lengths, and
+ * a quieter way to silence it while keeping the jot.
+ */
 @Composable
 private fun JotAlarmScreen(
     taskText: String,
@@ -180,6 +189,7 @@ private fun JotAlarmScreen(
     onSnoozeMorning: () -> Unit,
     onDismissKeep: () -> Unit,
 ) {
+    val context = LocalContext.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -187,224 +197,195 @@ private fun JotAlarmScreen(
             delay(15_000L)
         }
     }
-
-    val clockLabel = remember(nowMillis) {
-        val zdt = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault())
-        zdt.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+    val clockLabel = remember(nowMillis / 60_000L) {
+        val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
+        Instant.ofEpochMilli(nowMillis)
+            .atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "alarm_pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.12f,
+    // Read in the draw phase only, so the pulse never recomposes the screen.
+    val glow = rememberInfiniteTransition(label = "alarm_glow").animateFloat(
+        initialValue = 0.16f,
+        targetValue = 0.34f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "pulse_scale",
-    )
-
-    val alarmRed = Color(0xFFFF4D4F)
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF1A070A),
-            Color(0xFF07090D),
-            Color(0xFF040507),
-        )
+        label = "alarm_glow_alpha",
     )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgBrush)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .background(Color.Black)
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            JotColors.Alarm.copy(alpha = glow.value),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width / 2f, 0f),
+                        radius = size.maxDimension * 0.6f,
+                    )
+                )
+            }
+            .systemBarsPadding()
             .padding(horizontal = 24.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 560.dp),
+                .widthIn(max = 520.dp)
+                .fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top urgency badge + live clock
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(top = 12.dp),
+            Row(
+                modifier = Modifier.padding(top = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = alarmRed.copy(alpha = 0.20f),
-                    border = BorderStroke(1.dp, alarmRed.copy(alpha = 0.55f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.alarm_24px),
-                            contentDescription = null,
-                            tint = alarmRed,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = if (snoozeCount > 0) "JOT ALARM · SNOOZED ${snoozeCount}×" else "JOT ALARM",
-                            color = Color(0xFFFFC1C1),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                        )
-                    }
-                }
+                Icon(
+                    painter = painterResource(R.drawable.alarm_24px),
+                    contentDescription = null,
+                    tint = JotColors.Alarm,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
-                    text = clockLabel,
+                    text = if (snoozeCount > 0) "Alarm · snoozed $snoozeCount×" else "Alarm",
                     color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 20.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
+            Text(
+                text = clockLabel,
+                color = Color.White,
+                fontSize = 72.sp,
+                lineHeight = 80.sp,
+                fontWeight = FontWeight.Light,
+                letterSpacing = (-2).sp,
+                maxLines = 1,
+                softWrap = false,
+            )
 
-            // Center pulsing halo + unmistakable task headline
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+            // The jot takes whatever room is left and scrolls if it is a long one, so it can
+            // never push the buttons off screen.
+            Box(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
+                    .padding(vertical = 16.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(104.dp)
-                            .scale(pulseScale)
-                            .background(alarmRed.copy(alpha = 0.16f), CircleShape)
-                    )
-                    Surface(
-                        modifier = Modifier.size(72.dp),
-                        shape = CircleShape,
-                        color = alarmRed.copy(alpha = 0.26f),
-                        border = BorderStroke(1.5.dp, alarmRed.copy(alpha = 0.75f)),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.alarm_24px),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(34.dp),
-                            )
-                        }
-                    }
-                }
-
                 Text(
                     text = taskText,
                     color = Color.White,
-                    fontSize = 32.sp,
-                    lineHeight = 40.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 30.sp,
+                    lineHeight = 38.sp,
+                    fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             }
 
-            // Bottom action deck: Done, Snooze presets, Dismiss
-            Column(
+            Text(
+                text = "Snooze",
+                color = Color.White.copy(alpha = 0.56f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(start = 4.dp, bottom = 8.dp),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
-                    onClick = onMarkDone,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF22C55E),
-                        contentColor = Color(0xFF041309),
-                    ),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.check_24px),
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = "Mark Done",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                AlarmSnoozeButton("10 min", onClick = { onSnoozeMinutes(10) }, Modifier.weight(1f))
+                AlarmSnoozeButton("30 min", onClick = { onSnoozeMinutes(30) }, Modifier.weight(1f))
+                AlarmSnoozeButton("1 hour", onClick = { onSnoozeMinutes(60) }, Modifier.weight(1f))
+                AlarmSnoozeButton("8 AM", onClick = onSnoozeMorning, Modifier.weight(1f))
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SnoozePillButton(
-                        label = "+10m",
-                        onClick = { onSnoozeMinutes(10) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SnoozePillButton(
-                        label = "+30m",
-                        onClick = { onSnoozeMinutes(30) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SnoozePillButton(
-                        label = "+1h",
-                        onClick = { onSnoozeMinutes(60) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SnoozePillButton(
-                        label = "8 AM",
-                        onClick = onSnoozeMorning,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+            Spacer(Modifier.height(12.dp))
 
-                TextButton(
-                    onClick = onDismissKeep,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                ) {
-                    Text(
-                        text = "Dismiss (Keep on Home Board)",
-                        color = Color.White.copy(alpha = 0.68f),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(76.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Color.White)
+                    .clickable(role = Role.Button, onClick = onMarkDone),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.check_24px),
+                    contentDescription = null,
+                    tint = Color.Black,
+                    modifier = Modifier.size(26.dp),
+                )
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    text = "Done",
+                    color = Color.Black,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(role = Role.Button, onClick = onDismissKeep),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Dismiss, keep jot",
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
 }
 
+/** No inner padding, so four of these never squeeze their labels on a narrow cover screen. */
 @Composable
-private fun SnoozePillButton(
+private fun AlarmSnoozeButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.height(50.dp),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = Color.White.copy(alpha = 0.08f),
-            contentColor = Color.White,
-        ),
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+            .clickable(role = Role.Button, onClickLabel = "Snooze $label", onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            fontSize = 14.sp,
+            color = Color.White,
+            fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false,

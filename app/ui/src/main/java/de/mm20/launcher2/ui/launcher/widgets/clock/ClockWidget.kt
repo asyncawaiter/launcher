@@ -2,6 +2,11 @@ package de.mm20.launcher2.ui.launcher.widgets.clock
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -159,17 +164,23 @@ fun ClockWidget(
                 ConfigureClockWidgetSheet(expanded = configure, onDismiss = { configure = false })
             }
         } else {
+            // While a jot is being typed, the dock and Google bar step aside so the capture bar
+            // sits directly on top of the keyboard instead of a dock's height above it.
+            var jotCaptureFocused by remember { mutableStateOf(false) }
             Column(
                 modifier = modifier.then(if (fillScreenHeight) Modifier.fillMaxHeight() else Modifier)
             ) {
                 if (showJotBoard) {
                     JotBoard(
                         modifier = Modifier
-                            .then(if (fillScreenHeight) Modifier.weight(1f) else Modifier)
+                            // The board holds a scrolling list, so it always needs a bounded
+                            // height, also for the frame in which a settings change lands.
+                            .then(if (fillScreenHeight) Modifier.weight(1f) else Modifier.height(480.dp))
                             .fillMaxWidth(),
                         onOpenClockApp = { viewModel.launchClockApp(context) },
                         onSwitchToClassicClock = { viewModel.setShowJotBoard(false) },
                         onScrollAtTopChanged = onScrollAtTopChanged,
+                        onCaptureFocusChanged = { jotCaptureFocused = it },
                     )
                 } else {
                 Box(
@@ -265,7 +276,12 @@ fun ClockWidget(
                     if (!showDock) null else coverDockProvider ?: FavoritesPartProvider()
                 }
                 val showGoogleBar by viewModel.showGoogleBar.collectAsState()
-                if (activeDockProvider != null || showGoogleBar) {
+                AnimatedVisibility(
+                    visible = (activeDockProvider != null || showGoogleBar) &&
+                            !(showJotBoard && jotCaptureFocused),
+                    enter = expandVertically(tween(160)) + fadeIn(tween(120)),
+                    exit = shrinkVertically(tween(130)) + fadeOut(tween(90)),
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

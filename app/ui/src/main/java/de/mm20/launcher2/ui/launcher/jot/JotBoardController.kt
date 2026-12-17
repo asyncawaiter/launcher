@@ -1,0 +1,386 @@
+package de.mm20.launcher2.ui.launcher.jot
+
+import android.content.Context
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** The board's tasks, split into the sections it renders. Built once per change of the store. */
+@Immutable
+internal data class JotBoardModel(
+    /** Armed nudges and alarms, soonest first. */
+    val scheduled: List<JotTask>,
+    /** Morning jots without an armed reminder. */
+    val morning: List<JotTask>,
+    /** Everything else that is still open; newest last, so it lands next to the capture bar. */
+    val today: List<JotTask>,
+    val completed: List<JotTask>,
+) {
+    val nextAlert: JotTask? get() = scheduled.firstOrNull()
+    val hasArmedAlarm: Boolean = scheduled.any { it.alertTier == JotAlertTier.Alarm }
+    val hasArmedNudge: Boolean = scheduled.any { it.alertTier == JotAlertTier.Nudge }
+
+    companion object {
+        fun from(tasks: List<JotTask>): JotBoardModel {
+            val active = tasks.filter { !it.isCompleted }
+            val scheduled = active
+                .filter { it.hasActiveTrigger }
+                .sortedWith(
+                    compareBy<JotTask> { it.dueAt ?: Long.MAX_VALUE }
+                        .thenByDescending { it.alertTier == JotAlertTier.Alarm }
+                )
+            val unscheduled = active.filter { !it.hasActiveTrigger }
+            return JotBoardModel(
+                scheduled = scheduled,
+                morning = unscheduled
+                    .filter { it.bucket == JotBucket.Morning }
+                    .sortedWith(compareByDescending<JotTask> { it.pinned }.thenBy { it.createdAt }),
+                today = unscheduled
+                    .filter { it.bucket != JotBucket.Morning }
+                    .sortedWith(
+                        compareByDescending<JotTask> { it.pinned }
+                            .thenBy { if (it.bucket == JotBucket.Now) 0 else 1 }
+                            .thenBy { it.createdAt }
+                    ),
+                completed = tasks
+                    .filter { it.isCompleted }
+                    .sortedByDescending { it.completedAt ?: 0L },
+            )
+        }
+    }
+}
+
+/** One lazy list item. */
+@Immutable
+internal sealed interface JotRow {
+    val key: String
+
+    data class Section(override val key: String, val title: String) : JotRow
+
+    data class Active(val task: JotTask, val first: Boolean, val last: Boolean) : JotRow {
+        override val key: String get() = task.id
+    }
+
+    data class DoneHeader(val count: Int, val expanded: Boolean) : JotRow {
+        override val key: String get() = "done_header"
+    }
+
+    data class Completed(val task: JotTask, val first: Boolean, val last: Boolean) : JotRow {
+        // Built once per row; the list asks for keys on every measure pass.
+        override val key: String = "done_${task.id}"
+    }
+}
+
+/** Which sections a list shows. The cover screen shows [All]; unfolded splits into two columns. */
+internal enum class JotColumn { All, Timed, Untimed }
+
+/**
+ * Rows for one list, ordered bottom to top, because the lists are laid out in reverse so that
+ * they stay anchored to the capture bar. Empty sections produce no rows at all.
+ */
+internal fun JotBoardModel.rows(column: JotColumn, showDone: Boolean): List<JotRow> {
+    val top = ArrayList<JotRow>()
+    val showTimed = column != JotColumn.Untimed
+    val showUntimed = column != JotColumn.Timed
+
+    if (showUntimed && completed.isNotEmpty()) {
+        top += JotRow.DoneHeader(completed.size, showDone)
+        if (showDone) {
+            completed.forEachIndexed { i, task ->
+                top += JotRow.Completed(task, first = i == 0, last = i == completed.lastIndex)
+            }
+        }
+    }
+    if (showTimed) {
+        top.addSection("scheduled", "Scheduled", scheduled, labelled = true)
+        top.addSection("morning", "Morning", morning, labelled = true)
+    }
+    if (showUntimed) {
+        // On its own this section needs no title; it only gets one to tell it apart from others.
+        top.addSection("today", "Today", today, labelled = top.isNotEmpty())
+    }
+    top.reverse()
+    return top
+}
+
+private fun MutableList<JotRow>.addSection(
+    key: String,
+    title: String,
+    tasks: List<JotTask>,
+    labelled: Boolean,
+) {
+    if (tasks.isEmpty()) return
+    if (labelled) add(JotRow.Section("section_$key", title))
+    tasks.forEachIndexed { i, task ->
+        add(JotRow.Active(task, first = i == 0, last = i == tasks.lastIndex))
+    }
+}
+
+/** A time the user picked that is not yet committed to a task. */
+internal sealed interface JotDraftTime {
+    fun resolve(nowMillis: Long): Long
+
+    /** Counted from the moment the jot is saved, not from when the chip was tapped. */
+    data class In(val minutes: Int) : JotDraftTime {
+        override fun resolve(nowMillis: Long): Long = nowMillis + minutes * 60_000L
+    }
+
+    data class At(val millis: Long) : JotDraftTime {
+        override fun resolve(nowMillis: Long): Long = millis
+    }
+}
+
+/**
+ * @param bucket the list a new jot scheduled with this preset goes to.
+ */
+internal enum class JotQuickTime(val label: String, val bucket: JotBucket) {
+    In15("15 min", JotBucket.Now),
+    In1h("1 hour", JotBucket.Now),
+    In3h("3 hours", JotBucket.Today),
+    Tonight("Tonight", JotBucket.Today),
+    Morning("Morning", JotBucket.Morning);
+
+    /** An existing jot keeps its list unless the preset names a part of the day. */
+    val bucketForExisting: JotBucket?
+        get() = when (this) {
+            Tonight, Morning -> bucket
+            else -> null
+        }
+
+    fun draftTime(nowMillis: Long = System.currentTimeMillis()): JotDraftTime = when (this) {
+        In15 -> JotDraftTime.In(15)
+        In1h -> JotDraftTime.In(60)
+        In3h -> JotDraftTime.In(180)
+        Tonight -> JotDraftTime.At(JotTimeParser.tonightMillis(nowMillis))
+        Morning -> JotDraftTime.At(JotTimeParser.nextMorningMillis(nowMillis))
+    }
+}
+
+@Immutable
+internal data class JotTimePickRequest(
+    val taskId: String,
+    val initialMillis: Long,
+    val alarm: Boolean,
+)
+
+/**
+ * Owns the board's transient UI state and every write to [JotBoardRepository], so rows and bars
+ * can stay stateless and share one stable reference.
+ */
+@Stable
+internal class JotBoardController(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val haptics: HapticFeedback,
+    private val snackbar: SnackbarHostState,
+) {
+    var editingTask by mutableStateOf<JotTask?>(null)
+        private set
+
+    /** The row whose quick-schedule strip is open. At most one at a time. */
+    var expandedTaskId by mutableStateOf<String?>(null)
+        private set
+
+    var timePickRequest by mutableStateOf<JotTimePickRequest?>(null)
+        private set
+
+    var showDone by mutableStateOf(false)
+        private set
+
+    /** Checked off but still shown, so the tick is visible before the row leaves. */
+    var completingIds by mutableStateOf(emptySet<String>())
+        private set
+
+    /** A freshly added task that its list should scroll into view. */
+    var revealTaskId by mutableStateOf<String?>(null)
+        private set
+
+    fun add(text: String, bucket: JotBucket, dueAt: Long?, tier: JotAlertTier) {
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        expandedTaskId = null
+        val task = JotBoardRepository.addTask(
+            context = context,
+            text = text,
+            bucket = bucket,
+            dueAt = dueAt,
+            alertTier = tier,
+        )
+        revealTaskId = task.id
+    }
+
+    fun consumeReveal(taskId: String) {
+        if (revealTaskId == taskId) revealTaskId = null
+    }
+
+    fun complete(task: JotTask) {
+        if (task.id in completingIds) return
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (expandedTaskId == task.id) expandedTaskId = null
+        completingIds = completingIds + task.id
+        scope.launch {
+            delay(COMPLETE_HOLD_MS)
+            // flushPendingCompletions() may already have committed it.
+            if (task.id !in completingIds) return@launch
+            completingIds = completingIds - task.id
+            if (JotBoardRepository.markCompleted(context, task.id) != null) {
+                showUndo("Done · ${task.text.oneLine()}") {
+                    JotBoardRepository.toggleComplete(context, task.id)
+                }
+            }
+        }
+    }
+
+    /** Commits ticks that were still waiting out their hold when the board left composition. */
+    fun flushPendingCompletions() {
+        val pending = completingIds
+        if (pending.isEmpty()) return
+        completingIds = emptySet()
+        pending.forEach { JotBoardRepository.markCompleted(context, it) }
+    }
+
+    fun restore(task: JotTask) {
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        if (task.isCompleted) JotBoardRepository.toggleComplete(context, task.id)
+    }
+
+    fun delete(task: JotTask) {
+        if (editingTask?.id == task.id) editingTask = null
+        if (expandedTaskId == task.id) expandedTaskId = null
+        val removed = JotBoardRepository.deleteTask(context, task.id) ?: return
+        showUndo("Deleted · ${removed.text.oneLine()}") {
+            JotBoardRepository.restoreTask(context, removed)
+        }
+    }
+
+    fun togglePin(task: JotTask) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        JotBoardRepository.togglePin(context, task.id)
+    }
+
+    fun edit(task: JotTask) {
+        expandedTaskId = null
+        editingTask = task
+    }
+
+    fun dismissEdit() {
+        editingTask = null
+    }
+
+    fun save(task: JotTask) {
+        JotBoardRepository.updateTask(context, task)
+        editingTask = null
+    }
+
+    fun previewAlarm(task: JotTask) {
+        editingTask = null
+        JotAlarmScheduler.launchAlarmNowForTest(context, task)
+    }
+
+    fun toggleQuickSchedule(task: JotTask) {
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        expandedTaskId = if (expandedTaskId == task.id) null else task.id
+    }
+
+    /** One-tap schedule from a row's strip. */
+    fun schedule(task: JotTask, preset: JotQuickTime, alarm: Boolean) {
+        applySchedule(
+            task = task,
+            dueAt = preset.draftTime().resolve(System.currentTimeMillis()),
+            alarm = alarm,
+            bucket = preset.bucketForExisting,
+        )
+    }
+
+    /** Switches an already scheduled task between nudge and full-screen alarm. */
+    fun setAlarm(task: JotTask, alarm: Boolean) {
+        if (task.dueAt == null) return
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        JotBoardRepository.updateTask(
+            context,
+            task.copy(alertTier = if (alarm) JotAlertTier.Alarm else JotAlertTier.Nudge),
+        )
+    }
+
+    fun clearSchedule(task: JotTask) {
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        expandedTaskId = null
+        JotBoardRepository.updateTask(
+            context,
+            task.copy(dueAt = null, alertTier = JotAlertTier.Passive),
+        )
+    }
+
+    fun requestTimePick(task: JotTask, alarm: Boolean) {
+        timePickRequest = JotTimePickRequest(
+            taskId = task.id,
+            initialMillis = task.dueAt ?: (System.currentTimeMillis() + 30 * 60_000L),
+            alarm = alarm,
+        )
+    }
+
+    fun dismissTimePick() {
+        timePickRequest = null
+    }
+
+    fun confirmTimePick(millis: Long) {
+        val request = timePickRequest ?: return
+        timePickRequest = null
+        val task = JotBoardRepository.getTask(context, request.taskId) ?: return
+        applySchedule(task, dueAt = millis, alarm = request.alarm, bucket = null)
+    }
+
+    fun toggleShowDone() {
+        showDone = !showDone
+    }
+
+    fun clearDone() {
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        showDone = false
+        JotBoardRepository.clearCompleted(context)
+    }
+
+    private fun applySchedule(task: JotTask, dueAt: Long, alarm: Boolean, bucket: JotBucket?) {
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        expandedTaskId = null
+        JotBoardRepository.updateTask(
+            context,
+            task.copy(
+                dueAt = dueAt,
+                alertTier = if (alarm) JotAlertTier.Alarm else JotAlertTier.Nudge,
+                bucket = bucket ?: task.bucket,
+            ),
+        )
+    }
+
+    private fun showUndo(message: String, onUndo: () -> Unit) {
+        scope.launch {
+            // Replace rather than queue, so ticking off several jots never backs up snackbars.
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message = message,
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) onUndo()
+        }
+    }
+
+    private fun String.oneLine(max: Int = 40): String {
+        val flat = replace('\n', ' ').trim()
+        return if (flat.length <= max) flat else flat.take(max - 1).trimEnd() + "…"
+    }
+
+    private companion object {
+        const val COMPLETE_HOLD_MS = 240L
+    }
+}
