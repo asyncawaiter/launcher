@@ -18,6 +18,7 @@ import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.notifications.Notification
 import de.mm20.launcher2.search.ResultScore
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.launcher.search.files.FileClipboard
 import de.mm20.launcher2.ui.launcher.search.rank.Certainty
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -192,8 +193,6 @@ fun isPanesInstalled(context: Context): Boolean = PanesBridge.isInstalled(contex
 
 fun dispatchQueryToTarget(context: Context, target: DispatchTarget, rawQuery: String) {
     val query = rawQuery.trim()
-    if (query.isEmpty()) return
-    val encoded = URLEncoder.encode(query, "UTF-8")
 
     fun tryIntents(vararg intents: Intent?): Boolean {
         for (intent in intents) {
@@ -205,6 +204,34 @@ fun dispatchQueryToTarget(context: Context, target: DispatchTarget, rawQuery: St
         }
         return false
     }
+
+    if (query.isEmpty()) {
+        val pkg = when (target) {
+            DispatchTarget.PanesAI -> PanesBridge.PackageName
+            DispatchTarget.Google -> "com.google.android.googlequicksearchbox"
+            else -> target.appPackage
+        }
+        val fallbackUrl = when (target) {
+            DispatchTarget.PanesAI -> "https://gemini.google.com/app"
+            DispatchTarget.Google -> "https://www.google.com"
+            DispatchTarget.Gemini -> "https://gemini.google.com/app"
+            DispatchTarget.Claude -> "https://claude.ai/new"
+            DispatchTarget.ChatGPT -> "https://chatgpt.com/"
+            DispatchTarget.Maps -> "https://maps.google.com/"
+            DispatchTarget.YouTube -> "https://www.youtube.com/"
+            DispatchTarget.PlayStore -> "https://play.google.com/store"
+            DispatchTarget.GitHub -> "https://github.com/"
+            DispatchTarget.Amazon -> "https://www.amazon.com/"
+            DispatchTarget.Reddit -> "https://www.reddit.com/"
+        }
+        val launch = pkg?.let { context.packageManager.getLaunchIntentForPackage(it) }
+        val opened = tryIntents(launch, Intent(Intent.ACTION_VIEW, fallbackUrl.toUri()))
+        if (!opened) {
+            Toast.makeText(context, R.string.command_dispatch_failed, Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+    val encoded = URLEncoder.encode(query, "UTF-8")
 
     fun sendTextToPackage(pkg: String, fallbackUrl: String): Boolean {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -718,6 +745,8 @@ data class RecentMediaItem(
     val dateModifiedSec: Long,
     val contentUri: Uri,
     val folderHint: String,
+    /** Where the file is on disk, when it is a file the launcher can read there. */
+    val filePath: String? = null,
 ) {
     val isImage: Boolean get() = mimeType.startsWith("image/")
 
@@ -746,6 +775,13 @@ data class RecentMediaItem(
         }
         context.tryStartActivity(chooser)
     }
+
+    /**
+     * Puts the file itself on the clipboard, ready to paste into a chat or a keyboard.
+     *
+     * @return false if it could not be copied, which the user has then been told.
+     */
+    fun copy(context: Context): Boolean = FileClipboard.copyAndReport(context, name, filePath, contentUri)
 }
 
 fun copyToClipboard(context: Context, text: String, silent: Boolean = false) {

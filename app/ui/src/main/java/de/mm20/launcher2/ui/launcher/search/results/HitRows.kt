@@ -1,7 +1,22 @@
 package de.mm20.launcher2.ui.launcher.search.results
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -111,10 +126,38 @@ fun LazyListScope.CardRows(
     }
 }
 
+/** The fill behind the row Enter runs. Deep enough to read on a dark card, never a grey slab. */
+internal const val EnterHighlightAlpha = 0.14f
+
 /**
- * The common shape of a result row: an icon, up to three lines of text and whatever the row can do
- * on its trailing edge. The Enter badge sits between the two when the row is highlighted.
+ * Marks the row Enter runs: a tint of the accent colour, and a bar of it down the leading edge.
+ * Both fade, so the mark slides from row to row as the best result changes.
+ */
+@Composable
+internal fun Modifier.enterHighlight(highlight: Boolean): Modifier {
+    val accent = MaterialTheme.colorScheme.primary
+    val strength by animateFloatAsState(if (highlight) 1f else 0f, label = "enter highlight")
+    return drawBehind {
+        if (strength <= 0f) return@drawBehind
+        drawRect(accent.copy(alpha = EnterHighlightAlpha * strength))
+        val bar = 2.dp.toPx()
+        drawRect(
+            color = accent.copy(alpha = strength),
+            topLeft = if (layoutDirection == LayoutDirection.Rtl) Offset(size.width - bar, 0f) else Offset.Zero,
+            size = Size(bar, size.height),
+        )
+    }
+}
+
+/**
+ * The common shape of a result row, [HitRowMinHeight] tall: an icon, a title and one line under it,
+ * then whatever the row can do on its trailing edge. The Enter badge sits between the two when the
+ * row is highlighted.
  *
+ * The title is always one line. The line under it reads "[overline] · [subtitle]" and is one line
+ * too unless [subtitleLines] says otherwise, so no row grows past its neighbours in a mixed list.
+ *
+ * @param overline where the result is from, shown in the accent colour.
  * @param onLongClick on the unfolded screen, puts the row in the inspector.
  */
 @Composable
@@ -130,42 +173,39 @@ internal fun HitRow(
     leading: @Composable () -> Unit,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
-    val background by animateColorAsState(
-        if (highlight) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-        else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-    )
+    val accent = MaterialTheme.colorScheme.primary
+    val meta = remember(overline, subtitle, accent) {
+        buildAnnotatedString {
+            val from = overline?.takeIf { it.isNotBlank() }
+            val detail = subtitle?.takeIf { it.isNotBlank() }
+            if (from != null) withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium)) { append(from) }
+            if (from != null && detail != null) append("  ·  ")
+            if (detail != null) append(detail)
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(background)
+            .enterHighlight(highlight)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .heightIn(min = 48.dp)
-            .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            .heightIn(min = HitRowMinHeight)
+            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            if (overline != null) {
-                Text(
-                    text = overline,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                style = HitTitleStyle,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!subtitle.isNullOrBlank()) {
+            if (meta.isNotEmpty()) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = meta,
+                    style = HitMetaStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = subtitleLines,
                     overflow = TextOverflow.Ellipsis,
@@ -176,12 +216,38 @@ internal fun HitRow(
             Spacer(Modifier.width(6.dp))
             EnterBadge()
         }
-        Row(
-            modifier = Modifier.padding(start = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = trailing,
-        )
+        // Buttons and switches here are drawn at their own size, not padded out to 48dp, so they
+        // never make the row taller than its text.
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            Row(
+                modifier = Modifier.padding(start = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = trailing,
+            )
+        }
     }
+}
+
+internal val HitRowMinHeight = 50.dp
+
+internal val HitTitleStyle = TextStyle(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+internal val HitMetaStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+
+/** A text button small enough for a [HitRow]: Allow, Join, a code to copy. */
+@Composable
+internal fun HitRowButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier
+            .padding(end = 6.dp)
+            .height(32.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        content = content,
+    )
 }
 
 @Composable
@@ -251,12 +317,13 @@ internal fun SettingRow(
                 is ToggleStatus.Ready -> Switch(
                     checked = status.on,
                     onCheckedChange = { onClick() },
-                    modifier = Modifier.padding(end = 8.dp),
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .scale(0.82f),
                 )
 
-                is ToggleStatus.NeedsAccess -> FilledTonalButton(
+                is ToggleStatus.NeedsAccess -> HitRowButton(
                     onClick = { context.tryStartActivity(status.grant) },
-                    modifier = Modifier.padding(end = 6.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.search_toggle_allow),
@@ -322,6 +389,8 @@ internal fun AlertIcon(item: NotificationAlertItem, modifier: Modifier = Modifie
  * that is still a live notification can be dismissed.
  *
  * @param onReply set when the notification takes a typed reply.
+ * @param bodyLines how much of the message to show. One line everywhere results are mixed; the
+ * Alerts lens, which is only alerts, shows two.
  */
 @Composable
 internal fun AlertRow(
@@ -331,6 +400,7 @@ internal fun AlertRow(
     onDismiss: () -> Unit,
     onReply: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    bodyLines: Int = 1,
 ) {
     val context = LocalContext.current
     val code = item.otpCode
@@ -344,17 +414,14 @@ internal fun AlertRow(
         title = item.title,
         overline = overline,
         subtitle = item.body,
-        subtitleLines = 2,
+        subtitleLines = bodyLines,
         highlight = highlight,
         onClick = onClick,
         onLongClick = onLongClick,
         leading = { AlertIcon(item) },
         trailing = {
             if (code != null) {
-                FilledTonalButton(
-                    onClick = { copyToClipboard(context, code) },
-                    modifier = Modifier.padding(end = 6.dp),
-                ) {
+                HitRowButton(onClick = { copyToClipboard(context, code) }) {
                     Icon(
                         painter = painterResource(R.drawable.content_copy_24px),
                         contentDescription = stringResource(R.string.search_now_copy_code, code),
@@ -371,7 +438,7 @@ internal fun AlertRow(
                 }
             } else {
                 if (onReply != null && item.canReply) {
-                    IconButton(onClick = onReply) {
+                    IconButton(onClick = onReply, modifier = Modifier.size(36.dp)) {
                         Icon(
                             painter = painterResource(R.drawable.reply_24px),
                             contentDescription = stringResource(R.string.search_reply_to, item.title),
@@ -381,7 +448,7 @@ internal fun AlertRow(
                     }
                 }
                 if (item.isClearable) {
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                         Icon(
                             painter = painterResource(R.drawable.close_20px),
                             contentDescription = stringResource(R.string.action_clear),

@@ -240,29 +240,68 @@ class SearchRankerTest {
         assertNull(rank("", app("Clock")).best)
     }
 
+    private fun web(label: String, usage: Double = 0.0) =
+        RankCandidate(id = "web:$label", kind = ResultKind.Web, label = label, usage = usage, matchedByProvider = true)
+
+    /** An app the provider returned for a query its name does not literally contain. */
+    private fun looseApp(label: String) =
+        RankCandidate(id = "app:$label", kind = ResultKind.App, label = label, matchedByProvider = true)
+
     @Test
-    fun `local apps beat exact short Wikipedia articles`() {
-        val wiki = RankCandidate(id = "web:yr", kind = ResultKind.Web, label = "Yr")
-        val yatra = app("Yatra")
-        val yt = app("YouTube")
-        val ranking = rank("yr", wiki, yatra, yt)
-        // Word-prefix / strong local app beats an online Wikipedia entry.
-        val localApp = app("Yr Weather")
-        val ranking2 = rank("yr", wiki, localApp)
-        assertEquals(localApp.id, ranking2.best?.id)
-        assertTrue(ranking.hits.isNotEmpty())
+    fun `typing yr puts a matching app first, not the Wikipedia article named Yr`() {
+        // What the screenshot showed: apps found loosely by the provider, and an article whose
+        // title is the query exactly.
+        val ranking = rank(
+            "yr",
+            web("Yr"),
+            web("Yr (rune)"),
+            looseApp("YouTube"),
+            looseApp("Yatra"),
+            looseApp("Your Phone"),
+        )
+        assertEquals(ResultKind.App, ranking.best?.kind)
+        assertEquals(ResultKind.App, ranking.topHits().first().kind)
+        val firstWeb = ranking.hits.indexOfFirst { it.kind == ResultKind.Web }
+        val lastApp = ranking.hits.indexOfLast { it.kind == ResultKind.App }
+        assertTrue("every app is above every online result", lastApp < firstWeb)
     }
 
     @Test
-    fun `top hits include at most one online web hit when local results exist`() {
-        val web1 = RankCandidate(id = "web:1", kind = ResultKind.Web, label = "Yr")
-        val web2 = RankCandidate(id = "web:2", kind = ResultKind.Web, label = "Yr (rune)")
-        val web3 = RankCandidate(id = "web:3", kind = ResultKind.Web, label = "Yr Norway")
-        val app1 = app("Yr Weather")
-        val app2 = app("Yr Studio")
-        val ranking = rank("yr", web1, web2, web3, app1, app2)
+    fun `an app or contact matched at a word boundary beats an exact online result, however often opened`() {
+        val app = rank("pay", web("Pay", usage = 1.0), app("Google Pay"))
+        assertEquals("app:Google Pay", app.best?.id)
+
+        val person = rank("walter", web("Walter", usage = 1.0), contact("Skyler Walter"))
+        assertEquals("contact:Skyler Walter", person.best?.id)
+    }
+
+    @Test
+    fun `a loose app match does not hold an online result down on a longer query`() {
+        val ranking = rank("einstein", web("Einstein"), looseApp("Entertainment"))
+        assertEquals("web:Einstein", ranking.best?.id)
+    }
+
+    @Test
+    fun `online results keep their own order under the cap`() {
+        val ranking = rank("yr", web("Yr Norway"), web("Yr"), web("Yrsa"), looseApp("YouTube"))
+        assertEquals(
+            listOf("web:Yr", "web:Yr Norway", "web:Yrsa"),
+            ranking.hits.filter { it.kind == ResultKind.Web }.map { it.id },
+        )
+        assertEquals(ranking.hits.size, ranking.hits.map { it.score }.distinct().size)
+    }
+
+    @Test
+    fun `top hits hold at most one online result when anything local matches`() {
+        val ranking = rank("yr", web("Yr"), web("Yr (rune)"), web("Yr Norway"), app("Yr Weather"), app("Yr Studio"))
         val top = ranking.topHits()
         assertEquals(1, top.count { it.kind == ResultKind.Web })
         assertEquals(ResultKind.App, top.first().kind)
+    }
+
+    @Test
+    fun `with nothing local, online results fill the top hits as before`() {
+        val ranking = rank("yr", web("Yr"), web("Yr (rune)"), web("Yr Norway"))
+        assertEquals(3, ranking.topHits().count { it.kind == ResultKind.Web })
     }
 }

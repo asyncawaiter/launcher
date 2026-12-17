@@ -100,13 +100,14 @@ class Ranking internal constructor(val hits: List<RankedHit>) {
     ): List<RankedHit> {
         val picked = mutableListOf<RankedHit>()
         val perKindCount = mutableMapOf<ResultKind, Int>()
+        // With anything from the phone to show, online results get one row, not three.
         val hasLocal = hits.any { it.kind != ResultKind.Web && it.kind != ResultKind.Tool && eligible(it) }
         for (hit in hits) {
             if (picked.size >= limit) break
             if (!eligible(hit)) continue
             val weak = hit.score < MinTopHitScore
             if (weak && picked.size >= MinTopHits) break
-            val maxForKind = if (hit.kind == ResultKind.Web && hasLocal) 1 else perKind
+            val maxForKind = if (hit.kind == ResultKind.Web && hasLocal) MaxOnlineTopHits else perKind
             val count = perKindCount[hit.kind] ?: 0
             if (count >= maxForKind) continue
             perKindCount[hit.kind] = count + 1
@@ -129,6 +130,9 @@ class Ranking internal constructor(val hits: List<RankedHit>) {
         const val MaxTopHits = 5
         const val MinTopHits = 3
         const val MaxTopHitsPerKind = 3
+
+        /** How many online results the block holds while it also holds anything from the phone. */
+        const val MaxOnlineTopHits = 1
 
         /** Below this a result is only shown in the block to reach [MinTopHits]. */
         const val MinTopHitScore = 0.5f
@@ -157,6 +161,9 @@ object SearchRanker {
     private const val ImpliedScore = 0.80f
 
     private const val Epsilon = 0.001f
+
+    /** Up to this many characters, a query is taken to name something on the phone. */
+    private const val ShortQueryLength = 3
 
     private const val DayMillis = 24 * 60 * 60 * 1000.0
 
@@ -193,6 +200,7 @@ object SearchRanker {
         val hasCommand = certain.any {
             it.kind == ResultKind.Tool || it.certainty == Certainty.Explicit || it.certainty == Certainty.Bare
         }
+        capOnlineBelowLocal(q, matched)
         val bestMatched = matched.maxOfOrNull { it.score } ?: 0f
 
         for (candidate in certain) {
@@ -209,6 +217,36 @@ object SearchRanker {
         }
 
         return Ranking(matched.sortedWith(compareByDescending<RankedHit> { it.score }.thenBy { it.id }))
+    }
+
+    /**
+     * Keeps online results (Wikipedia, websites, places) under the apps and contacts the query
+     * names, however literally the online result matches and however often it was opened.
+     *
+     * An app or contact counts when it matches at a word boundary or better. On a query of up to
+     * [ShortQueryLength] characters every matching app or contact counts, loose matches included:
+     * that is someone launching something, not looking something up.
+     *
+     * Online results keep their order among themselves, and are only ever moved down.
+     */
+    private fun capOnlineBelowLocal(q: String, matched: MutableList<RankedHit>) {
+        val short = q.length <= ShortQueryLength
+        val local = matched
+            .asSequence()
+            .filter { it.kind == ResultKind.App || it.kind == ResultKind.Contact }
+            .filter { short || it.band.base >= MatchBand.WordBoundary.base }
+            .minByOrNull { it.score }
+            ?: return
+
+        var ceiling = local.score - Epsilon
+        val online = matched.withIndex()
+            .filter { it.value.kind == ResultKind.Web }
+            .sortedByDescending { it.value.score }
+        for ((index, hit) in online) {
+            val capped = minOf(hit.score, ceiling)
+            if (capped != hit.score) matched[index] = hit.copy(score = capped)
+            ceiling = capped - Epsilon
+        }
     }
 
     private fun score(candidate: RankCandidate, q: String, tokens: List<String>, now: Long): RankedHit? {

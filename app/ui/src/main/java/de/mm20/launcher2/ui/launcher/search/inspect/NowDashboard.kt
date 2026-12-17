@@ -38,23 +38,32 @@ import de.mm20.launcher2.ui.launcher.search.files.RecentFilesStrip
 import de.mm20.launcher2.ui.launcher.search.files.RecentStripFiles
 import de.mm20.launcher2.ui.launcher.search.jots.JotRow
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
+import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.launcher.search.now.MeetingRow
 import de.mm20.launcher2.ui.launcher.search.results.AlertRow
 
 /**
  * The right-hand pane of unfolded Search before anything is typed: what needs attention now, and
  * the quickest ways back to what was being done. A part with nothing to show is left out.
+ *
+ * So is a part the list beside it is already showing in full: with the Files lens open the list
+ * is the recent files, so the pane does not repeat them, and likewise codes under Alerts, the next
+ * meeting under Events and jots under Jots.
+ *
+ * @param activeLens the lens whose browse view fills the list on the left.
  */
 @Composable
 internal fun NowDashboard(
     viewModel: SearchVM,
     modifier: Modifier = Modifier,
+    activeLens: SearchLens = SearchLens.All,
 ) {
     val context = LocalContext.current
-    val otps = viewModel.nowOtps
-    val meeting by viewModel.nowMeeting
-    val jots = viewModel.nowJots
-    val files = viewModel.recentMediaFiles
+    val otps = if (activeLens == SearchLens.Alerts) emptyList() else viewModel.nowOtps
+    val nextMeeting by viewModel.nowMeeting
+    val meeting = nextMeeting.takeUnless { activeLens == SearchLens.Events }
+    val jots = if (activeLens == SearchLens.Jots) emptyList() else viewModel.nowJots
+    val files = if (activeLens == SearchLens.Files) emptyList() else viewModel.recentMediaFiles
     val queries by viewModel.recentQueries.collectAsState()
     val clipboard = rememberClipboardPeek()
 

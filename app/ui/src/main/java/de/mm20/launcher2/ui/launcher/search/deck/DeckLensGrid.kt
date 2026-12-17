@@ -4,14 +4,16 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,15 +27,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
@@ -43,9 +49,14 @@ import de.mm20.launcher2.ui.launcher.search.lens.iconRes
 import de.mm20.launcher2.ui.launcher.search.lens.labelRes
 
 private val PillShape = RoundedCornerShape(11.dp)
+private val CoverLensHeight = 42.dp
+private val UnfoldedLensHeight = 40.dp
+
+/** A lens with nothing for the query steps back, but stays readable and tappable. */
+private const val EmptyLensAlpha = 0.40f
 
 /**
- * All eight lenses in a single borderless 44dp strip for the cover screen — zero progressive
+ * All eight lenses in a single borderless 42dp strip for the cover screen — zero progressive
  * disclosure and half the height of a 2-row grid. Only the active lens gets an accent pill;
  * tapping it again returns to All.
  */
@@ -61,7 +72,7 @@ internal fun DeckLensGrid(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp),
+            .height(CoverLensHeight),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -94,32 +105,58 @@ private fun CoverLensSegment(
     val borderColor by animateColorAsState(if (selected) colors.accentBorder else Color.Transparent, tween(90))
     val iconTint = if (selected) colors.accent else colors.contentMuted
     val textColor = if (selected) colors.content else colors.contentMuted
+    val interactions = remember { MutableInteractionSource() }
 
+    // The segment itself is not clipped, so a count can hang past its edge. The pill behind the
+    // icon is a layer of its own, and it is the one that shows the press.
     Box(
         modifier = modifier
-            .height(44.dp)
-            .clip(PillShape)
-            .background(background)
-            .then(
-                if (selected) Modifier.border(BorderStroke(0.75.dp, borderColor), PillShape)
-                else Modifier
+            .height(CoverLensHeight)
+            .selectable(
+                selected = selected,
+                interactionSource = interactions,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
             )
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .alpha(if (empty) 0.35f else 1f),
+            .alpha(if (empty) EmptyLensAlpha else 1f),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(PillShape)
+                .background(background)
+                .then(
+                    if (selected) Modifier.border(BorderStroke(0.75.dp, borderColor), PillShape)
+                    else Modifier
+                )
+                .indication(interactions, LocalIndication.current),
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 3.dp),
+                .padding(vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                painter = painterResource(lens.iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = iconTint,
-            )
+            Box {
+                Icon(
+                    painter = painterResource(lens.iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = iconTint,
+                )
+                if (showsCount(count, hasQuery)) {
+                    LensCount(
+                        count = count,
+                        selected = selected,
+                        colors = colors,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .hangOffCorner(gap = 1.dp, rise = 5.dp),
+                    )
+                }
+            }
             Spacer(Modifier.height(2.dp))
             Text(
                 text = stringResource(lens.labelRes),
@@ -129,16 +166,6 @@ private fun CoverLensSegment(
                 color = textColor,
                 maxLines = 1,
                 softWrap = false,
-            )
-        }
-        if (count != null && count > 0) {
-            CountBadge(
-                count = count,
-                selected = selected,
-                colors = colors,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 1.dp, end = 2.dp),
             )
         }
     }
@@ -161,7 +188,7 @@ internal fun DeckLensRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp),
+            .height(UnfoldedLensHeight),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -227,12 +254,12 @@ private fun UnfoldedLensSegment(
 
     Box(
         modifier = modifier
-            .height(38.dp)
+            .height(UnfoldedLensHeight)
             .clip(PillShape)
             .background(background)
             .then(if (selected) Modifier.border(BorderStroke(0.75.dp, border), PillShape) else Modifier)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .alpha(if (empty) 0.35f else 1f),
+            .alpha(if (empty) EmptyLensAlpha else 1f),
     ) {
         Row(
             modifier = Modifier
@@ -256,46 +283,53 @@ private fun UnfoldedLensSegment(
                 maxLines = 1,
                 softWrap = false,
             )
-        }
-        if (count != null && count > 0) {
-            CountBadge(
-                count = count,
-                selected = selected,
-                colors = colors,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 3.dp),
-            )
+            // After the name, in the room the name leaves: the name is never cut to fit a count.
+            if (showsCount(count, hasQuery)) {
+                LensCount(
+                    count = count,
+                    selected = selected,
+                    colors = colors,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
         }
     }
 }
 
+/**
+ * A lens says how many results it holds only while something is typed. With nothing typed the
+ * numbers are how many apps are installed and how many events are in the calendar, which is noise.
+ */
+private fun showsCount(count: Int?, hasQuery: Boolean): Boolean = hasQuery && count != null && count > 0
+
+/** How many results a lens holds: a bare numeral beside the lens, never a blob on top of it. */
 @Composable
-private fun CountBadge(
-    count: Int,
+private fun LensCount(
+    count: Int?,
     selected: Boolean,
     colors: DeckColors,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 13.dp)
-            .height(12.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) colors.accent else Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.7f))
-            .padding(horizontal = 3.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = if (count > 99) "99+" else count.toString(),
-            fontSize = 8.5.sp,
-            lineHeight = 8.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) colors.onAccent else colors.content,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
+    Text(
+        text = if (count == null) "" else if (count > 99) "99+" else count.toString(),
+        modifier = modifier,
+        fontSize = 9.sp,
+        lineHeight = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (selected) colors.accent else colors.contentFaint,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+/**
+ * Places the content outside the corner it is aligned to, taking no room there: it starts [gap]
+ * past the corner and sits [rise] above it. Aligned to an icon's top end, the content never touches
+ * the icon whatever its own width.
+ */
+private fun Modifier.hangOffCorner(gap: Dp, rise: Dp): Modifier = layout { measurable, _ ->
+    val placeable = measurable.measure(Constraints())
+    layout(0, 0) { placeable.placeRelative(gap.roundToPx(), -rise.roundToPx()) }
 }
 
 @Composable
@@ -307,11 +341,14 @@ private fun ModifierSegment(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val background by animateColorAsState(if (checked) colors.accent else Color.Transparent, tween(90))
-    val content = if (checked) colors.onAccent else colors.contentMuted
+    // On is a raised tile with the icon in the accent colour: clearly lit, never a solid slab,
+    // and not to be mistaken for the selected lens, which has the accent tint and border.
+    val background by animateColorAsState(if (checked) colors.tile else Color.Transparent, tween(90))
+    val iconTint by animateColorAsState(if (checked) colors.accent else colors.contentMuted, tween(90))
+    val content = if (checked) colors.content else colors.contentMuted
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(UnfoldedLensHeight)
             .clip(PillShape)
             .background(background)
             .toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
@@ -323,7 +360,7 @@ private fun ModifierSegment(
             painter = painterResource(icon),
             contentDescription = null,
             modifier = Modifier.size(15.dp),
-            tint = content,
+            tint = iconTint,
         )
         Spacer(Modifier.width(4.dp))
         Text(

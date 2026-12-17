@@ -1,11 +1,5 @@
 package de.mm20.launcher2.ui.launcher.search.deck
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -14,8 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -51,9 +43,19 @@ import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 
 /**
- * Slim top Search header: the search field and the single-row all-visible lens strip, docked
- * cleanly under the status bar. Everything fits in ~98dp with zero progressive disclosure so
- * results keep the vast majority of the viewport even when the keyboard is open.
+ * The unified top header of Search, docked under the status bar:
+ * 1. The search field (+ Online / Hidden on cover).
+ * 2. The lens filter row (all 8 lenses, always visible).
+ * 3. The AI & app launch triggers + Jot row (separate row in the same top area, always visible).
+ *
+ * Keeping filters and launch triggers together at the top leaves 0dp at the bottom above the
+ * keyboard so nothing ever covers the results.
+ *
+ * @param focused whether the search field should hold focus.
+ * @param onFocused called when the user puts the cursor in the field.
+ * @param onHeightChange reports the header's height without the status bar, so the results can
+ * start below it.
+ * @param onDismiss called when the header is swiped down, which leaves Search for Home.
  */
 @Composable
 fun SearchTopHeader(
@@ -67,13 +69,26 @@ fun SearchTopHeader(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val isUnfolded = LocalIsUnfolded.current
+    val wideLabels = LocalConfiguration.current.screenWidthDp >= 900
     val colors = deckColors()
 
     val query by viewModel.searchQuery
     val scope by viewModel.scope
     val counts by viewModel.lensCounts
+    val saved by viewModel.jotSaved
+    val customTargets by viewModel.commandDeckDispatchTargets.collectAsState(emptyList())
     val replyTarget by viewModel.replyTarget
     val replyText by viewModel.replyText
+    val noticeText by viewModel.notice
+    val panesInstalled by viewModel.panesInstalled
+
+    val targets = remember(customTargets, isUnfolded, panesInstalled) {
+        DispatchTarget.resolveForDeck(
+            customIds = customTargets,
+            isUnfolded = isUnfolded,
+            panesInstalled = panesInstalled,
+        )
+    }
 
     fun tick() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
@@ -110,6 +125,33 @@ fun SearchTopHeader(
         Unit
     }
 
+    val replying = replyTarget
+    val notice = when {
+        replying != null -> StripNotice(
+            text = stringResource(R.string.search_reply_strip, replying.title),
+            icon = R.drawable.reply_24px,
+            actionLabel = stringResource(android.R.string.cancel),
+            onAction = { viewModel.cancelReply() },
+        )
+
+        else -> noticeText?.let { StripNotice(text = it, icon = R.drawable.check_circle_20px) }
+    }
+
+    val onDispatch: (DispatchTarget) -> Unit = { target ->
+        tick()
+        if (query.isNotBlank()) viewModel.recordQuery()
+        dispatchQueryToTarget(context, target, query)
+    }
+    val onSaveJot = {
+        tick()
+        if (query.isNotBlank()) {
+            viewModel.saveQueryAsJot()
+        } else {
+            viewModel.selectLens(SearchLens.Jots)
+            onFocused()
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -125,8 +167,8 @@ fun SearchTopHeader(
         ) {
             if (isUnfolded) {
                 Column(
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         DeckSearchInput(
@@ -153,11 +195,24 @@ fun SearchTopHeader(
                         onToggleOnline = onToggleOnline,
                         onToggleHidden = onToggleHidden,
                     )
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.divider.copy(alpha = 0.6f))
+                    DeckActionStrip(
+                        query = query,
+                        saved = saved,
+                        targets = targets,
+                        height = 36.dp,
+                        colors = colors,
+                        labelFor = { if (wideLabels) it.unfoldedLabel else it.shortLabel },
+                        onDispatch = onDispatch,
+                        onSaveJot = onSaveJot,
+                        onUndoJot = { viewModel.undoJotSave() },
+                        notice = notice,
+                    )
                 }
             } else {
                 Column(
-                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     DeckSearchInput(
                         query = query,
@@ -199,124 +254,22 @@ fun SearchTopHeader(
                         colors = colors,
                         onSelect = onSelectLens,
                     )
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.divider.copy(alpha = 0.6f))
+                    DeckActionStrip(
+                        query = query,
+                        saved = saved,
+                        targets = targets,
+                        height = 34.dp,
+                        colors = colors,
+                        labelFor = { null },
+                        onDispatch = onDispatch,
+                        onSaveJot = onSaveJot,
+                        onUndoJot = { viewModel.undoJotSave() },
+                        notice = notice,
+                    )
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
-        }
-    }
-}
-
-/**
- * Slim bottom action strip docked directly above the keyboard. Appears only when typing, saving a
- * jot, replying, or when there is a real Paste/Recent chip to show — 0dp when idle with nothing to
- * offer so zero-query results get the entire screen.
- */
-@Composable
-fun SearchBottomBar(
-    onHeightChange: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    onDismiss: () -> Unit = {},
-) {
-    val viewModel: SearchVM = viewModel()
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val isUnfolded = LocalIsUnfolded.current
-    val colors = deckColors()
-
-    val query by viewModel.searchQuery
-    val saved by viewModel.jotSaved
-    val customTargets by viewModel.commandDeckDispatchTargets.collectAsState(emptyList())
-    val recentQueries by viewModel.recentQueries.collectAsState()
-    val replyTarget by viewModel.replyTarget
-    val noticeText by viewModel.notice
-    val panesInstalled by viewModel.panesInstalled
-    val clipboard = rememberClipboardPeek()
-
-    val targets = remember(customTargets, isUnfolded, panesInstalled) {
-        DispatchTarget.resolveForDeck(
-            customIds = customTargets,
-            isUnfolded = isUnfolded,
-            panesInstalled = panesInstalled,
-        )
-    }
-
-    fun tick() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-
-    val notice = when {
-        replyTarget != null -> StripNotice(
-            text = stringResource(R.string.search_reply_strip, replyTarget!!.title),
-            icon = R.drawable.reply_24px,
-            actionLabel = stringResource(android.R.string.cancel),
-            onAction = { viewModel.cancelReply() },
-        )
-
-        else -> noticeText?.let { StripNotice(text = it, icon = R.drawable.check_circle_20px) }
-    }
-
-    val hasActiveContent = query.isNotBlank() || saved != null || notice != null
-    val hasIdleContent = clipboard.hasText || recentQueries.isNotEmpty()
-    val visible = hasActiveContent || hasIdleContent
-
-    LaunchedEffect(visible) {
-        if (!visible) onHeightChange(0)
-    }
-
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier.fillMaxWidth(),
-        enter = fadeIn(tween(80)) + slideInVertically(tween(90)) { it / 2 },
-        exit = fadeOut(tween(65)) + slideOutVertically(tween(75)) { it / 2 },
-    ) {
-        val wideLabels = LocalConfiguration.current.screenWidthDp >= 900
-        val stripHeight = when {
-            !hasActiveContent -> 36.dp
-            isUnfolded -> 44.dp
-            else -> 42.dp
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .consumeAllScrolling()
-                .swipeDownToDismiss(onDismiss)
-                .background(colors.background)
-                .navigationBarsPadding()
-                .imePadding(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { onHeightChange(it.height) },
-            ) {
-                HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
-                DeckActionStrip(
-                    query = query,
-                    saved = saved,
-                    targets = targets,
-                    height = stripHeight,
-                    colors = colors,
-                    labelFor = {
-                        if (!isUnfolded) null
-                        else if (wideLabels) it.unfoldedLabel
-                        else it.shortLabel
-                    },
-                    keepTargetsWhenIdle = false,
-                    onDispatch = { target ->
-                        tick()
-                        viewModel.recordQuery()
-                        dispatchQueryToTarget(context, target, query)
-                    },
-                    onSaveJot = {
-                        tick()
-                        viewModel.saveQueryAsJot()
-                    },
-                    onUndoJot = { viewModel.undoJotSave() },
-                    onInsert = { viewModel.search(it) },
-                    onPaste = { viewModel.search(it) },
-                    notice = notice,
-                    recent = recentQueries,
-                    modifier = Modifier.padding(horizontal = if (isUnfolded) 12.dp else 8.dp, vertical = 5.dp),
-                )
-            }
         }
     }
 }

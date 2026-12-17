@@ -1,8 +1,6 @@
 package de.mm20.launcher2.ui.launcher.search.jots
 
 import android.text.format.DateFormat
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,14 +16,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,8 +34,12 @@ import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.common.ShowAllButton
 import de.mm20.launcher2.ui.launcher.search.results.CardRows
 import de.mm20.launcher2.ui.launcher.search.results.EnterBadge
+import de.mm20.launcher2.ui.launcher.search.results.HitMetaStyle
 import de.mm20.launcher2.ui.launcher.search.results.HitRow
+import de.mm20.launcher2.ui.launcher.search.results.HitRowMinHeight
+import de.mm20.launcher2.ui.launcher.search.results.HitTitleStyle
 import de.mm20.launcher2.ui.launcher.search.results.RowIcon
+import de.mm20.launcher2.ui.launcher.search.results.enterHighlight
 
 private const val ShowAllId = "show-all"
 
@@ -77,13 +77,19 @@ fun LazyListScope.JotResults(
     }
 }
 
-/** One jot with its due time, and Done, Snooze and Pin on the row itself. Tapping it opens it. */
+/**
+ * One jot with its due time, and Done, Snooze and Pin on the row itself. Tapping it opens it.
+ *
+ * @param textLines a jot is the user's own sentence, so its own list gives it two lines. Among
+ * mixed results it gets one, like every other row.
+ */
 @Composable
 internal fun JotRow(
     task: JotTask,
     highlight: Boolean,
     viewModel: SearchVM,
     onLongClick: (() -> Unit)? = null,
+    textLines: Int = 2,
 ) {
     val context = LocalContext.current
     val now = remember(task) { System.currentTimeMillis() }
@@ -92,22 +98,18 @@ internal fun JotRow(
     val overdue = !task.isCompleted && due != null && due <= now
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    val background by animateColorAsState(
-        if (highlight) MaterialTheme.colorScheme.surfaceVariant
-        else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(background)
-            .heightIn(min = 56.dp),
+            .enterHighlight(highlight)
+            .heightIn(min = HitRowMinHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(
             onClick = { viewModel.completeJot(task) },
             modifier = Modifier
                 .padding(start = 4.dp)
-                .size(48.dp),
+                .size(44.dp),
         ) {
             Icon(
                 painter = painterResource(
@@ -123,34 +125,29 @@ internal fun JotRow(
             modifier = Modifier
                 .weight(1f)
                 .combinedClickable(onClick = { viewModel.editingJot.value = task }, onLongClick = onLongClick)
-                .padding(vertical = 8.dp),
+                .padding(vertical = 6.dp),
         ) {
-            // A jot is the user's own sentence: two lines, then it is cut. Nothing else is.
             Text(
                 text = task.text,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = HitTitleStyle,
                 color = if (task.isCompleted) muted else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                maxLines = 2,
+                maxLines = textLines,
                 overflow = TextOverflow.Ellipsis,
             )
             if (due != null && !task.isCompleted) {
-                Row(
-                    modifier = Modifier.padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     val tint = if (overdue) MaterialTheme.colorScheme.error else muted
                     Icon(
                         painter = painterResource(task.alertTier.icon()),
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(13.dp),
                         tint = tint,
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = dueLabel(task, due, now, overdue, twentyFourHours),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = HitMetaStyle,
                         color = tint,
                         maxLines = 1,
                         softWrap = false,
@@ -159,18 +156,18 @@ internal fun JotRow(
             }
         }
         if (highlight) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             EnterBadge()
         }
         if (!task.isCompleted) {
             IconButton(
                 onClick = { viewModel.snoozeJot(task) },
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.snooze_24px),
                     contentDescription = stringResource(R.string.search_jot_snooze_hour_description),
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = muted,
                 )
             }
@@ -179,14 +176,14 @@ internal fun JotRow(
             onClick = { viewModel.togglePinJot(task) },
             modifier = Modifier
                 .padding(end = 4.dp)
-                .size(48.dp),
+                .size(40.dp),
         ) {
             Icon(
                 painter = painterResource(if (task.pinned) R.drawable.star_20px_filled else R.drawable.star_20px),
                 contentDescription = stringResource(
                     if (task.pinned) R.string.search_jot_unpin else R.string.search_jot_pin
                 ),
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
                 tint = if (task.pinned) MaterialTheme.colorScheme.primary else muted,
             )
         }

@@ -19,6 +19,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -35,6 +36,11 @@ import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
 import de.mm20.launcher2.ui.layout.TopReversed
 
+/**
+ * @param dense for Search, where the row is the heading of a card: no air of its own above and
+ * below, chips that start on the card's 12dp text line, and an edit button that is a quiet icon
+ * instead of a filled disc.
+ */
 @Composable
 fun FavoritesTagSelector(
     tags: List<Tag>,
@@ -46,17 +52,40 @@ fun FavoritesTagSelector(
     compact: Boolean,
     expanded: Boolean,
     onExpand: (Boolean) -> Unit,
-    showFavorites: Boolean
+    showFavorites: Boolean,
+    dense: Boolean = false,
 ) {
     val sheetManager = LocalBottomSheetManager.current
+    val startPadding = if (dense) 12.dp else 16.dp
+    val edit: @Composable () -> Unit = {
+        if (dense) {
+            IconButton(onClick = { sheetManager.showEditFavoritesSheet() }) {
+                Icon(
+                    painter = painterResource(R.drawable.edit_24px),
+                    contentDescription = stringResource(R.string.menu_item_edit_favs),
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            FilledTonalIconButton(
+                onClick = { sheetManager.showEditFavoritesSheet() },
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.edit_24px),
+                    contentDescription = null
+                )
+            }
+        }
+    }
 
     AnimatedContent(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                top = 4.dp,
-                bottom = 4.dp,
-                end = if (editButton) 8.dp else 0.dp
+                top = if (dense) 0.dp else 4.dp,
+                bottom = if (dense) 0.dp else 4.dp,
+                end = if (editButton) (if (dense) 4.dp else 8.dp) else 0.dp
             ),
         targetState = expanded,
     ) {
@@ -64,7 +93,7 @@ fun FavoritesTagSelector(
             val canScroll by remember {
                 derivedStateOf { scrollState.canScrollForward || scrollState.canScrollBackward }
             }
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -74,7 +103,7 @@ fun FavoritesTagSelector(
                     if (showFavorites) {
                         FilterChip(
                             modifier = Modifier
-                                .padding(start = 16.dp),
+                                .padding(start = startPadding),
                             selected = selectedTag == null,
                             onClick = { onSelectTag(null) },
                             leadingIcon = if (compact) null else {
@@ -102,7 +131,7 @@ fun FavoritesTagSelector(
                     for ((i, tag) in tags.withIndex()) {
                         TagChip(
                             modifier = Modifier
-                                .padding(start = if (!showFavorites && i == 0) 16.dp else 8.dp),
+                                .padding(start = if (!showFavorites && i == 0) startPadding else 8.dp),
                             tag = tag,
                             selected = selectedTag == tag.tag,
                             onClick = {
@@ -132,16 +161,7 @@ fun FavoritesTagSelector(
 
                 }
 
-                if (editButton) {
-                    FilledTonalIconButton(
-                        onClick = { sheetManager.showEditFavoritesSheet() },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.edit_24px),
-                            contentDescription = null
-                        )
-                    }
-                }
+                if (editButton) edit()
             }
         } else {
             Row(
@@ -150,7 +170,7 @@ fun FavoritesTagSelector(
                 FlowRow(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 12.dp, start = 16.dp),
+                        .padding(end = 12.dp, start = startPadding),
                 ) {
                     if (showFavorites) {
                         FilterChip(
@@ -216,16 +236,7 @@ fun FavoritesTagSelector(
                         Icon(painterResource(R.drawable.arrow_drop_up_24px), null)
                     }
 
-                    if (editButton) {
-                        FilledTonalIconButton(
-                            onClick = { sheetManager.showEditFavoritesSheet() },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.edit_24px),
-                                contentDescription = null
-                            )
-                        }
-                    }
+                    if (editButton) edit()
                 }
             }
         }

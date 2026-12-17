@@ -1239,6 +1239,13 @@
     <string name="search_lens_alerts">Alerts</string>
     <string name="search_lens_system">System</string>
     <string name="search_lens_web">Web</string>
+    <string name="search_section_top_hits">Top hits</string>
+    <string name="search_section_shortcuts">Shortcuts</string>
+    <string name="search_compact_app">App</string>
+    <string name="search_compact_shortcut">Shortcut</string>
+    <string name="search_compact_contact">Contact</string>
+    <string name="search_compact_event">Event</string>
+    <string name="search_compact_place">Place</string>
     <string name="search_hint_all">Search</string>
     <string name="search_hint_apps">Search apps</string>
     <string name="search_hint_people">Search people</string>
@@ -1298,6 +1305,9 @@
     <string name="search_toggle_allow">Allow</string>
     <string name="search_recent_again">Search %1$s again</string>
     <string name="search_recent_strip_title">Recent screenshots &amp; files</string>
+    <string name="search_file_copy">Copy %1$s</string>
+    <string name="search_file_copied">Copied</string>
+    <string name="search_file_copy_failed">Couldn\'t copy this file</string>
     <string name="search_section_recent_calls">Recent calls</string>
     <string name="search_call_incoming">Incoming</string>
     <string name="search_call_outgoing">Outgoing</string>

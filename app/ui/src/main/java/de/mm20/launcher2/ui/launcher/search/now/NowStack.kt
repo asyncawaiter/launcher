@@ -1,18 +1,14 @@
 package de.mm20.launcher2.ui.launcher.search.now
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.jot.JotTask
 import de.mm20.launcher2.ui.launcher.search.NowMeeting
@@ -24,6 +20,7 @@ import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.results.AlertRow
 import de.mm20.launcher2.ui.launcher.search.results.CardRows
 import de.mm20.launcher2.ui.launcher.search.results.HitRow
+import de.mm20.launcher2.ui.launcher.search.results.HitRowButton
 import de.mm20.launcher2.ui.launcher.search.results.RowIcon
 import java.util.Date
 
@@ -79,7 +76,7 @@ fun LazyListScope.NowStack(
                 onJoin = { viewModel.joinMeeting(context, entry.meeting) },
             )
 
-            is NowEntry.Jot -> JotRow(task = entry.task, highlight = false, viewModel = viewModel)
+            is NowEntry.Jot -> JotRow(task = entry.task, highlight = false, viewModel = viewModel, textLines = 1)
         }
     }
 }
@@ -116,10 +113,7 @@ internal fun MeetingRow(
         },
         trailing = {
             if (meeting.joinUrl != null) {
-                FilledTonalButton(
-                    onClick = onJoin,
-                    modifier = Modifier.padding(end = 6.dp),
-                ) {
+                HitRowButton(onClick = onJoin) {
                     Text(
                         text = stringResource(R.string.search_now_join),
                         fontWeight = FontWeight.SemiBold,

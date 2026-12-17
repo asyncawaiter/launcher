@@ -1,5 +1,6 @@
 package de.mm20.launcher2.ui.launcher.scaffold.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -33,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.ui.launcher.scaffold.LauncherScaffoldState
 import de.mm20.launcher2.ui.launcher.search.SearchColumn
 import de.mm20.launcher2.ui.launcher.search.SearchVM
+import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import kotlinx.coroutines.launch
@@ -191,8 +193,11 @@ internal class SearchComponent(
             916.dp
         }
 
+        // The page behind the results: the deck's own obsidian over the launcher's background,
+        // so the cards sit on one even tone instead of a wallpaper-tinted haze. It is part of
+        // the page, and fades and moves with it.
         Box(
-            modifier = modifier.draggable(
+            modifier = modifier.background(deckColors().scrim).draggable(
                 state = rememberDraggableState { delta ->
                     if (!state.isSettledOnSecondaryPage || isAtTop.value != true) return@rememberDraggableState
                     if (delta > 0f) {

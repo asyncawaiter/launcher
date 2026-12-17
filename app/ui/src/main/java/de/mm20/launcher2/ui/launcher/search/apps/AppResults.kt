@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -25,10 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.profiles.Profile
 import de.mm20.launcher2.search.Application
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.launcher.search.common.ShowAllButton
 import de.mm20.launcher2.ui.launcher.search.common.grid.GridItem
 import de.mm20.launcher2.ui.launcher.search.common.grid.GridResults
 import de.mm20.launcher2.ui.launcher.search.common.list.ListItem
@@ -244,4 +248,47 @@ fun LazyListScope.AppResults(
         )
     }
 
+}
+
+/** The icon size and label of an app in [CompactAppGrid]. */
+private const val CompactAppIconSize = 44
+private val CompactAppLabel = TextStyle(fontSize = 11.sp, lineHeight = 14.sp)
+
+/**
+ * The apps matching a query, under the top hits in All: a tight grid of small icons, so a dozen
+ * matches take two short rows instead of a screen.
+ *
+ * @param maxRows show at most this many rows, with a "show all" row after them.
+ */
+fun LazyListScope.CompactAppGrid(
+    apps: List<Application>,
+    columns: Int,
+    reverse: Boolean,
+    highlightedItem: Application? = null,
+    maxRows: Int = Int.MAX_VALUE,
+    onShowAll: () -> Unit = {},
+) {
+    if (apps.isEmpty()) return
+    val fits = if (maxRows == Int.MAX_VALUE) Int.MAX_VALUE else maxRows * columns
+    val shown = apps.take(fits)
+    GridResults(
+        key = "apps",
+        items = shown,
+        after = if (apps.size > shown.size) {
+            { Column(modifier = Modifier.fillMaxWidth()) { ShowAllButton(onShowAll = onShowAll) } }
+        } else null,
+        itemContent = {
+            val grid = LocalGridSettings.current
+            CompositionLocalProvider(LocalGridSettings provides grid.copy(iconSize = CompactAppIconSize)) {
+                GridItem(
+                    item = it,
+                    showLabels = true,
+                    highlight = it.key == highlightedItem?.key,
+                    labelStyle = CompactAppLabel,
+                )
+            }
+        },
+        reverse = reverse,
+        columns = columns,
+    )
 }

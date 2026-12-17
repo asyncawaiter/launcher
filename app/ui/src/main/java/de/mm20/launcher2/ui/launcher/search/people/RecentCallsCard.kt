@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import de.mm20.launcher2.ktx.getApplicationIconOrNull
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
+import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.component.LauncherCard
 import de.mm20.launcher2.ui.launcher.jot.JotTimeParser
 import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
@@ -55,16 +57,18 @@ fun LazyListScope.RecentCallsCard(
         val whatsAppIcon = remember { context.packageManager.getApplicationIconOrNull("com.whatsapp") }
         val now = remember(calls) { System.currentTimeMillis() }
         LauncherCard(
+            // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(bottom = 8.dp),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = stringResource(R.string.search_section_recent_calls),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                    text = stringResource(R.string.search_section_recent_calls).uppercase(),
+                    style = DeckEyebrowStyle,
+                    color = deckColors().contentFaint,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                    maxLines = 1,
                 )
                 calls.take(limit).forEachIndexed { index, call ->
                     if (index > 0) {
@@ -75,7 +79,7 @@ fun LazyListScope.RecentCallsCard(
                             .fillMaxWidth()
                             .clickable { call.call(context) }
                             .heightIn(min = 56.dp)
-                            .padding(start = 14.dp, end = 4.dp),
+                            .padding(start = 12.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val missed = call.type == RecentCall.Type.Missed

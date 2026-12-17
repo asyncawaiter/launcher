@@ -1,5 +1,7 @@
 package de.mm20.launcher2.ui.launcher.search.deck
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -107,7 +109,7 @@ internal fun DeckSearchInput(
         field = TextFieldValue(text, TextRange(text.length))
     }
 
-    val shape = RoundedCornerShape(15.dp)
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
             .height(46.dp)
@@ -282,8 +284,9 @@ internal fun DeckIconButton(
 }
 
 /**
- * Compact icon toggle that lives inside the search field on the cover screen. On, it is filled
- * with the accent colour so its state reads at a glance.
+ * Compact icon toggle that lives inside the search field on the cover screen. On, the icon takes
+ * the accent colour on a faint tint of it, so its state reads at a glance without a solid disc of
+ * colour sitting in the dark field.
  */
 @Composable
 internal fun DeckIconToggle(
@@ -294,6 +297,8 @@ internal fun DeckIconToggle(
     colors: DeckColors,
     onToggle: () -> Unit,
 ) {
+    val background by animateColorAsState(if (checked) colors.accentTile else Color.Transparent, tween(90))
+    val tint by animateColorAsState(if (checked) colors.accent else colors.contentMuted, tween(90))
     Box(
         modifier = Modifier
             .size(40.dp)
@@ -311,14 +316,14 @@ internal fun DeckIconToggle(
             modifier = Modifier
                 .size(32.dp)
                 .clip(CircleShape)
-                .background(if (checked) colors.accent else Color.Transparent),
+                .background(background),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = label,
                 modifier = Modifier.size(18.dp),
-                tint = if (checked) colors.onAccent else colors.contentMuted,
+                tint = tint,
             )
         }
     }

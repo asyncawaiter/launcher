@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -44,11 +46,12 @@ import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.search.JotSaved
 import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 
-private val ChipShape = RoundedCornerShape(14.dp)
+private val ChipShape = RoundedCornerShape(11.dp)
+private val IdleChipHeight = 32.dp
 private val Gap = 6.dp
 
 /** What the strip is showing. It changes content, never height. */
-private enum class StripMode { Saved, Notice, Idle, Typing }
+private enum class StripMode { Saved, Notice, Typing }
 
 /**
  * One line that takes the strip over for a moment.
@@ -63,18 +66,14 @@ internal class StripNotice(
 )
 
 /**
- * The row of things to do with the query. Its height is fixed, so the lenses and results around it
- * never move as the user types:
+ * The row of launch triggers and Jot, always visible directly below the lens row in the top
+ * Search header:
  * - right after a jot is saved, a confirmation with Undo;
  * - while a reply is being written, or right after something was sent, one line saying so;
- * - with nothing typed, Paste (when the clipboard holds text), the last few searches and the
- *   bangs worth remembering;
- * - while typing, the places to send the query, and Jot.
+ * - otherwise, the AI & web launch triggers and Jot (tapping with text dispatches the query;
+ *   tapping with an empty field launches the target app or focuses Jots).
  *
- * @param recent the last searches, newest first. Tapping one types it again.
- * @param labelFor the name to show on a target's tile, or null for icon-only tiles.
- * @param keepTargetsWhenIdle on the unfolded screen the targets stay in place while nothing is
- * typed, dimmed, instead of giving way to the bang hints.
+ * @param labelFor the name to show beside a target's icon, or null for the icon alone.
  */
 @Composable
 internal fun DeckActionStrip(
@@ -84,24 +83,18 @@ internal fun DeckActionStrip(
     height: Dp,
     colors: DeckColors,
     labelFor: (DispatchTarget) -> String?,
-    keepTargetsWhenIdle: Boolean,
     onDispatch: (DispatchTarget) -> Unit,
     onSaveJot: () -> Unit,
     onUndoJot: () -> Unit,
-    onInsert: (String) -> Unit,
-    onPaste: (String) -> Unit,
     modifier: Modifier = Modifier,
     notice: StripNotice? = null,
-    recent: List<String> = emptyList(),
 ) {
     val hasQuery = query.isNotBlank()
     val mode = when {
         saved != null -> StripMode.Saved
         notice != null -> StripMode.Notice
-        hasQuery || keepTargetsWhenIdle -> StripMode.Typing
-        else -> StripMode.Idle
+        else -> StripMode.Typing
     }
-    val clipboard = rememberClipboardPeek()
 
     AnimatedContent(
         targetState = mode,
@@ -121,36 +114,11 @@ internal fun DeckActionStrip(
 
                 StripMode.Notice -> NoticeRow(notice = notice, colors = colors)
 
-                StripMode.Idle -> {
-                    if (clipboard.hasText) {
-                        StripChip(
-                            icon = R.drawable.content_paste_24px,
-                            label = stringResource(R.string.search_deck_paste),
-                            colors = colors,
-                            onClick = { clipboard.read()?.let(onPaste) },
-                        )
-                    }
-                    if (recent.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Gap),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            recent.take(MaxRecentIdle).forEach { past ->
-                                RecentChip(query = past, colors = colors, onClick = { onInsert(past) })
-                            }
-                        }
-                    }
-                }
-
                 StripMode.Typing -> {
                     val showLabels = targets.any { labelFor(it) != null }
                     if (showLabels) {
-                        // Tiles take the width their names need and scroll if the screen is short of
-                        // it. A name is never cut to fit.
+                        // Targets take the width their names need and scroll if the screen is
+                        // short of it. A name is never cut to fit.
                         Row(
                             modifier = Modifier
                                 .weight(1f)
@@ -163,7 +131,7 @@ internal fun DeckActionStrip(
                                 DispatchTile(
                                     target = target,
                                     label = labelFor(target),
-                                    enabled = hasQuery,
+                                    enabled = true,
                                     colors = colors,
                                     onClick = { onDispatch(target) },
                                     modifier = Modifier.fillMaxHeight(),
@@ -174,7 +142,7 @@ internal fun DeckActionStrip(
                                     Modifier
                                         .padding(horizontal = 3.dp)
                                         .width(1.dp)
-                                        .height(26.dp)
+                                        .height(20.dp)
                                         .align(Alignment.CenterVertically)
                                         .background(colors.divider)
                                 )
@@ -183,7 +151,7 @@ internal fun DeckActionStrip(
                                 DispatchTile(
                                     target = target,
                                     label = labelFor(target),
-                                    enabled = hasQuery,
+                                    enabled = true,
                                     colors = colors,
                                     onClick = { onDispatch(target) },
                                     modifier = Modifier.fillMaxHeight(),
@@ -195,7 +163,7 @@ internal fun DeckActionStrip(
                             DispatchTile(
                                 target = target,
                                 label = null,
-                                enabled = hasQuery,
+                                enabled = true,
                                 colors = colors,
                                 onClick = { onDispatch(target) },
                                 modifier = Modifier
@@ -204,31 +172,68 @@ internal fun DeckActionStrip(
                             )
                         }
                     }
-                    if (hasQuery) {
-                        StripChip(
-                            icon = R.drawable.add_20px,
-                            label = stringResource(R.string.search_deck_jot),
-                            contentDescription = stringResource(R.string.search_deck_save_as_jot),
-                            colors = colors,
-                            accent = true,
-                            onClick = onSaveJot,
-                        )
-                    } else {
-                        recent.take(MaxRecentBesideTargets).forEach { past ->
-                            RecentChip(query = past, colors = colors, onClick = { onInsert(past) })
-                        }
-                        if (clipboard.hasText) {
-                            StripChip(
-                                icon = R.drawable.content_paste_24px,
-                                label = stringResource(R.string.search_deck_paste),
-                                colors = colors,
-                                onClick = { clipboard.read()?.let(onPaste) },
-                            )
-                        }
-                    }
+                    StripChip(
+                        icon = R.drawable.add_20px,
+                        label = stringResource(R.string.search_deck_jot),
+                        contentDescription = stringResource(R.string.search_deck_save_as_jot),
+                        colors = colors,
+                        accent = hasQuery,
+                        enabled = true,
+                        onClick = onSaveJot,
+                    )
                 }
             }
         }
+    }
+}
+
+/**
+ * Paste and the last few searches, as one quiet row of chips that scrolls sideways. It sits at the
+ * top of the results while nothing is typed, and takes no room at all when the clipboard is empty
+ * and nothing has been searched yet.
+ *
+ * @param recent the last searches, newest first. Tapping one types it again.
+ */
+@Composable
+internal fun DeckIdleChips(
+    recent: List<String>,
+    onInsert: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val clipboard = rememberClipboardPeek()
+    if (!clipboard.hasText && recent.isEmpty()) return
+    val colors = deckColors()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            // The same 8dp that separates the cards below it.
+            .padding(bottom = 8.dp)
+            .height(IdleChipHeight)
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Gap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (clipboard.hasText) {
+            StripChip(
+                icon = R.drawable.content_paste_24px,
+                label = stringResource(R.string.search_deck_paste),
+                colors = colors,
+                onClick = { clipboard.read()?.let(onInsert) },
+            )
+        }
+        recent.take(MaxRecentIdle).forEach { past ->
+            RecentChip(query = past, colors = colors, onClick = { onInsert(past) })
+        }
+    }
+}
+
+/** The zero-query chips as the first row of the results. */
+fun LazyListScope.DeckIdleChipsItem(
+    recent: List<String>,
+    onInsert: (String) -> Unit,
+) {
+    item(key = "idle-chips", contentType = "idle-chips") {
+        DeckIdleChips(recent = recent, onInsert = onInsert)
     }
 }
 
@@ -283,7 +288,6 @@ private fun RecentChip(
             .fillMaxHeight()
             .clip(ChipShape)
             .background(colors.tile)
-            .border(BorderStroke(0.5.dp, colors.tileBorder), ChipShape)
             .clickable(
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.search_recent_again, query),
@@ -368,15 +372,17 @@ private fun StripChip(
     onClick: () -> Unit,
     contentDescription: String? = null,
     accent: Boolean = false,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
             .fillMaxHeight()
             .clip(ChipShape)
             .background(if (accent) colors.accentTile else colors.tile)
-            .border(BorderStroke(if (accent) 1.dp else 0.5.dp, if (accent) colors.accentBorder else colors.tileBorder), ChipShape)
-            .clickable(role = Role.Button, onClickLabel = contentDescription ?: label, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .then(if (accent) Modifier.border(BorderStroke(0.75.dp, colors.accentBorder), ChipShape) else Modifier)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = contentDescription ?: label, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.42f)
+            .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -397,5 +403,4 @@ private fun StripChip(
     }
 }
 
-private const val MaxRecentIdle = 4
-private const val MaxRecentBesideTargets = 2
+private const val MaxRecentIdle = 6

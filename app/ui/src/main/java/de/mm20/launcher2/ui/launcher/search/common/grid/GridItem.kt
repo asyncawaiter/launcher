@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntRect
@@ -68,6 +69,7 @@ import de.mm20.launcher2.ui.launcher.search.calendar.CalendarItemGridPopup
 import de.mm20.launcher2.ui.launcher.search.common.SearchableItemVM
 import de.mm20.launcher2.ui.launcher.search.results.EnterBadge
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactItemGridPopup
+import de.mm20.launcher2.ui.launcher.search.deck.LocalDenseGrid
 import de.mm20.launcher2.ui.launcher.search.files.FileItemGridPopup
 import de.mm20.launcher2.ui.launcher.search.listItemViewModel
 import de.mm20.launcher2.ui.launcher.search.location.LocationItemGridPopup
@@ -89,7 +91,8 @@ fun GridItem(
     item: SavableSearchable,
     showLabels: Boolean = true,
     labelMaxLines: Int = 1,
-    highlight: Boolean = false
+    highlight: Boolean = false,
+    labelStyle: TextStyle? = null,
 ) {
     val viewModel: SearchableItemVM = listItemViewModel(key = "search-${item.key}")
     val iconSize = LocalGridSettings.current.iconSize.dp.toPixels()
@@ -110,9 +113,11 @@ fun GridItem(
         if (showPopup) viewModel.requestUpdatedSearchable(context)
     }
 
+    // In Search the same icon keeps less air around it, so a row of apps is 78dp tall, not 88dp.
+    val dense = LocalDenseGrid.current
     Column(
         modifier = modifier
-            .padding(4.dp)
+            .padding(horizontal = if (dense) 2.dp else 4.dp, vertical = if (dense) 1.dp else 4.dp)
             .combinedClickable(
                 onClick = {
                     if (!launchOnPress || !viewModel.launch(context, bounds)) {
@@ -161,7 +166,7 @@ fun GridItem(
             modifier = if (highlight) {
                 Modifier
                     .background(
-                        MaterialTheme.colorScheme.surfaceVariant,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
                         iconShape
                     )
             } else Modifier then if (showLabels) Modifier else Modifier
@@ -194,10 +199,10 @@ fun GridItem(
             Text(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = if (dense) 2.dp else 4.dp),
                 text = item.labelOverride ?: item.label,
                 textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodySmall,
+                style = labelStyle ?: MaterialTheme.typography.bodySmall,
                 maxLines = labelMaxLines,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onBackground,

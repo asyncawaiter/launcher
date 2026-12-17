@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil.compose.AsyncImage
@@ -136,6 +137,41 @@ internal fun ContactMessagingActions(
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             copyToClipboard(context, phone)
         }
+    }
+}
+
+/**
+ * WhatsApp's logo alone, [size] wide, for a row with no room for the whole pill. It opens the chat
+ * with the contact, and draws nothing if WhatsApp is not installed or there is no chat to open.
+ */
+@Composable
+internal fun ContactWhatsAppChatButton(
+    contact: Contact,
+    phone: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val logo = remember { context.packageManager.getApplicationIconOrNull(WhatsAppPackage) }
+        ?: return
+    val chat = remember(contact) { contact.whatsAppAction(context, WhatsAppChat) }
+    val digits = remember(phone) { phone.filter { it.isDigit() } }
+    if (chat == null && digits.length < MinWhatsAppDigits) return
+    val label = stringResource(R.string.search_contact_whatsapp)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(role = Role.Button) {
+                val opened = chat != null && context.tryStartActivity(chat.intent())
+                if (!opened && digits.length >= MinWhatsAppDigits) {
+                    context.tryStartActivity(Intent(Intent.ACTION_VIEW, "https://wa.me/$digits".toUri()))
+                }
+            }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(model = logo, contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
 

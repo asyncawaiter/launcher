@@ -125,7 +125,6 @@ import de.mm20.launcher2.ui.launcher.scaffold.animation.ZoomInScaffoldAnimationC
 import de.mm20.launcher2.ui.launcher.scaffold.components.ScaffoldComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.SearchComponent
 import de.mm20.launcher2.ui.launcher.search.SearchVM
-import de.mm20.launcher2.ui.launcher.search.deck.SearchBottomBar
 import de.mm20.launcher2.ui.launcher.search.deck.SearchTopHeader
 import de.mm20.launcher2.ui.launcher.searchbar.LauncherSearchBar
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
@@ -1126,13 +1125,11 @@ internal fun LauncherScaffold(
         val isHomeSearchBarShown by remember(state, config) { derivedStateOf { searchProgress() < 1f } }
 
         var searchTopHeightPx by remember { mutableIntStateOf(0) }
-        var searchBottomHeightPx by remember { mutableIntStateOf(0) }
         val searchTopHeight = if (searchTopHeightPx > 0) {
             with(density) { searchTopHeightPx.toDp() }
         } else {
-            100.dp
+            136.dp
         }
-        val searchBottomHeight = with(density) { searchBottomHeightPx.toDp() }
 
         LaunchedEffect(state) {
             config.homeComponent.onPreActivate(state)
@@ -1335,10 +1332,12 @@ internal fun LauncherScaffold(
                 bottom = if (config.searchBarPosition == SearchBarPosition.Bottom) searchBarHeight + 8.dp else 8.dp
             )
 
-            // Inside Search, the slim header sits at the top and the optional dispatch strip at the bottom.
+            // Inside Search, the unified top header holds the search input, lens filters, and
+            // launch triggers together. Results get 8dp breathing room at top and bottom with zero
+            // floating bottom bar.
             val deckInsets = WindowInsets(
-                top = searchTopHeight + 4.dp,
-                bottom = searchBottomHeight + 6.dp,
+                top = searchTopHeight + 8.dp,
+                bottom = 8.dp,
             )
 
             val systemGestureBottomInset =
@@ -1475,21 +1474,6 @@ internal fun LauncherScaffold(
                         focused = state.isSearchBarFocused,
                         onFocused = { state.isSearchBarFocused = true },
                         onHeightChange = { searchTopHeightPx = it },
-                        onDismiss = dismissSearch,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val progress = searchProgress()
-                            alpha = progress
-                            translationY = (1f - progress) * searchBottomHeight.toPx()
-                        },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    SearchBottomBar(
-                        onHeightChange = { searchBottomHeightPx = it },
                         onDismiss = dismissSearch,
                     )
                 }

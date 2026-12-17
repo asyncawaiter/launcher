@@ -47,13 +47,16 @@ import de.mm20.launcher2.ui.launcher.search.command.SystemSettingEntry
 import de.mm20.launcher2.ui.launcher.search.common.SearchableItemVM
 import de.mm20.launcher2.ui.launcher.search.common.ShowAllButton
 import de.mm20.launcher2.ui.launcher.search.common.list.ListItem
+import de.mm20.launcher2.ui.launcher.search.contacts.ContactWhatsAppChatButton
 import de.mm20.launcher2.ui.launcher.search.jots.JotRow
 import de.mm20.launcher2.ui.launcher.search.jots.SaveJotRow
+import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.listItemViewModel
 
 private const val ShowAllId = "show-all"
 private val HtmlTagsRegex = Regex("<[^>]+>")
 private val MultiSpaceRegex = Regex("\\s+")
+private const val MaxSummaryChars = 160
 
 /**
  * The best few results from every source in one compact card, best first. Every item renders at
@@ -94,6 +97,58 @@ fun LazyListScope.TopHits(
     }
 }
 
+/**
+ * One source's results as a card of compact rows, the same rows the top hits use. This is how a
+ * source is listed in All, where a contact, a file and a Wikipedia article all take one row each;
+ * a source's own lens draws its fuller cards instead.
+ *
+ * @param limit show at most this many, with a "show all" row after them.
+ * @param expandedId the hit whose details are open, if any.
+ */
+fun <T : SavableSearchable> LazyListScope.CompactResults(
+    key: String,
+    kind: ResultKind,
+    items: List<T>,
+    enterId: String?,
+    reverse: Boolean,
+    expandedId: String?,
+    onExpand: (String?) -> Unit,
+    viewModel: SearchVM,
+    limit: Int = Int.MAX_VALUE,
+    onShowAll: () -> Unit = {},
+    onInspect: ((SearchHit) -> Unit)? = null,
+) {
+    if (items.isEmpty()) return
+    val hits = items.take(limit).map { SearchHit.Item(it, kind) }
+    val ids = hits.map { it.id } + listOfNotNull(ShowAllId.takeIf { items.size > hits.size })
+    CardRows(
+        key = key,
+        ids = ids,
+        reverse = reverse,
+        expandedIndex = hits.indexOfFirst { it.id == expandedId },
+    ) { index ->
+        val hit = hits.getOrNull(index)
+        if (hit == null) {
+            ShowAllButton(onShowAll = onShowAll)
+        } else {
+            HitRowFor(
+                hit = hit,
+                highlight = hit.id == enterId,
+                expanded = hit.id == expandedId,
+                onExpand = {
+                    if (onInspect != null) {
+                        if (it) onInspect(hit)
+                    } else {
+                        onExpand(if (it) hit.id else null)
+                    }
+                },
+                onInspect = onInspect,
+                viewModel = viewModel,
+            )
+        }
+    }
+}
+
 /** Draws any hit as a compact Spotlight row (expanding to stock details when opened). */
 @Composable
 internal fun HitRowFor(
@@ -124,7 +179,13 @@ internal fun HitRowFor(
             )
         }
 
-        is SearchHit.Jot -> JotRow(task = hit.task, highlight = highlight, viewModel = viewModel, onLongClick = inspect)
+        is SearchHit.Jot -> JotRow(
+            task = hit.task,
+            highlight = highlight,
+            viewModel = viewModel,
+            onLongClick = inspect,
+            textLines = 1,
+        )
 
         is SearchHit.Alert -> AlertRow(
             item = hit.item,
@@ -208,6 +269,7 @@ private fun CompactSearchableRow(
                 is Contact -> {
                     val number = item.phoneNumbers.firstOrNull()?.number
                     if (number != null) {
+                        ContactWhatsAppChatButton(contact = item, phone = number, size = 36.dp)
                         IconButton(
                             onClick = {
                                 context.tryStartActivity(
@@ -215,7 +277,7 @@ private fun CompactSearchableRow(
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
                             },
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(36.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.call_20px),
@@ -230,7 +292,7 @@ private fun CompactSearchableRow(
                 is File -> if (item.canShare) {
                     IconButton(
                         onClick = { item.share(context) },
-                        modifier = Modifier.size(38.dp),
+                        modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.share_20px),
@@ -248,18 +310,25 @@ private fun CompactSearchableRow(
 }
 
 private fun compactSubtitle(context: android.content.Context, item: SavableSearchable): String? = when (item) {
-    is Application -> "App"
-    is AppShortcut -> item.appName ?: "Shortcut"
+    is Application -> context.getString(R.string.search_compact_app)
+    is AppShortcut -> listOfNotNull(item.appName, context.getString(R.string.search_compact_shortcut))
+        .joinToString(" · ")
     is Contact -> listOfNotNull(
         item.phoneNumbers.firstOrNull()?.number,
         item.organization,
         item.emailAddresses.firstOrNull()?.address,
-    ).firstOrNull() ?: "Contact"
+    ).firstOrNull() ?: context.getString(R.string.search_compact_contact)
 
     is File -> {
         val type = item.getFileType(context)
+        val folder = item.path?.substringBeforeLast('/', "")?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
         val size = if (!item.isDirectory && item.size > 0L) Formatter.formatShortFileSize(context, item.size) else null
-        listOfNotNull(type, size).joinToString(" · ")
+        val age = item.dateModified?.takeIf { it > 0L }?.let {
+            DateUtils.getRelativeTimeSpanString(
+                it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE,
+            )
+        }
+        listOfNotNull(type, folder, size, age).joinToString(" · ")
     }
 
     is CalendarEvent -> {
@@ -271,7 +340,8 @@ private fun compactSubtitle(context: android.content.Context, item: SavableSearc
                 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME,
             )
         }
-        listOfNotNull(whenText, item.location).joinToString(" · ").ifBlank { "Event" }
+        listOfNotNull(whenText, item.location?.takeIf { it.isNotBlank() }).joinToString(" · ")
+            .ifBlank { context.getString(R.string.search_compact_event) }
     }
 
     is Article -> {
@@ -279,7 +349,8 @@ private fun compactSubtitle(context: android.content.Context, item: SavableSearc
             .replace(HtmlTagsRegex, " ")
             .replace(MultiSpaceRegex, " ")
             .trim()
-        if (plain.isNotEmpty()) "Wikipedia · $plain" else "Wikipedia"
+        // Cut here too: the row shows one line of it, and the text can be a whole article.
+        if (plain.isNotEmpty()) "Wikipedia · ${plain.take(MaxSummaryChars)}" else "Wikipedia"
     }
 
     is Website -> item.url
@@ -288,7 +359,7 @@ private fun compactSubtitle(context: android.content.Context, item: SavableSearc
         .removePrefix("www.")
         .trimEnd('/')
 
-    is Location -> item.category ?: "Place"
+    is Location -> item.category ?: context.getString(R.string.search_compact_place)
     else -> null
 }
 
@@ -296,6 +367,7 @@ private fun compactSubtitle(context: android.content.Context, item: SavableSearc
  * Alerts as a card of rows.
  *
  * @param key tells two cards of alerts on the same screen apart.
+ * @param bodyLines how many lines of each message to show.
  */
 fun LazyListScope.AlertResults(
     alerts: List<NotificationAlertItem>,
@@ -306,6 +378,7 @@ fun LazyListScope.AlertResults(
     onShowAll: () -> Unit = {},
     onInspect: ((SearchHit) -> Unit)? = null,
     key: String = "alert",
+    bodyLines: Int = 1,
 ) {
     if (alerts.isEmpty()) return
     val shown = alerts.take(limit)
@@ -323,6 +396,7 @@ fun LazyListScope.AlertResults(
                 onDismiss = { viewModel.dismissNotification(item) },
                 onReply = { viewModel.startReply(item) },
                 onLongClick = onInspect?.let { { it(SearchHit.Alert(item)) } },
+                bodyLines = bodyLines,
             )
         }
     }

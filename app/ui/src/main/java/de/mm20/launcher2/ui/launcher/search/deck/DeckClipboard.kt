@@ -45,7 +45,8 @@ internal class ClipboardPeek(private val manager: ClipboardManager?) {
     }
 
     private fun kindOf(description: ClipDescription): ClipKind? {
-        val isText = (0 until description.mimeTypeCount).any { description.getMimeType(it).startsWith("text/") }
+        // A copied picture or file is a URI clip, which also lists "text/uri-list". It is not text.
+        val isText = hasPasteableText((0 until description.mimeTypeCount).map { description.getMimeType(it) })
         if (!isText) return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return ClipKind.Text
         // Android classifies copied text on its own and records the result in the description.

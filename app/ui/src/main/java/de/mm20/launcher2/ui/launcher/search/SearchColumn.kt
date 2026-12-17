@@ -50,6 +50,7 @@ import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.jot.JotAlarmScheduler
 import de.mm20.launcher2.ui.launcher.jot.JotEditSheet
 import de.mm20.launcher2.ui.launcher.search.apps.AppResults
+import de.mm20.launcher2.ui.launcher.search.apps.CompactAppGrid
 import de.mm20.launcher2.ui.launcher.search.calculator.CalculatorResults
 import de.mm20.launcher2.ui.launcher.search.calendar.CalendarResults
 import de.mm20.launcher2.ui.launcher.search.command.AlertSource
@@ -59,6 +60,10 @@ import de.mm20.launcher2.ui.launcher.search.command.RecentFilesCard
 import de.mm20.launcher2.ui.launcher.search.command.TimezoneResultCard
 import de.mm20.launcher2.ui.launcher.search.command.TopAppInlineShortcuts
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactResults
+import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
+import de.mm20.launcher2.ui.launcher.search.deck.DeckIdleChipsItem
+import de.mm20.launcher2.ui.launcher.search.deck.SearchSurfaces
+import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.favorites.SearchFavorites
 import de.mm20.launcher2.ui.launcher.search.favorites.SearchFavoritesVM
 import de.mm20.launcher2.ui.launcher.search.files.FileResults
@@ -74,6 +79,7 @@ import de.mm20.launcher2.ui.launcher.search.now.NowStack
 import de.mm20.launcher2.ui.launcher.search.people.RecentCallsCard
 import de.mm20.launcher2.ui.launcher.search.results.AlertResults
 import de.mm20.launcher2.ui.launcher.search.results.CardRows
+import de.mm20.launcher2.ui.launcher.search.results.CompactResults
 import de.mm20.launcher2.ui.launcher.search.results.OptInChip
 import de.mm20.launcher2.ui.launcher.search.results.SearchOptIn
 import de.mm20.launcher2.ui.launcher.search.results.SettingResults
@@ -90,6 +96,14 @@ import kotlin.math.roundToInt
 
 /** How many rows a source shows in All before "show all". Its own lens always shows everything. */
 private const val RowsInAll = 4
+
+/** How many rows of matching apps All shows before "show all". */
+private const val AppRowsInAll = 2
+
+/** Columns of the compact app grid in All: cover screen, unfolded beside the inspector, unfolded alone. */
+private const val CoverAppColumns = 5
+private const val SplitAppColumns = 6
+private const val UnfoldedAppColumns = 8
 
 /** How many recent files the Files lens lists. The rest are a search away. */
 private const val RecentFilesInLens = 20
@@ -208,6 +222,7 @@ private fun SearchPanes(
     val firstHit by viewModel.firstHit
     val smsAccess by viewModel.smsAccess
     val callLogAccess by viewModel.callLogAccess
+    val recentQueries by viewModel.recentQueries.collectAsState()
 
     val missingCalendarPermission by viewModel.missingCalendarPermission.collectAsState(false)
     val missingShortcutsPermission by viewModel.missingAppShortcutPermission.collectAsState(false)
@@ -249,7 +264,8 @@ private fun SearchPanes(
     var selectedShortcutIndex: Int by remember(query, lens) { mutableIntStateOf(-1) }
     var selectedArticleIndex: Int by remember(query, lens) { mutableIntStateOf(-1) }
     var selectedWebsiteIndex: Int by remember(query, lens) { mutableIntStateOf(-1) }
-    var expandedTopHit: String? by remember(query, lens) { mutableStateOf(null) }
+    // The one compact row, among the top hits or in a section of All, whose details are open.
+    var expandedHit: String? by remember(query, lens) { mutableStateOf(null) }
 
     LaunchedEffect(profiles) {
         var previousState: Profile.State? = null
@@ -330,6 +346,13 @@ private fun SearchPanes(
             contentPadding = paddingValues,
             reverseLayout = reverse,
         ) {
+            // With nothing typed there is no strip above the keyboard: what it used to offer is here.
+            // Unfolded, the Now dashboard beside the list already has the clipboard and the last
+            // searches, so they are not shown a second time.
+            if (isSearchEmpty && isAll && !split) {
+                DeckIdleChipsItem(recent = recentQueries, onInsert = { viewModel.search(it) })
+            }
+
             // Unfolded, all of this is in the Now dashboard beside the list.
             if (isSearchEmpty && isAll && !split) {
                 NowStack(
@@ -478,6 +501,7 @@ private fun SearchPanes(
                             reverse = reverse,
                             viewModel = viewModel,
                             onInspect = inspect,
+                            bodyLines = 2,
                         )
                         if (earlier.isNotEmpty()) {
                             // The label belongs above its card, whichever way the list is laid out.
@@ -489,6 +513,7 @@ private fun SearchPanes(
                                 viewModel = viewModel,
                                 onInspect = inspect,
                                 key = "alert-recent",
+                                bodyLines = 2,
                             )
                             if (reverse) SectionLabel(R.string.search_alerts_recent)
                         }
@@ -517,15 +542,13 @@ private fun SearchPanes(
                 TimezoneResultCard(result = timezoneResult)
                 DateMathResultCard(result = dateMathResult)
 
-                if (topHits.isNotEmpty()) {
-                    SectionLabelText("Top hits")
-                }
+                if (topHits.isNotEmpty()) SectionLabel(R.string.search_section_top_hits)
                 TopHits(
                     hits = topHits,
                     enterId = enterId,
                     reverse = reverse,
-                    expandedId = expandedTopHit,
-                    onExpand = { expandedTopHit = it },
+                    expandedId = expandedHit,
+                    onExpand = { expandedHit = it },
                     viewModel = viewModel,
                     onInspect = inspect,
                 )
@@ -536,21 +559,53 @@ private fun SearchPanes(
             for (kind in sections) {
                 if (isAll) {
                     val label = when (kind) {
-                        ResultKind.App -> if (apps.isNotEmpty()) "Apps" else null
-                        ResultKind.Shortcut -> if (shortcuts.isNotEmpty()) "Shortcuts" else null
-                        ResultKind.Contact -> if (contacts.isNotEmpty()) "People" else null
-                        ResultKind.Event -> if (events.isNotEmpty()) "Events" else null
-                        ResultKind.File -> if (files.isNotEmpty()) "Files" else null
-                        ResultKind.Jot -> if (jots.isNotEmpty()) "Jots" else null
-                        ResultKind.Alert -> if (alerts.isNotEmpty()) "Alerts" else null
-                        ResultKind.Setting -> if (settings.isNotEmpty()) "System" else null
-                        ResultKind.Web -> if (locations.isNotEmpty() || articles.isNotEmpty() || websites.isNotEmpty()) "Web" else null
+                        ResultKind.App -> R.string.search_lens_apps.takeIf { apps.isNotEmpty() }
+                        ResultKind.Shortcut -> R.string.search_section_shortcuts.takeIf { shortcuts.isNotEmpty() }
+                        ResultKind.Contact -> R.string.search_lens_people.takeIf { contacts.isNotEmpty() }
+                        ResultKind.Event -> R.string.search_lens_events.takeIf { events.isNotEmpty() }
+                        ResultKind.File -> R.string.search_lens_files.takeIf { files.isNotEmpty() }
+                        ResultKind.Jot -> R.string.search_lens_jots.takeIf { jots.isNotEmpty() }
+                        ResultKind.Alert -> R.string.search_lens_alerts.takeIf { alerts.isNotEmpty() }
+                        ResultKind.Setting -> R.string.search_lens_system.takeIf { settings.isNotEmpty() }
+                        ResultKind.Web -> R.string.search_lens_web.takeIf {
+                            locations.isNotEmpty() || articles.isNotEmpty() || websites.isNotEmpty()
+                        }
+
                         ResultKind.Command, ResultKind.Tool, ResultKind.JotCapture -> null
                     }
-                    if (label != null) SectionLabelText(label)
+                    if (label != null) SectionLabel(label)
                 }
                 when (kind) {
-                    ResultKind.App -> {
+                    // In All the matching apps are a tight grid under the top hits, or compact
+                    // rows for someone who keeps apps as a list. The Apps lens draws them full size.
+                    ResultKind.App -> if (isAll && showList) {
+                        CompactResults(
+                            key = "apps",
+                            kind = ResultKind.App,
+                            items = apps,
+                            enterId = enterId,
+                            reverse = reverse,
+                            expandedId = expandedHit,
+                            onExpand = { expandedHit = it },
+                            viewModel = viewModel,
+                            limit = if (expandedCategory != SearchCategory.Apps) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Apps) },
+                            onInspect = inspect,
+                        )
+                    } else if (isAll) {
+                        CompactAppGrid(
+                            apps = apps,
+                            columns = when {
+                                split -> SplitAppColumns
+                                isUnfolded -> UnfoldedAppColumns
+                                else -> CoverAppColumns
+                            },
+                            reverse = reverse,
+                            highlightedItem = enterItem as? Application,
+                            maxRows = if (expandedCategory != SearchCategory.Apps) AppRowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Apps) },
+                        )
+                    } else {
                         AppResults(
                             apps = apps,
                             highlightedItem = enterItem as? Application,
@@ -564,10 +619,25 @@ private fun SearchPanes(
                                 { selectedAppIndex = it }
                             },
                         )
-                        if (!isAll && !split) TopAppInlineShortcuts(topApp = apps.firstOrNull())
+                        if (!split) TopAppInlineShortcuts(topApp = apps.firstOrNull())
                     }
 
-                    ResultKind.Shortcut -> ShortcutResults(
+                    // A source that still needs its permission keeps its own card, which asks for it.
+                    ResultKind.Shortcut -> if (isAll && !missingShortcutsPermission) {
+                        CompactResults(
+                            key = "shortcut",
+                            kind = ResultKind.Shortcut,
+                            items = shortcuts,
+                            enterId = enterId,
+                            reverse = reverse,
+                            expandedId = expandedHit,
+                            onExpand = { expandedHit = it },
+                            viewModel = viewModel,
+                            limit = if (expandedCategory != SearchCategory.Shortcuts) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Shortcuts) },
+                            onInspect = inspect,
+                        )
+                    } else ShortcutResults(
                         shortcuts = shortcuts,
                         missingPermission = missingShortcutsPermission,
                         onPermissionRequest = { viewModel.requestAppShortcutPermission(context as AppCompatActivity) },
@@ -580,7 +650,21 @@ private fun SearchPanes(
                         onShowAll = { viewModel.expandCategory(SearchCategory.Shortcuts) },
                     )
 
-                    ResultKind.Contact -> {
+                    ResultKind.Contact -> if (isAll && !missingContactsPermission) {
+                        CompactResults(
+                            key = "contact",
+                            kind = ResultKind.Contact,
+                            items = contacts,
+                            enterId = enterId,
+                            reverse = reverse,
+                            expandedId = expandedHit,
+                            onExpand = { expandedHit = it },
+                            viewModel = viewModel,
+                            limit = if (expandedCategory != SearchCategory.Contacts) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Contacts) },
+                            onInspect = inspect,
+                        )
+                    } else {
                         ContactResults(
                             contacts = contacts,
                             missingPermission = missingContactsPermission,
@@ -597,7 +681,21 @@ private fun SearchPanes(
                         if (!isAll) RecentCallsCard(calls = viewModel.recentCalls)
                     }
 
-                    ResultKind.Event -> CalendarResults(
+                    ResultKind.Event -> if (isAll && !missingCalendarPermission) {
+                        CompactResults(
+                            key = "calendar",
+                            kind = ResultKind.Event,
+                            items = events,
+                            enterId = enterId,
+                            reverse = reverse,
+                            expandedId = expandedHit,
+                            onExpand = { expandedHit = it },
+                            viewModel = viewModel,
+                            limit = if (expandedCategory != SearchCategory.Calendar) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Calendar) },
+                            onInspect = inspect,
+                        )
+                    } else CalendarResults(
                         events = events,
                         missingPermission = missingCalendarPermission,
                         onPermissionRequest = { viewModel.requestCalendarPermission(context as AppCompatActivity) },
@@ -610,7 +708,21 @@ private fun SearchPanes(
                         onShowAll = { viewModel.expandCategory(SearchCategory.Calendar) },
                     )
 
-                    ResultKind.File -> FileResults(
+                    ResultKind.File -> if (isAll && !missingFilesPermission) {
+                        CompactResults(
+                            key = "file",
+                            kind = ResultKind.File,
+                            items = files,
+                            enterId = enterId,
+                            reverse = reverse,
+                            expandedId = expandedHit,
+                            onExpand = { expandedHit = it },
+                            viewModel = viewModel,
+                            limit = if (expandedCategory != SearchCategory.Files) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Files) },
+                            onInspect = inspect,
+                        )
+                    } else FileResults(
                         files = files,
                         missingPermission = missingFilesPermission,
                         onPermissionRequest = { viewModel.requestFilesPermission(context as AppCompatActivity) },
@@ -651,6 +763,7 @@ private fun SearchPanes(
                         limit = if (isAll && expandedCategory != SearchCategory.Alerts) RowsInAll else Int.MAX_VALUE,
                         onShowAll = { viewModel.expandCategory(SearchCategory.Alerts) },
                         onInspect = inspect,
+                        bodyLines = if (isAll) 1 else 2,
                     )
 
                     ResultKind.Setting -> SettingResults(
@@ -663,7 +776,23 @@ private fun SearchPanes(
                         onInspect = inspect,
                     )
 
-                    ResultKind.Web -> {
+                    // Places, articles and websites share one card in All, one row each. The Web
+                    // lens gives each its own card with the summary, map or preview.
+                    ResultKind.Web -> if (isAll && !missingLocationPermission) {
+                        CompactResults(
+                            key = "web",
+                            kind = ResultKind.Web,
+                            items = locations + articles + websites,
+                            enterId = enterId,
+                            reverse = reverse,
+                            expandedId = expandedHit,
+                            onExpand = { expandedHit = it },
+                            viewModel = viewModel,
+                            limit = if (expandedCategory != SearchCategory.Location) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Location) },
+                            onInspect = inspect,
+                        )
+                    } else {
                         LocationResults(
                             locations = locations,
                             missingPermission = missingLocationPermission,
@@ -699,28 +828,32 @@ private fun SearchPanes(
         }
     }
 
-    if (split) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            list(Modifier.weight(ListShare))
-            val pane = Modifier
-                .weight(1f - ListShare)
-                .fillMaxHeight()
-                .padding(paddingValues)
-                .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-            if (inspected != null) {
-                InspectorPane(
-                    hit = inspected,
-                    pinned = pinned != null,
-                    onUnpin = { picked = null },
-                    viewModel = viewModel,
-                    modifier = pane,
-                )
-            } else {
-                NowDashboard(viewModel = viewModel, modifier = pane)
+    // Every card in the list and the pane beside it is cut from the deck's own surfaces.
+    SearchSurfaces {
+        if (split) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                list(Modifier.weight(ListShare))
+                // The pane lines up with the first and last card of the list beside it.
+                val pane = Modifier
+                    .weight(1f - ListShare)
+                    .fillMaxHeight()
+                    .padding(paddingValues)
+                    .padding(start = 4.dp, end = 8.dp)
+                if (inspected != null) {
+                    InspectorPane(
+                        hit = inspected,
+                        pinned = pinned != null,
+                        onUnpin = { picked = null },
+                        viewModel = viewModel,
+                        modifier = pane,
+                    )
+                } else {
+                    NowDashboard(viewModel = viewModel, modifier = pane, activeLens = lens)
+                }
             }
+        } else {
+            list(Modifier)
         }
-    } else {
-        list(Modifier)
     }
 
     val editingJot by viewModel.editingJot
@@ -744,25 +877,15 @@ private fun SearchPanes(
     )
 }
 
-/** A small heading between two cards of the same kind. */
+/** A quiet eyebrow above a card: small, upper case and muted, so it labels without competing. */
 private fun LazyListScope.SectionLabel(@StringRes text: Int) {
     item(key = "section-label-$text", contentType = "section-label") {
         Text(
-            text = stringResource(text),
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 3.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-private fun LazyListScope.SectionLabelText(text: String) {
-    item(key = "section-label-text-$text", contentType = "section-label") {
-        Text(
-            text = text.uppercase(),
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 3.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            text = stringResource(text).uppercase(),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+            style = DeckEyebrowStyle,
+            color = deckColors().contentFaint,
+            maxLines = 1,
         )
     }
 }

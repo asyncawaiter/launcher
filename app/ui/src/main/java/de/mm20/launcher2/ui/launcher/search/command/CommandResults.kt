@@ -30,9 +30,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +48,11 @@ import de.mm20.launcher2.ktx.getApplicationIconOrNull
 import de.mm20.launcher2.search.Application
 import de.mm20.launcher2.services.favorites.FavoritesService
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
+import de.mm20.launcher2.ui.launcher.search.deck.deckColors
+import de.mm20.launcher2.ui.launcher.search.files.CopyGlyph
+import de.mm20.launcher2.ui.launcher.search.files.rememberCopyFlash
+import de.mm20.launcher2.ui.launcher.search.files.typeIcon
 import de.mm20.launcher2.ui.component.LauncherCard
 import de.mm20.launcher2.ui.component.ShapedLauncherIcon
 import de.mm20.launcher2.ui.ktx.toPixels
@@ -136,9 +146,10 @@ fun LazyListScope.TimezoneResultCard(
     item(key = "timezone-result-${result.copyText}") {
         val context = LocalContext.current
         LauncherCard(
+            // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(bottom = 8.dp),
             color = MaterialTheme.colorScheme.secondaryContainer.copy(
                 alpha = MaterialTheme.transparency.surface.coerceAtLeast(0.88f)
             ),
@@ -229,9 +240,10 @@ fun LazyListScope.DateMathResultCard(
     item(key = "date-math-result", contentType = "date-math-result") {
         val context = LocalContext.current
         LauncherCard(
+            // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(bottom = 8.dp),
             color = MaterialTheme.colorScheme.secondaryContainer.copy(
                 alpha = MaterialTheme.transparency.surface.coerceAtLeast(0.88f)
             ),
@@ -311,9 +323,10 @@ fun LazyListScope.QuickContactsCard(
             context.packageManager.getApplicationIconOrNull("com.whatsapp")
         }
         LauncherCard(
+            // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(bottom = 8.dp),
         ) {
             if (contacts.isEmpty()) {
                 Box(
@@ -332,10 +345,11 @@ fun LazyListScope.QuickContactsCard(
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = stringResource(R.string.search_section_quick_contacts),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                    text = stringResource(R.string.search_section_quick_contacts).uppercase(),
+                    style = DeckEyebrowStyle,
+                    color = deckColors().contentFaint,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                    maxLines = 1,
                 )
                 contacts.forEachIndexed { index, contact ->
                     if (index > 0) {
@@ -471,9 +485,10 @@ fun LazyListScope.RecentFilesCard(
     item(key = "recent-files-card") {
         val context = LocalContext.current
         LauncherCard(
+            // Flush with every other card of the list, and the same 8dp from the next one.
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(bottom = 8.dp),
         ) {
             if (files.isEmpty()) {
                 Box(
@@ -492,10 +507,11 @@ fun LazyListScope.RecentFilesCard(
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = stringResource(R.string.search_section_recent_files),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                    text = stringResource(R.string.search_section_recent_files).uppercase(),
+                    style = DeckEyebrowStyle,
+                    color = deckColors().contentFaint,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                    maxLines = 1,
                 )
                 files.forEachIndexed { index, file ->
                     if (index > 0) {
@@ -503,11 +519,15 @@ fun LazyListScope.RecentFilesCard(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
                         )
                     }
+                    val haptics = LocalHapticFeedback.current
+                    val flash = rememberCopyFlash(file.id)
+                    val copyLabel = stringResource(R.string.search_file_copy, file.name)
+                    val copiedLabel = stringResource(R.string.search_file_copied)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { file.open(context) }
-                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            .padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (file.mimeType.startsWith("image/")) {
@@ -517,7 +537,7 @@ fun LazyListScope.RecentFilesCard(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
                             )
                         } else {
                             Box(
@@ -528,7 +548,7 @@ fun LazyListScope.RecentFilesCard(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.description_24px),
+                                    painter = painterResource(file.typeIcon),
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -552,11 +572,35 @@ fun LazyListScope.RecentFilesCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(onClick = { file.share(context) }) {
+                        // One tap puts the file itself on the clipboard; the icon ticks to say so.
+                        IconButton(
+                            onClick = {
+                                if (file.copy(context)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    flash.show()
+                                } else {
+                                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                                }
+                            },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            CopyGlyph(
+                                copied = flash.copied,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                copiedTint = MaterialTheme.colorScheme.primary,
+                                size = 18.dp,
+                                modifier = Modifier.semantics {
+                                    contentDescription = copyLabel
+                                    if (flash.copied) stateDescription = copiedLabel
+                                },
+                            )
+                        }
+                        IconButton(onClick = { file.share(context) }, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 painter = painterResource(R.drawable.share_20px),
                                 contentDescription = stringResource(R.string.menu_share),
                                 modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }

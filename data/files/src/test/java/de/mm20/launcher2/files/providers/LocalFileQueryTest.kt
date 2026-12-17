@@ -98,7 +98,7 @@ class LocalFileQueryTest {
     }
 
     @Test
-    fun `encrypted backups, databases, trashed and cache files are excluded as junk`() {
+    fun `encrypted backups, databases, trashed and cache files never match a search`() {
         val q = query("yr")
         assertFalse(q.matches("YRFz1FCVywrmzkeGWDrKCEcrwME6kz.crypt14", "application/octet-stream", "/sdcard/WhatsApp/Databases/YRFz1FCVywrmzkeGWDrKCEcrwME6kz.crypt14"))
         assertFalse(q.matches("yr-backup.crypt15", null, "/sdcard/Download/yr-backup.crypt15"))
@@ -107,5 +107,11 @@ class LocalFileQueryTest {
         assertFalse(q.matches("yr.nomedia", null, "/sdcard/Pictures/yr.nomedia"))
         assertFalse(q.matches("yr-data.txt", "text/plain", "/sdcard/Android/data/com.example/files/yr-data.txt"))
         assertTrue(q.matches("yr-report.pdf", "application/pdf", "/sdcard/Download/yr-report.pdf"))
+    }
+
+    @Test
+    fun `an apk is still found by searching for it`() {
+        val q = query("launcher")
+        assertTrue(q.matches("launcher-release.apk", "application/vnd.android.package-archive", "/sdcard/Download/launcher-release.apk"))
     }
 }

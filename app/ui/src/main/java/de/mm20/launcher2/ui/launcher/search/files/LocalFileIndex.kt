@@ -3,11 +3,13 @@ package de.mm20.launcher2.ui.launcher.search.files
 import android.content.ContentUris
 import android.content.Context
 import android.os.Build
+import android.os.Environment
 import android.os.SystemClock
 import android.os.UserManager
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import androidx.core.content.getSystemService
+import de.mm20.launcher2.files.LocalFileFilter
 import de.mm20.launcher2.ui.launcher.search.command.RecentMediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +21,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * The files the user touched last: screenshots, photos, PDFs, documents, downloads, APKs and
- * archives, newest first. Kept in memory so opening Search never waits on the media store; it is
+ * The files the user touched last: screenshots, photos, PDFs, documents, downloads and archives,
+ * newest first. Installers and junk are left out by [LocalFileFilter]. Kept in memory so opening Search never waits on the media store; it is
  * read again when Search opens and what is held is older than [StaleMillis].
  */
 object LocalFileIndex {
@@ -65,6 +67,8 @@ object LocalFileIndex {
             add(FileColumns.MIME_TYPE)
             add(FileColumns.SIZE)
             add(FileColumns.DATE_MODIFIED)
+            // Deprecated as a way to open a file, still the surest way to know where one is.
+            add(FileColumns.DATA)
             if (hasRelativePath) add(FileColumns.RELATIVE_PATH)
         }.toTypedArray()
 
@@ -79,6 +83,7 @@ object LocalFileIndex {
         val selection = "${FileColumns.SIZE} > 0 AND ${FileColumns.MIME_TYPE} IS NOT NULL AND (${kinds.joinToString(" OR ")})"
 
         return try {
+            val storageRoot = Environment.getExternalStorageDirectory().absolutePath
             val items = ArrayList<RecentMediaItem>(MaxFiles)
             context.contentResolver.query(uri, projection, selection, null, "${FileColumns.DATE_MODIFIED} DESC")
                 ?.use { cursor ->
@@ -87,6 +92,7 @@ object LocalFileIndex {
                     val mimeCol = cursor.getColumnIndexOrThrow(FileColumns.MIME_TYPE)
                     val sizeCol = cursor.getColumnIndexOrThrow(FileColumns.SIZE)
                     val dateCol = cursor.getColumnIndexOrThrow(FileColumns.DATE_MODIFIED)
+                    val dataCol = cursor.getColumnIndex(FileColumns.DATA)
                     val pathCol = if (hasRelativePath) cursor.getColumnIndex(FileColumns.RELATIVE_PATH) else -1
 
                     while (cursor.moveToNext() && items.size < MaxFiles) {
@@ -94,7 +100,7 @@ object LocalFileIndex {
                         val name = cursor.getString(nameCol) ?: continue
                         val mime = cursor.getString(mimeCol) ?: continue
                         val path = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
-                        if (isRecentNoise(name, mime, path)) continue
+                        if (!LocalFileFilter.isRecentFile(name, mime, path)) continue
                         items += RecentMediaItem(
                             id = id,
                             name = name,
@@ -107,6 +113,12 @@ object LocalFileIndex {
                                 ContentUris.withAppendedId(uri, id)
                             },
                             folderHint = path.trimEnd('/').substringAfterLast('/').ifBlank { "Files" },
+                            filePath = FileClipboard.localPath(
+                                data = if (dataCol >= 0) cursor.getString(dataCol) else null,
+                                storageRoot = storageRoot,
+                                relativePath = path,
+                                name = name,
+                            ),
                         )
                     }
                 }
@@ -116,37 +128,4 @@ object LocalFileIndex {
             null
         }
     }
-
-    /** Keeps APKs, encrypted app backups, databases, trashed and temp files out of the recent strip. */
-    private fun isRecentNoise(name: String, mime: String, relativePath: String): Boolean {
-        val lower = name.lowercase()
-        if (lower.isEmpty() || lower.startsWith(".") || lower.startsWith("msgstore") || lower.startsWith("wa.db")) {
-            return true
-        }
-        val ext = lower.substringAfterLast('.', "")
-        if (
-            ext == "apk" ||
-            mime == "application/vnd.android.package-archive" ||
-            ext.startsWith("crypt") ||
-            ext.startsWith("thumbdata") ||
-            ext in JunkExtensions
-        ) {
-            return true
-        }
-        val normPath = "/" + relativePath.lowercase().replace('\\', '/').trim('/') + "/"
-        return JunkPaths.any { normPath.contains(it) }
-    }
-
-    private val JunkExtensions = setOf(
-        "db", "db-wal", "db-shm", "db-journal", "sqlite", "nomedia", "tmp", "temp", "bak", "exo", "log", "cache", "part", "crdownload",
-    )
-
-    private val JunkPaths = listOf(
-        "/whatsapp/databases/",
-        "/whatsapp/backups/",
-        "/android/data/",
-        "/android/obb/",
-        "/.thumbnails/",
-        "/cache/",
-    )
 }

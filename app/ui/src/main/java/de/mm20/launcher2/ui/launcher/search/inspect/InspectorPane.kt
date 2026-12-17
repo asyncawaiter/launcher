@@ -19,7 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +53,8 @@ import de.mm20.launcher2.ui.launcher.search.contacts.ContactCallButton
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactEmailButton
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactMessagingActions
 import de.mm20.launcher2.ui.launcher.search.deck.DeckIconButton
+import de.mm20.launcher2.ui.launcher.search.files.FileClipboard
+import de.mm20.launcher2.ui.launcher.search.files.rememberCopyFlash
 import de.mm20.launcher2.ui.launcher.search.now.MeetingLinks
 import de.mm20.launcher2.ui.utils.formatFileSize
 import org.koin.compose.koinInject
@@ -284,8 +288,10 @@ private fun FileCard(
 ) {
     val context = LocalContext.current
     val panesInstalled by viewModel.panesInstalled
+    val haptics = LocalHapticFeedback.current
     val path = file.path
     val folder = remember(path) { path?.let { java.io.File(it).parent } }
+    val copyFlash = rememberCopyFlash(file.key)
 
     PaneHeader(
         overline = remember(file.key) { file.getFileType(context) },
@@ -307,6 +313,24 @@ private fun FileCard(
                 icon = R.drawable.share_24px,
                 label = stringResource(R.string.menu_share),
                 onClick = { runCatching { file.share(context) } },
+            )
+        }
+        // Copies the file itself, ready to paste into a chat. Its path is a tap on the folder below.
+        if (path != null && !file.isDirectory) {
+            PaneAction(
+                icon = if (copyFlash.copied) R.drawable.check_20px else R.drawable.content_copy_24px,
+                label = stringResource(
+                    if (copyFlash.copied) R.string.search_file_copied else R.string.search_inspect_copy
+                ),
+                primary = copyFlash.copied,
+                onClick = {
+                    if (FileClipboard.copyAndReport(context, file.labelOverride ?: file.label, path)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        copyFlash.show()
+                    } else {
+                        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                    }
+                },
             )
         }
         if (folder != null) {

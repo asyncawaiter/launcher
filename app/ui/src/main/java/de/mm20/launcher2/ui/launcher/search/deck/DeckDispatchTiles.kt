@@ -38,7 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-private val TileShape = RoundedCornerShape(14.dp)
+private val TileShape = RoundedCornerShape(11.dp)
 
 private val iconCache = ConcurrentHashMap<String, Drawable>()
 private val iconMissing = ConcurrentHashMap.newKeySet<String>()
@@ -68,8 +68,8 @@ private fun rememberAppIcon(packageName: String?): Drawable? {
  *
  * @param label the name to show beside the icon, or null for the icon alone, which is how the
  * narrow cover screen fits six targets beside the Jot button.
- * @param enabled false while nothing is typed: the tile stays in place so the strip never jumps,
- * but it is dimmed and does nothing.
+ * @param enabled false while the strip is still on screen with nothing left to send: the target
+ * stays in place, dimmed, and does nothing.
  */
 @Composable
 internal fun DispatchTile(
@@ -81,17 +81,24 @@ internal fun DispatchTile(
     modifier: Modifier = Modifier,
 ) {
     val isPanes = target == DispatchTarget.PanesAI
-    val background = if (isPanes) colors.accentTile else colors.tile
-    val border = if (isPanes) BorderStroke(1.dp, colors.accentBorder) else BorderStroke(0.5.dp, colors.tileBorder)
 
+    // The icons stand on the strip itself. Only Panes, which opens three assistants at once, is
+    // set apart with the accent tint.
     Row(
         modifier = modifier
             .clip(TileShape)
-            .background(background)
-            .border(border, TileShape)
+            .then(
+                if (isPanes) {
+                    Modifier
+                        .background(colors.accentTile)
+                        .border(BorderStroke(0.75.dp, colors.accentBorder), TileShape)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = target.label, onClick = onClick)
             .alpha(if (enabled) 1f else 0.42f)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = if (label == null) 4.dp else 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -107,7 +114,7 @@ internal fun DispatchTile(
             )
 
             isPanes -> PanesIcons()
-            else -> TargetIcon(target = target, size = 26.dp, colors = colors)
+            else -> TargetIcon(target = target, size = 24.dp, colors = colors)
         }
         if (label != null) {
             Spacer(Modifier.width(7.dp))

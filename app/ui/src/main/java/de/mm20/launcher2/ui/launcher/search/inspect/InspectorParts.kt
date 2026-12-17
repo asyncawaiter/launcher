@@ -44,12 +44,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.ui.launcher.search.deck.DeckColors
+import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 
 /** The deck's palette, handed down so every part of the pane is cut from the same glass. */
 internal val LocalPaneColors = compositionLocalOf<DeckColors> { error("No pane colours provided") }
 
-private val PaneShape = RoundedCornerShape(24.dp)
 private val TileShape = RoundedCornerShape(16.dp)
 private val PillShape = RoundedCornerShape(14.dp)
 
@@ -66,6 +66,8 @@ internal fun PaneSurface(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = deckColors()
+    // Rounded like the cards of the list, whatever shape the theme gives them.
+    val shape = MaterialTheme.shapes.medium
     CompositionLocalProvider(
         LocalPaneColors provides colors,
         LocalContentColor provides colors.content,
@@ -73,12 +75,14 @@ internal fun PaneSurface(
         key(scrollKey) {
             Column(
                 modifier = modifier
-                    .clip(PaneShape)
-                    .background(colors.background.copy(alpha = if (colors.isDark) 0.86f else 0.94f))
-                    .border(BorderStroke(1.dp, colors.divider), PaneShape)
+                    .clip(shape)
+                    // The same surface as the cards of the list beside it, so the two panes
+                    // read as one sheet.
+                    .background(if (colors.isDark) colors.card else colors.background.copy(alpha = 0.94f))
+                    .border(BorderStroke(0.5.dp, colors.tileBorder), shape)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 content = content,
             )
         }
@@ -168,14 +172,14 @@ internal fun PaneSection(
     val colors = LocalPaneColors.current
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(modifier = Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The same eyebrow that labels the cards of the list beside the pane.
             Text(
-                text = title,
+                text = title.uppercase(),
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() },
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.contentMuted,
+                style = DeckEyebrowStyle,
+                color = colors.contentFaint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
