@@ -52,15 +52,8 @@ internal class WebsiteRepository(
         if (!allowNetwork) return flowOf(persistentListOf())
         return settings.enabled.transformLatest { enabled ->
             emit(persistentListOf())
-            val trimmed = query.trim()
-            if (!enabled || trimmed.isBlank() || trimmed.contains(' ')) return@transformLatest
-
-            val candidateUrl = when {
-                trimmed.startsWith("https://") || trimmed.startsWith("http://") -> trimmed
-                trimmed.contains('.') -> "https://$trimmed"
-                trimmed.length >= 3 && trimmed.all { it.isLetterOrDigit() || it == '-' } -> "https://$trimmed.com"
-                else -> return@transformLatest
-            }
+            if (!enabled) return@transformLatest
+            val candidateUrl = WebsiteQueryMatcher.urlFor(query) ?: return@transformLatest
 
             val website = queryWebsite(candidateUrl)
             website?.let {

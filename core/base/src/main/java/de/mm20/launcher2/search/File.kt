@@ -21,6 +21,10 @@ interface File : SavableSearchable {
     val metaData: FileMetadata
     val owner: String?
 
+    /** When the file was last modified, in milliseconds since the epoch, if the source knows. */
+    val dateModified: Long?
+        get() = null
+
     override val preferDetailsOverLaunch: Boolean
         get() = false
 

@@ -9,7 +9,6 @@ import de.mm20.launcher2.searchable.SavableSearchableRepository
 import de.mm20.launcher2.icons.IconService
 import de.mm20.launcher2.icons.LauncherIcon
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
-import de.mm20.launcher2.preferences.ui.SearchUiSettings
 import de.mm20.launcher2.search.SavableSearchable
 import de.mm20.launcher2.search.Application
 import de.mm20.launcher2.searchable.VisibilityLevel
@@ -29,7 +28,6 @@ class HiddenItemsSettingsScreenVM : ViewModel(), KoinComponent {
     private val appRepository: AppRepository by inject()
     private val searchableRepository: SavableSearchableRepository by inject()
     private val iconService: IconService by inject()
-    private val searchUiSettings: SearchUiSettings by inject()
 
     val allApps = appRepository.findMany().map {
         withContext(Dispatchers.Default) { it.sorted() }
@@ -64,12 +62,5 @@ class HiddenItemsSettingsScreenVM : ViewModel(), KoinComponent {
 
     fun openAppInfo(context: Context, app: Application) {
         app.openAppDetails(context)
-    }
-
-    val hiddenItemsButton = searchUiSettings.hiddenItemsButton
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
-
-    fun setHiddenItemsButton(hidden: Boolean) {
-        searchUiSettings.setHiddenItemsButton(hidden)
     }
 }

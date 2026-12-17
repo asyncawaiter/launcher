@@ -1,8 +1,11 @@
 package de.mm20.launcher2.ui.launcher.search
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.text.format.DateFormat
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -12,6 +15,8 @@ import de.mm20.launcher2.calendar.CalendarRepository
 import de.mm20.launcher2.crashreporter.CrashReporter
 import de.mm20.launcher2.devicepose.DevicePoseProvider
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
+import de.mm20.launcher2.ktx.sendWithBackgroundPermission
+import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.notifications.NotificationRepository
 import de.mm20.launcher2.permissions.PermissionGroup
 import de.mm20.launcher2.permissions.PermissionsManager
@@ -31,55 +36,94 @@ import de.mm20.launcher2.search.CalendarEvent
 import de.mm20.launcher2.search.Contact
 import de.mm20.launcher2.search.File
 import de.mm20.launcher2.search.Location
-import de.mm20.launcher2.search.ResultScore
 import de.mm20.launcher2.search.SavableSearchable
-import de.mm20.launcher2.search.SearchFilters
 import de.mm20.launcher2.search.SearchResults
 import de.mm20.launcher2.search.SearchService
-import de.mm20.launcher2.search.Searchable
 import de.mm20.launcher2.search.Website
 import de.mm20.launcher2.search.data.Calculator
 import de.mm20.launcher2.search.data.UnitConverter
-import de.mm20.launcher2.search.isUnspecified
 import de.mm20.launcher2.searchable.SavableSearchableRepository
 import de.mm20.launcher2.searchable.VisibilityLevel
-import de.mm20.launcher2.searchactions.actions.SearchAction
 import de.mm20.launcher2.services.favorites.FavoritesService
+import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.launcher.jot.JotArchive
+import de.mm20.launcher2.ui.launcher.jot.JotBoardRepository
+import de.mm20.launcher2.ui.launcher.jot.JotTask
+import de.mm20.launcher2.ui.launcher.search.alerts.AlertFeed
+import de.mm20.launcher2.ui.launcher.search.alerts.AlertHistoryRepository
+import de.mm20.launcher2.ui.launcher.search.alerts.AlertHistoryStore
+import de.mm20.launcher2.ui.launcher.search.alerts.SmsOtpReader
+import de.mm20.launcher2.ui.launcher.search.command.AlertSource
+import de.mm20.launcher2.ui.launcher.search.command.AppSettingsVerbs
+import de.mm20.launcher2.ui.launcher.search.command.CommandMatch
 import de.mm20.launcher2.ui.launcher.search.command.CommandParser
-import de.mm20.launcher2.ui.launcher.search.command.CommandScope
+import de.mm20.launcher2.ui.launcher.search.command.DateMathEngine
+import de.mm20.launcher2.ui.launcher.search.command.DateMathResult
+import de.mm20.launcher2.ui.launcher.search.command.InstalledApp
+import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertEngine
 import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertItem
+import de.mm20.launcher2.ui.launcher.search.command.PanesBridge
+import de.mm20.launcher2.ui.launcher.search.command.PanesRecipe
 import de.mm20.launcher2.ui.launcher.search.command.ParsedCommand
 import de.mm20.launcher2.ui.launcher.search.command.QuickContactItem
 import de.mm20.launcher2.ui.launcher.search.command.RecentMediaItem
+import de.mm20.launcher2.ui.launcher.search.command.SmartQuery
 import de.mm20.launcher2.ui.launcher.search.command.SystemSettingEntry
 import de.mm20.launcher2.ui.launcher.search.command.SystemSettingsIndex
 import de.mm20.launcher2.ui.launcher.search.command.TimezoneEngine
 import de.mm20.launcher2.ui.launcher.search.command.TimezoneResult
 import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
 import de.mm20.launcher2.ui.launcher.search.command.loadQuickContacts
-import de.mm20.launcher2.ui.launcher.search.command.loadRecentMediaFiles
-import kotlinx.coroutines.CancellationException
+import de.mm20.launcher2.ui.launcher.search.files.LocalFileIndex
+import de.mm20.launcher2.ui.launcher.search.history.SearchHistoryRepository
+import de.mm20.launcher2.ui.launcher.search.jots.JotCapture
+import de.mm20.launcher2.ui.launcher.search.jots.JotCaptureParser
+import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
+import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
+import de.mm20.launcher2.ui.launcher.search.lens.SearchScope
+import de.mm20.launcher2.ui.launcher.search.now.MeetingLinks
+import de.mm20.launcher2.ui.launcher.search.people.RecentCall
+import de.mm20.launcher2.ui.launcher.search.people.RecentCalls
+import de.mm20.launcher2.ui.launcher.search.rank.Certainty
+import de.mm20.launcher2.ui.launcher.search.rank.RankCandidate
+import de.mm20.launcher2.ui.launcher.search.rank.RankedHit
+import de.mm20.launcher2.ui.launcher.search.rank.SearchRanker
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
+/**
+ * Everything Search shows, for one query and one [SearchScope].
+ *
+ * Every local source is queried whatever the lens, then ranked together by [SearchRanker]. The
+ * lens only decides which of those results are displayed, so switching lenses is instant and the
+ * count on each lens is always what selecting it would show.
+ */
 class SearchVM : ViewModel(), KoinComponent {
 
+    // Every property is declared above init {}: search() runs from there and reads most of them.
+
+    private val context: Context by inject()
     private val favoritesService: FavoritesService by inject()
     private val searchableRepository: SavableSearchableRepository by inject()
     private val permissionsManager: PermissionsManager by inject()
     private val profileManager: ProfileManager by inject()
     private val notificationRepository: NotificationRepository by inject()
     private val calendarRepository: CalendarRepository by inject()
+    private val searchService: SearchService by inject()
 
     private val fileSearchSettings: FileSearchSettings by inject()
     private val contactSearchSettings: ContactSearchSettings by inject()
@@ -93,525 +137,894 @@ class SearchVM : ViewModel(), KoinComponent {
     val launchOnEnter = searchUiSettings.launchOnEnter
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val searchService: SearchService by inject()
-
     val searchQuery = mutableStateOf("")
     val isSearchEmpty = mutableStateOf(true)
+
+    /** The lens and the Online and Hidden modifiers. */
+    val scope = mutableStateOf(SearchScope())
+
+    /** How many results each lens holds for the current query. A lens with no entry shows no count. */
+    val lensCounts = mutableStateOf<Map<SearchLens, Int>>(emptyMap())
 
     val expandedCategory = mutableStateOf<SearchCategory?>(null)
 
     val profiles = profileManager.profiles
     val profileStates = profileManager.profileStates
-
     val hasProfilesPermission = permissionsManager.hasPermission(PermissionGroup.ManageProfiles)
 
-    fun setProfileLock(profile: Profile?, locked: Boolean) {
-        if (isAtLeastApiLevel(28) && profile != null) {
-            if (locked) {
-                profileManager.lockProfile(profile)
-            } else {
-                profileManager.unlockProfile(profile)
-            }
-        }
-    }
-
+    // Results per source, best first. With no query, the app lists hold every installed app.
     val appResults = mutableStateListOf<Application>()
     val workAppResults = mutableStateListOf<Application>()
     val privateSpaceAppResults = mutableStateListOf<Application>()
-
     val appShortcutResults = mutableStateListOf<AppShortcut>()
     val fileResults = mutableStateListOf<File>()
     val contactResults = mutableStateListOf<Contact>()
     val calendarResults = mutableStateListOf<CalendarEvent>()
     val articleResults = mutableStateListOf<Article>()
     val websiteResults = mutableStateListOf<Website>()
+    val locationResults = mutableStateListOf<Location>()
     val calculatorResults = mutableStateListOf<Calculator>()
     val unitConverterResults = mutableStateListOf<UnitConverter>()
-    val searchActionResults = mutableStateListOf<SearchAction>()
-    val locationResults = mutableStateListOf<Location>()
-
-    // Power-user Command Palette state
-    val activeScope = mutableStateOf(CommandScope.All)
-    val parsedCommand = mutableStateOf<ParsedCommand?>(null)
     val timezoneResult = mutableStateOf<TimezoneResult?>(null)
-    val systemSettingResults = mutableStateListOf<SystemSettingEntry>()
+    val dateMathResult = mutableStateOf<DateMathResult?>(null)
+    val jotResults = mutableStateListOf<JotTask>()
+    val alertResults = mutableStateListOf<NotificationAlertItem>()
+    val settingResults = mutableStateListOf<SystemSettingEntry>()
+
+    /** The command the query spells out, if it is shown at all in the current scope. */
+    val command = mutableStateOf<CommandMatch?>(null)
+
+    /** The jot the query would save. */
+    val jotCapture = mutableStateOf<JotCapture?>(null)
+
+    /** The best few results from any source. Only filled in [SearchLens.All] with a query. */
+    val topHits = mutableStateListOf<SearchHit>()
+
+    /** The sources that still have results below the top hits, best first. */
+    val sectionOrder = mutableStateOf<List<ResultKind>>(emptyList())
+
+    /** The row Enter runs. It is the row that shows the Enter badge, and nothing else ever is. */
+    val enterTarget = mutableStateOf<SearchHit?>(null)
+
+    /** The best row on screen, whether or not Enter runs it. The inspector shows it by default. */
+    val firstHit = mutableStateOf<SearchHit?>(null)
+
+    // The Now stack, shown in All before anything is typed.
+    val nowOtps = mutableStateListOf<NotificationAlertItem>()
+    val nowMeeting = mutableStateOf<NowMeeting?>(null)
+    val nowJots = mutableStateListOf<JotTask>()
+
+    // What each lens shows before anything is typed.
     val upcomingCalendarEvents = mutableStateListOf<CalendarEvent>()
     val recentMediaFiles = mutableStateListOf<RecentMediaItem>()
     val quickContacts = mutableStateListOf<QuickContactItem>()
-    val activeNotifications = notificationRepository.notifications
+
+    /** Who called or was called lately: every caller with nothing typed, the matching ones otherwise. */
+    val recentCalls = mutableStateListOf<RecentCall>()
+
+    val recentQueries = SearchHistoryRepository.queries
+
+    /** The notification the search field is answering. While it is set, Enter sends a reply. */
+    val replyTarget = mutableStateOf<NotificationAlertItem?>(null)
+    val replyText = mutableStateOf("")
+
+    /** One line shown in the action strip for a moment, to confirm something that left no trace. */
+    val notice = mutableStateOf<String?>(null)
+
+    // Opt-in sources. Each is offered once, in its own lens, and never asked for elsewhere.
+    val smsAccess = mutableStateOf(false)
+    val callLogAccess = mutableStateOf(false)
+
+    val panesInstalled = mutableStateOf(false)
+
+    /** Set for a few seconds after a jot is saved from Search, so it can be undone. */
+    val jotSaved = mutableStateOf<JotSaved?>(null)
+
+    /** The jot open in the edit sheet. */
+    val editingJot = mutableStateOf<JotTask?>(null)
+
     val commandDeckDispatchTargets = searchUiSettings.commandDeckDispatchTargets
-    val unfoldedTwoColumnSearch = searchUiSettings.unfoldedTwoColumnSearch
-
-    var previousResults: SearchResults? = null
-
-    val hiddenResultsButton = searchUiSettings.hiddenItemsButton
-    val hiddenResults = mutableStateListOf<SavableSearchable>()
 
     val favoritesEnabled = searchUiSettings.favorites
     val hideFavorites = mutableStateOf(false)
-
     val allAppsEnabled = searchUiSettings.allApps
 
-    val showFilters = mutableStateOf(false)
-
-    private val defaultFilters = searchFilterSettings.defaultFilter.stateIn(
-        viewModelScope,
-        SharingStarted.Eagerly,
-        SearchFilters()
-    )
-    val filters = mutableStateOf(defaultFilters.value)
-    val filterBar = searchFilterSettings.filterBar
-    val filterBarItems = searchFilterSettings.filterBarItems
-
-    val bestMatch = mutableStateOf<Searchable?>(null)
-
     val selectedAppProfileType = mutableStateOf(Profile.Type.Personal)
-
-    private val searchErrors = CoroutineExceptionHandler { _, e ->
-        CrashReporter.logException((e as? Exception) ?: RuntimeException(e))
-    }
-
-    private var zeroQueryJob: Job? = null
-    private var searchJob: Job? = null
-
-    init {
-        search("", forceRestart = true)
-    }
-
-    fun launchBestMatchOrAction(context: Context) {
-        parsedCommand.value?.let {
-            it.execute(context)
-            return
-        }
-        timezoneResult.value?.let {
-            copyToClipboard(context, it.copyText)
-            return
-        }
-        if (activeScope.value == CommandScope.Settings && systemSettingResults.isNotEmpty()) {
-            systemSettingResults.first().launch(context)
-            return
-        }
-        val bestMatch = bestMatch.value
-        if (bestMatch is SavableSearchable) {
-            bestMatch.launch(context, null)
-            favoritesService.reportLaunch(bestMatch)
-            return
-        } else if (bestMatch is SearchAction) {
-            bestMatch.start(context)
-            return
-        }
-        if (systemSettingResults.isNotEmpty()) {
-            systemSettingResults.first().launch(context)
-        }
-    }
-
-    fun setScope(scope: CommandScope, context: Context? = null) {
-        val current = filters.value
-        val wasNonSearchScope = activeScope.value == CommandScope.Settings || activeScope.value == CommandScope.Alerts
-        val preserveNetwork = if (wasNonSearchScope) defaultFilters.value.allowNetwork else current.allowNetwork
-        val preserveHidden = if (wasNonSearchScope) defaultFilters.value.hiddenItems else current.hiddenItems
-        activeScope.value = scope
-        val mappedFilters = when (scope) {
-            CommandScope.All -> defaultFilters.value.copy(
-                allowNetwork = preserveNetwork,
-                hiddenItems = preserveHidden,
-            )
-            CommandScope.Apps -> SearchFilters(
-                allowNetwork = preserveNetwork,
-                hiddenItems = preserveHidden,
-                apps = true,
-                shortcuts = true,
-                websites = false,
-                articles = false,
-                places = false,
-                files = false,
-                contacts = false,
-                events = false,
-                tools = false,
-            )
-            CommandScope.People -> SearchFilters(
-                allowNetwork = preserveNetwork,
-                hiddenItems = preserveHidden,
-                apps = false,
-                shortcuts = false,
-                websites = false,
-                articles = false,
-                places = false,
-                files = false,
-                contacts = true,
-                events = false,
-                tools = false,
-            )
-            CommandScope.Calendar -> SearchFilters(
-                allowNetwork = preserveNetwork,
-                hiddenItems = preserveHidden,
-                apps = false,
-                shortcuts = false,
-                websites = false,
-                articles = false,
-                places = false,
-                files = false,
-                contacts = false,
-                events = true,
-                tools = false,
-            )
-            CommandScope.Files -> SearchFilters(
-                allowNetwork = preserveNetwork,
-                hiddenItems = preserveHidden,
-                apps = false,
-                shortcuts = false,
-                websites = false,
-                articles = false,
-                places = false,
-                files = true,
-                contacts = false,
-                events = false,
-                tools = false,
-            )
-            CommandScope.Settings, CommandScope.Alerts -> SearchFilters(
-                allowNetwork = false,
-                hiddenItems = false,
-                apps = false,
-                shortcuts = false,
-                websites = false,
-                articles = false,
-                places = false,
-                files = false,
-                contacts = false,
-                events = false,
-                tools = false,
-            )
-        }
-        filters.value = mappedFilters
-        if (context != null) {
-            refreshZeroQueryScope(scope, context)
-        }
-        search(searchQuery.value, forceRestart = true)
-    }
-
-    fun toggleOnlineResults() {
-        if (activeScope.value == CommandScope.Settings || activeScope.value == CommandScope.Alerts) {
-            activeScope.value = CommandScope.All
-            setFilters(defaultFilters.value.copy(allowNetwork = !defaultFilters.value.allowNetwork))
-        } else {
-            setFilters(filters.value.copy(allowNetwork = !filters.value.allowNetwork))
-        }
-    }
-
-    fun toggleHiddenItems() {
-        if (activeScope.value == CommandScope.Settings || activeScope.value == CommandScope.Alerts) {
-            activeScope.value = CommandScope.All
-            setFilters(defaultFilters.value.copy(hiddenItems = !defaultFilters.value.hiddenItems))
-        } else {
-            setFilters(filters.value.copy(hiddenItems = !filters.value.hiddenItems))
-        }
-    }
-
-    fun setUnfoldedTwoColumnSearch(enabled: Boolean) {
-        searchUiSettings.setUnfoldedTwoColumnSearch(enabled)
-    }
-
-    fun applyCustomFilters(newFilters: SearchFilters) {
-        activeScope.value = CommandScope.All
-        // Automatically enable online search when the user explicitly narrows to online-only sources
-        val needsOnline = !newFilters.allCategoriesEnabled &&
-            (newFilters.articles || newFilters.websites || newFilters.places)
-        val effective = if (needsOnline && !newFilters.allowNetwork) {
-            newFilters.copy(allowNetwork = true)
-        } else {
-            newFilters
-        }
-        setFilters(effective)
-    }
-
-    fun resetFilters() {
-        activeScope.value = CommandScope.All
-        setFilters(defaultFilters.value)
-    }
-
-    fun isUsingCustomFilters(): Boolean {
-        return activeScope.value != CommandScope.All || filters.value != defaultFilters.value
-    }
-
-    fun refreshZeroQueryScope(scope: CommandScope, context: Context) {
-        zeroQueryJob?.cancel()
-        when (scope) {
-            CommandScope.Files -> {
-                zeroQueryJob = viewModelScope.launch(searchErrors) {
-                    val files = loadRecentMediaFiles(context)
-                    recentMediaFiles.updateItems(files)
-                }
-            }
-            CommandScope.Calendar -> {
-                zeroQueryJob = viewModelScope.launch(searchErrors) {
-                    val now = System.currentTimeMillis()
-                    calendarRepository.findMany(
-                        from = now,
-                        to = now + 14L * 24 * 60 * 60 * 1000L,
-                    ).collectLatest { events ->
-                        upcomingCalendarEvents.updateItems(events)
-                    }
-                }
-            }
-            CommandScope.People -> {
-                zeroQueryJob = viewModelScope.launch(searchErrors) {
-                    val enabled = contactSearchSettings.isProviderEnabled("local").first()
-                    if (!enabled) {
-                        quickContacts.clear()
-                    } else {
-                        val people = loadQuickContacts(context)
-                        quickContacts.updateItems(people)
-                    }
-                }
-            }
-            else -> Unit
-        }
-    }
-
-    fun dismissNotification(item: NotificationAlertItem) {
-        notificationRepository.cancelNotification(item.notification)
-    }
-
-    fun setFilters(filters: SearchFilters) {
-        this.filters.value = filters
-        search(searchQuery.value, forceRestart = true)
-    }
-
-    fun closeFilters() {
-        showFilters.value = false
-    }
-
-    fun reset() {
-        closeFilters()
-        activeScope.value = CommandScope.All
-        parsedCommand.value = null
-        timezoneResult.value = null
-        filters.value = defaultFilters.value
-        search("", forceRestart = true)
-    }
-
-    fun search(query: String, forceRestart: Boolean = false) {
-        if (searchQuery.value == query && !forceRestart) return
-        if (searchQuery.value != query) {
-            showFilters.value = false
-        }
-        searchQuery.value = query
-        isSearchEmpty.value = query.isEmpty()
-
-        val scope = activeScope.value
-        val filters = filters.value
-        val isNarrowed = !filters.allCategoriesEnabled
-
-        parsedCommand.value = CommandParser.parse(query)
-        timezoneResult.value = if (parsedCommand.value == null && scope == CommandScope.All && filters.tools) {
-            TimezoneEngine.parse(query)
-        } else {
-            null
-        }
-
-        val matchedSettings = when {
-            scope == CommandScope.Settings -> SystemSettingsIndex.search(query)
-            scope == CommandScope.All && !isNarrowed && query.trim().length >= 2 ->
-                SystemSettingsIndex.search(query).take(4)
-            else -> emptyList()
-        }
-        systemSettingResults.updateItems(matchedSettings)
-
-        if (filters.enabledCategories == 1) {
-            expandedCategory.value = when {
-                filters.apps -> SearchCategory.Apps
-                filters.events -> SearchCategory.Calendar
-                filters.contacts -> SearchCategory.Contacts
-                filters.files -> SearchCategory.Files
-                filters.websites -> SearchCategory.Website
-                filters.articles -> SearchCategory.Articles
-                filters.places -> SearchCategory.Location
-                filters.shortcuts -> SearchCategory.Shortcuts
-                else -> null
-            }
-        } else {
-            expandedCategory.value = null
-        }
-
-        if (isSearchEmpty.value)
-            bestMatch.value = null
-        try {
-            searchJob?.cancel()
-        } catch (_: CancellationException) {
-        }
-        hideFavorites.value = query.isNotEmpty() || isNarrowed
-
-        searchJob = viewModelScope.launch(searchErrors) {
-            if (query.isEmpty()) {
-                searchActionResults.clear()
-                appShortcutResults.clear()
-                fileResults.clear()
-                contactResults.clear()
-                calendarResults.clear()
-                locationResults.clear()
-                articleResults.clear()
-                websiteResults.clear()
-                calculatorResults.clear()
-                unitConverterResults.clear()
-
-                val allowAllApps = filters.apps && (scope == CommandScope.All || scope == CommandScope.Apps)
-                if (!allowAllApps) {
-                    appResults.clear()
-                    workAppResults.clear()
-                    privateSpaceAppResults.clear()
-                    hiddenResults.clear()
-                    previousResults = null
-                    return@launch
-                }
-
-                val hiddenItemKeys = if (!filters.hiddenItems) {
-                    searchableRepository.getKeys(
-                        maxVisibility = VisibilityLevel.SearchOnly,
-                        includeTypes = listOf("app"),
-                    )
-                } else {
-                    flowOf(emptyList())
-                }
-                val allApps = searchService.getAllApps()
-
-                allApps
-                    .combine(hiddenItemKeys) { results, hiddenKeys -> results to hiddenKeys }
-                    .collectLatest { (results, hiddenKeys) ->
-                        val hiddenItems = mutableListOf<SavableSearchable>()
-
-                        val (hiddenApps, apps) = results.standardProfileApps.partition {
-                            hiddenKeys.contains(
-                                it.key
-                            )
-                        }
-                        hiddenItems += hiddenApps
-
-                        val (hiddenWorkApps, workApps) = results.workProfileApps.partition {
-                            hiddenKeys.contains(
-                                it.key
-                            )
-                        }
-                        hiddenItems += hiddenWorkApps
-
-                        val (hiddenPrivateApps, privateApps) = results.privateSpaceApps.partition {
-                            hiddenKeys.contains(
-                                it.key
-                            )
-                        }
-                        hiddenItems += hiddenPrivateApps
-                        previousResults = SearchResults(apps = apps)
-
-                        searchActionResults.clear()
-                        appResults.updateItems(apps)
-                        workAppResults.updateItems(workApps)
-                        privateSpaceAppResults.updateItems(privateApps)
-                        hiddenResults.updateItems(hiddenItems)
-                    }
-
-            } else {
-                val hiddenItemKeys = if (!filters.hiddenItems) searchableRepository.getKeys(
-                    maxVisibility = VisibilityLevel.Hidden,
-                ) else flowOf(emptyList())
-                searchService.search(
-                    query,
-                    filters = filters,
-                    previousResults,
-                )
-                    .combine(hiddenItemKeys) { results, hiddenKeys -> results to hiddenKeys }
-                    .collectLatest { (results, hiddenKeys) ->
-                        previousResults = results
-
-                        hiddenResults.clear()
-                        workAppResults.clear()
-                        privateSpaceAppResults.clear()
-
-                        appResults.updateItems(
-                            if (!filters.apps || scope == CommandScope.Settings || scope == CommandScope.Alerts) emptyList()
-                            else results.apps
-                                ?.filterNot { hiddenKeys.contains(it.key) }
-                                ?.applyRanking(query)
-                        )
-                        appShortcutResults.updateItems(
-                            if (!filters.shortcuts) emptyList()
-                            else results.shortcuts
-                                ?.filterNot { hiddenKeys.contains(it.key) }
-                                ?.applyRanking(query)
-                        )
-                        fileResults.updateItems(
-                            if (!filters.files) emptyList()
-                            else results.files
-                                ?.filterNot { hiddenKeys.contains(it.key) }
-                                ?.applyRanking(query)
-                        )
-
-                        contactResults.updateItems(
-                            if (!filters.contacts) emptyList()
-                            else results.contacts?.filterNot { hiddenKeys.contains(it.key) }
-                                ?.applyRanking(query)
-                        )
-                        calendarResults.updateItems(
-                            if (!filters.events) emptyList()
-                            else results.calendars?.filterNot { hiddenKeys.contains(it.key) }
-                                ?.applyRanking(query)
-                        )
-                        locationResults.updateItems(
-                            if (!filters.places) emptyList()
-                            else results.locations?.filterNot { hiddenKeys.contains(it.key) }
-                                ?.let { locations ->
-                                    devicePoseProvider.lastCachedLocation?.let {
-                                        locations.asSequence()
-                                            .sortedWith { a, b ->
-                                                a.distanceTo(it).compareTo(b.distanceTo(it))
-                                            }
-                                            .distinctBy { it.key }
-                                            .toList()
-                                    } ?: locations.applyRanking(query)
-                                }
-                        )
-                        articleResults.updateItems(
-                            if (!filters.articles) emptyList()
-                            else results.wikipedia?.applyRanking(query)
-                        )
-                        websiteResults.updateItems(
-                            if (!filters.websites) emptyList()
-                            else results.websites?.applyRanking(query)
-                        )
-                        calculatorResults.updateItems(
-                            if (!filters.tools) emptyList() else results.calculators
-                        )
-                        unitConverterResults.updateItems(
-                            if (!filters.tools) emptyList() else results.unitConverters
-                        )
-
-                        if (results.searchActions != null) {
-                            searchActionResults.updateItems(results.searchActions!!)
-                        }
-
-                        if (launchOnEnter.value) {
-                            bestMatch.value = when {
-                                appResults.isNotEmpty() -> appResults.first()
-                                appShortcutResults.isNotEmpty() -> appShortcutResults.first()
-                                calendarResults.isNotEmpty() -> calendarResults.first()
-                                locationResults.isNotEmpty() -> locationResults.first()
-                                contactResults.isNotEmpty() -> contactResults.first()
-                                articleResults.isNotEmpty() -> articleResults.first()
-                                websiteResults.isNotEmpty() -> websiteResults.first()
-                                fileResults.isNotEmpty() -> fileResults.first()
-                                searchActionResults.isNotEmpty() -> searchActionResults.first()
-                                else -> null
-                            }
-                        } else {
-                            bestMatch.value = null
-                        }
-                    }
-            }
-        }
-    }
 
     val missingCalendarPermission = combine(
         permissionsManager.hasPermission(PermissionGroup.Calendar),
         calendarSearchSettings.providers,
     ) { perm, providers -> !perm && providers.contains("local") }
+
+    val missingContactsPermission = combine(
+        permissionsManager.hasPermission(PermissionGroup.Contacts),
+        contactSearchSettings.isProviderEnabled("local")
+    ) { perm, enabled -> !perm && enabled }
+
+    val missingLocationPermission = combine(
+        permissionsManager.hasPermission(PermissionGroup.Location),
+        locationSearchSettings.osmLocations.distinctUntilChanged()
+    ) { perm, enabled -> !perm && enabled }
+
+    val missingFilesPermission = combine(
+        permissionsManager.hasPermission(PermissionGroup.ExternalStorage),
+        fileSearchSettings.localFiles
+    ) { perm, enabled -> !perm && enabled }
+
+    val missingAppShortcutPermission = combine(
+        permissionsManager.hasPermission(PermissionGroup.AppShortcuts),
+        shortcutSearchSettings.enabled,
+    ) { perm, enabled -> !perm && enabled }
+
+    private val searchErrors = CoroutineExceptionHandler { _, e ->
+        CrashReporter.logException((e as? Exception) ?: RuntimeException(e))
+    }
+
+    private val smsCodes = MutableStateFlow<List<NotificationAlertItem>>(emptyList())
+
+    /** Live notifications, codes from SMS, then what was dismissed in the last 48 hours. */
+    private val alerts: Flow<List<NotificationAlertItem>> = combine(
+        notificationRepository.notifications.map { NotificationAlertEngine.buildAllItems(it, context) },
+        smsCodes,
+        AlertHistoryRepository.records,
+    ) { active, sms, history ->
+        val activeKeys = active.mapTo(HashSet()) { it.key }
+        AlertFeed.merge(active, sms, AlertHistoryStore.recent(history, activeKeys, System.currentTimeMillis()))
+    }
+
+    /** The board's jots, then the finished ones that have left it. */
+    private val jots: Flow<List<JotTask>> =
+        combine(JotBoardRepository.tasks, JotArchive.tasks) { board, archive -> board + archive }
+
+    private var installedApps: List<InstalledApp> = emptyList()
+    private var panesRecipes: List<PanesRecipe> = emptyList()
+    private var callLog: List<RecentCall> = emptyList()
+
+    private var previousResults: SearchResults? = null
+    private var inputs: Inputs? = null
+    private var hitsById: Map<String, SearchHit> = emptyMap()
+
+    private var searchJob: Job? = null
+    private var eventsJob: Job? = null
+    private var browseJob: Job? = null
+    private var jotSavedJob: Job? = null
+    private var noticeJob: Job? = null
+    private var sourcesJob: Job? = null
+
+    init {
+        JotBoardRepository.ensureLoaded(context)
+        SearchHistoryRepository.ensureLoaded(context)
+        AlertHistoryRepository.start(context)
+        search("", forceRestart = true)
+        watchUpcomingEvents()
+        refreshSources()
+        viewModelScope.launch(searchErrors) {
+            LocalFileIndex.files.collect { recentMediaFiles.setAll(it) }
+        }
+        viewModelScope.launch(searchErrors) {
+            searchService.getAllApps().collect { apps ->
+                installedApps = (apps.standardProfileApps + apps.workProfileApps)
+                    .map { InstalledApp(packageName = it.componentName.packageName, label = it.label) }
+            }
+        }
+        viewModelScope.launch(searchErrors) {
+            if (SystemSettingsIndex.discover(context)) publish()
+        }
+        viewModelScope.launch(searchErrors) {
+            // Online is the one modifier that sticks between sessions.
+            searchFilterSettings.defaultFilter
+                .map { it.allowNetwork }
+                .distinctUntilChanged()
+                .collect { online ->
+                    if (scope.value.online != online) {
+                        scope.value = scope.value.copy(online = online)
+                        search(searchQuery.value, forceRestart = true)
+                    }
+                }
+        }
+    }
+
+    // region Scope
+
+    /** Selects [lens], or returns to All if it is already selected. */
+    fun selectLens(lens: SearchLens) {
+        val before = scope.value
+        val after = before.select(lens)
+        scope.value = after
+        expandedCategory.value = null
+        loadBrowseData()
+        // Only the network setting changes what is fetched. Everything else is already here.
+        if (before.allowNetwork != after.allowNetwork) {
+            search(searchQuery.value, forceRestart = true)
+        } else {
+            publish()
+        }
+    }
+
+    fun toggleOnline() {
+        val online = !scope.value.online
+        scope.value = scope.value.copy(online = online)
+        viewModelScope.launch(searchErrors) {
+            val saved = searchFilterSettings.defaultFilter.first()
+            searchFilterSettings.setDefaultFilter(saved.copy(allowNetwork = online))
+        }
+        search(searchQuery.value, forceRestart = true)
+    }
+
+    fun toggleHidden() {
+        scope.value = scope.value.toggleHidden()
+        search(searchQuery.value, forceRestart = true)
+    }
+
+    /** Back to All with nothing typed. Online stays as the user left it. */
+    fun reset() {
+        scope.value = SearchScope(online = scope.value.online)
+        expandedCategory.value = null
+        editingJot.value = null
+        cancelReply()
+        search("", forceRestart = true)
+        watchUpcomingEvents()
+    }
+
+    // endregion
+
+    // region Searching
+
+    fun search(query: String, forceRestart: Boolean = false) {
+        if (searchQuery.value == query && !forceRestart) return
+        if (searchQuery.value != query) expandedCategory.value = null
+        searchQuery.value = query
+        isSearchEmpty.value = query.isEmpty()
+
+        val scope = scope.value
+        hideFavorites.value = query.isNotEmpty() || scope.lens != SearchLens.All
+
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch(searchErrors) {
+            val provided: Flow<Provided> = if (query.isEmpty()) allApps(scope) else results(query, scope)
+            combine(provided, jots, alerts) { p, jots, alerts ->
+                Inputs(query = query, provided = p, jots = jots, alerts = alerts)
+            }.collectLatest { latest ->
+                val keys = latest.provided.rankable.map { it.key }.distinct()
+                val usage = if (keys.isEmpty()) emptyMap() else searchableRepository.getWeights(keys).first()
+                inputs = latest.copy(usage = usage)
+                publish()
+            }
+        }
+        loadBrowseData()
+    }
+
+    private fun allApps(scope: SearchScope): Flow<Provided> {
+        val hiddenKeys = if (scope.hidden) flowOf(emptyList()) else searchableRepository.getKeys(
+            maxVisibility = VisibilityLevel.SearchOnly,
+            includeTypes = listOf("app"),
+        )
+        return searchService.getAllApps().combine(hiddenKeys) { apps, hidden ->
+            val hiddenSet = hidden.toSet()
+            Provided(
+                results = SearchResults(apps = apps.standardProfileApps.filterNot { it.key in hiddenSet }),
+                workApps = apps.workProfileApps.filterNot { it.key in hiddenSet },
+                privateApps = apps.privateSpaceApps.filterNot { it.key in hiddenSet },
+            )
+        }
+    }
+
+    private fun results(query: String, scope: SearchScope): Flow<Provided> {
+        val hiddenKeys = if (scope.hidden) flowOf(emptyList()) else searchableRepository.getKeys(
+            maxVisibility = VisibilityLevel.Hidden,
+        )
+        return searchService.search(query, filters = scope.toQueryFilters(), previousResults)
+            .combine(hiddenKeys) { results, hidden ->
+                val hiddenSet = hidden.toSet()
+                fun <T : SavableSearchable> List<T>?.visible(): List<T>? =
+                    this?.filterNot { it.key in hiddenSet }?.distinctBy { it.key }
+                Provided(
+                    results = results.copy(
+                        apps = results.apps.visible(),
+                        shortcuts = results.shortcuts.visible(),
+                        contacts = results.contacts.visible(),
+                        calendars = results.calendars.visible(),
+                        files = results.files.visible(),
+                        locations = results.locations.visible(),
+                    ),
+                )
+            }
+    }
+
+    /** Ranks the latest inputs and updates everything the UI reads. Never suspends. */
+    private fun publish() {
+        val inputs = inputs ?: return
+        val scope = scope.value
+        val query = inputs.query
+        val results = inputs.provided.results
+        val now = System.currentTimeMillis()
+
+        publishNow(inputs, now)
+
+        if (query.isEmpty()) {
+            previousResults = SearchResults(apps = results.apps)
+            appResults.setAll(results.apps)
+            workAppResults.setAll(inputs.provided.workApps)
+            privateSpaceAppResults.setAll(inputs.provided.privateApps)
+            listOf(
+                appShortcutResults, fileResults, contactResults, calendarResults, articleResults,
+                websiteResults, locationResults, calculatorResults, unitConverterResults,
+                settingResults, topHits,
+            ).forEach { it.clear() }
+            timezoneResult.value = null
+            dateMathResult.value = null
+            command.value = null
+            jotCapture.value = null
+            sectionOrder.value = emptyList()
+            enterTarget.value = null
+            firstHit.value = null
+            recentCalls.setAll(callLog)
+
+            val activeJots = inputs.jots.browseOrder(includeCompleted = scope.hidden)
+            jotResults.setAll(activeJots)
+            alertResults.setAll(inputs.alerts)
+            // Kept so that a jot or alert put in the inspector can be followed as it changes.
+            hitsById = buildMap {
+                activeJots.forEach { put("jot:${it.id}", SearchHit.Jot(it)) }
+                inputs.alerts.forEach { put("alert:${it.key}", SearchHit.Alert(it)) }
+            }
+            lensCounts.value = buildMap {
+                put(SearchLens.Apps, appResults.size + workAppResults.size + privateSpaceAppResults.size)
+                if (activeJots.isNotEmpty()) put(SearchLens.Jots, activeJots.size)
+                if (inputs.alerts.isNotEmpty()) put(SearchLens.Alerts, inputs.alerts.size)
+                val events = upcomingCalendarEvents.count { it.endTime > now }
+                if (events > 0) put(SearchLens.Events, events)
+            }
+            return
+        }
+
+        previousResults = results
+        workAppResults.clear()
+        privateSpaceAppResults.clear()
+
+        val parsedCommand = CommandParser.match(query)
+        val timezone = if (parsedCommand == null) TimezoneEngine.parse(query) else null
+        val dateMath = if (parsedCommand == null && timezone == null) DateMathEngine.parse(query) else null
+        val hasTool = timezone != null || dateMath != null ||
+                !results.calculators.isNullOrEmpty() ||
+                !results.unitConverters.isNullOrEmpty()
+        val capture = captureFor(query, scope, suppressImplied = parsedCommand != null || hasTool, now = now)
+
+        val hits = buildHits(inputs, parsedCommand, capture)
+        val candidates = buildCandidates(hits, inputs, parsedCommand, capture, hasTool)
+        val ranking = SearchRanker.rank(query, candidates, now)
+
+        // Completed jots only belong in the Jots lens, or anywhere once Hidden is on.
+        fun RankedHit.counts(): Boolean {
+            val hit = hits[id] ?: return false
+            if (hit is SearchHit.Jot && hit.task.isCompleted) return scope.hidden || scope.lens == SearchLens.Jots
+            return true
+        }
+
+        val ranked = ranking.hits.filter { it.counts() }
+        hitsById = hits
+
+        fun <T : SavableSearchable> items(kind: ResultKind): List<T> {
+            @Suppress("UNCHECKED_CAST")
+            return ranked.filter { it.kind == kind }.mapNotNull { (hits[it.id] as? SearchHit.Item)?.searchable as? T }
+        }
+
+        appResults.setAll(items(ResultKind.App))
+        appShortcutResults.setAll(items(ResultKind.Shortcut))
+        contactResults.setAll(items(ResultKind.Contact))
+        calendarResults.setAll(items(ResultKind.Event))
+        fileResults.setAll(items(ResultKind.File))
+
+        val web = items<SavableSearchable>(ResultKind.Web)
+        articleResults.setAll(web.filterIsInstance<Article>())
+        websiteResults.setAll(web.filterIsInstance<Website>())
+        val position = devicePoseProvider.lastCachedLocation
+        locationResults.setAll(
+            web.filterIsInstance<Location>().let { places ->
+                if (position == null) places else places.sortedBy { it.distanceTo(position) }
+            }
+        )
+
+        jotResults.setAll(ranked.filter { it.kind == ResultKind.Jot }.mapNotNull { (hits[it.id] as? SearchHit.Jot)?.task })
+        alertResults.setAll(ranked.filter { it.kind == ResultKind.Alert }.mapNotNull { (hits[it.id] as? SearchHit.Alert)?.item })
+        settingResults.setAll(ranked.filter { it.kind == ResultKind.Setting }.mapNotNull { (hits[it.id] as? SearchHit.Setting)?.entry })
+
+        calculatorResults.setAll(results.calculators)
+        unitConverterResults.setAll(results.unitConverters)
+        timezoneResult.value = timezone
+        dateMathResult.value = dateMath
+        command.value = parsedCommand
+        recentCalls.setAll(RecentCalls.filter(callLog, query))
+        jotCapture.value = capture
+
+        lensCounts.value = buildMap {
+            for (lens in SearchLens.selectable) {
+                if (lens == SearchLens.Web && !scope.allowNetwork) continue
+                val count = ranked.count { it.kind.lens == lens && it.kind != ResultKind.JotCapture }
+                put(lens, if (lens == SearchLens.People) count + recentCalls.size else count)
+            }
+        }
+
+        // What can be shown as a row and run with Enter in this scope.
+        fun RankedHit.shown(): Boolean = kind != ResultKind.Tool && scope.shows(kind) && id in hits
+        val top = if (scope.lens == SearchLens.All) ranking.topHits { it.shown() && it.counts() } else emptyList()
+        topHits.setAll(top.mapNotNull { hits[it.id] })
+
+        val topIds = top.mapTo(mutableSetOf()) { it.id }
+        sectionOrder.value = ranked
+            .asSequence()
+            .filter { it.shown() && it.id !in topIds }
+            .map { it.kind }
+            .filter { it != ResultKind.Command && it != ResultKind.JotCapture }
+            .distinct()
+            .toList()
+
+        val first = if (scope.lens == SearchLens.All) top.firstOrNull() else ranked.firstOrNull { it.shown() }
+        val best = first?.let { hits[it.id] }
+        firstHit.value = best
+        enterTarget.value = best?.takeIf {
+            launchOnEnter.value || it is SearchHit.Command || it is SearchHit.SaveJot
+        }
+    }
+
+    private fun captureFor(query: String, scope: SearchScope, suppressImplied: Boolean, now: Long): JotCapture? {
+        val parsed = JotCaptureParser.parse(query, now)
+        if (parsed != null) return parsed.takeUnless { it.certainty == Certainty.Implied && suppressImplied }
+        // In the Jots lens anything typed can be saved, but it never outranks a matching jot.
+        if (scope.lens != SearchLens.Jots) return null
+        return JotCaptureParser.parse("j $query", now)?.copy(certainty = Certainty.Implied)
+    }
+
+    private fun buildHits(inputs: Inputs, command: CommandMatch?, capture: JotCapture?): Map<String, SearchHit> {
+        val results = inputs.provided.results
+        val hits = LinkedHashMap<String, SearchHit>()
+        fun add(hit: SearchHit) {
+            hits[hit.id] = hit
+        }
+        results.apps?.forEach { add(SearchHit.Item(it, ResultKind.App)) }
+        results.shortcuts?.forEach { add(SearchHit.Item(it, ResultKind.Shortcut)) }
+        results.contacts?.forEach { add(SearchHit.Item(it, ResultKind.Contact)) }
+        results.calendars?.forEach { add(SearchHit.Item(it, ResultKind.Event)) }
+        results.files?.forEach { add(SearchHit.Item(it, ResultKind.File)) }
+        results.wikipedia?.forEach { add(SearchHit.Item(it, ResultKind.Web)) }
+        results.websites?.forEach { add(SearchHit.Item(it, ResultKind.Web)) }
+        results.locations?.forEach { add(SearchHit.Item(it, ResultKind.Web)) }
+        inputs.jots.forEach { add(SearchHit.Jot(it)) }
+        NotificationAlertEngine.filterItems(inputs.alerts, inputs.query).forEach { add(SearchHit.Alert(it)) }
+        SystemSettingsIndex.available(context).forEach { add(SearchHit.Setting(it)) }
+        AppSettingsVerbs.match(inputs.query, installedApps).forEachIndexed { rank, match ->
+            add(SearchHit.Setting(SystemSettingsIndex.appEntry(match, rank)))
+        }
+        command?.let { add(SearchHit.Command(it.command, certainty = it.certainty)) }
+        if (command == null) smartCommands(inputs.query).forEach { add(it) }
+        capture?.let { add(SearchHit.SaveJot(it)) }
+        return hits
+    }
+
+    /** What the query offers to do when it is a phone number, a link or the name of a Panes recipe. */
+    private fun smartCommands(query: String): List<SearchHit.Command> = buildList {
+        when (val smart = SmartQuery.detect(query)) {
+            is SmartQuery.Phone -> {
+                add(SearchHit.Command(ParsedCommand.DirectCall(smart.dialable), "command:dial", Certainty.Implied))
+                add(
+                    SearchHit.Command(
+                        ParsedCommand.DirectWhatsApp(digits = smart.digits, displayNumber = smart.display),
+                        "command:whatsapp",
+                        Certainty.Implied,
+                    )
+                )
+            }
+
+            is SmartQuery.Url -> add(
+                SearchHit.Command(ParsedCommand.OpenUrl(smart.display, smart.address), "command:url", Certainty.Implied)
+            )
+
+            null -> Unit
+        }
+        panesRecipes.forEach { recipe ->
+            add(SearchHit.Command(ParsedCommand.OpenPanesRecipe(recipe), "command:panes:${recipe.id}", certainty = null))
+        }
+    }
+
+    private fun buildCandidates(
+        hits: Map<String, SearchHit>,
+        inputs: Inputs,
+        command: CommandMatch?,
+        capture: JotCapture?,
+        hasTool: Boolean,
+    ): List<RankCandidate> {
+        val candidates = ArrayList<RankCandidate>(hits.size + 1)
+        for (hit in hits.values) {
+            candidates += when (hit) {
+                is SearchHit.Item -> hit.toCandidate(inputs.usage[hit.searchable.key] ?: 0.0)
+                is SearchHit.Jot -> RankCandidate(
+                    id = hit.id,
+                    kind = ResultKind.Jot,
+                    label = hit.task.text,
+                    timestamp = hit.task.dueAt ?: hit.task.createdAt,
+                )
+
+                is SearchHit.Alert -> RankCandidate(
+                    id = hit.id,
+                    kind = ResultKind.Alert,
+                    label = hit.item.title,
+                    keywords = listOf(hit.item.appLabel),
+                    timestamp = hit.item.postTime,
+                    // Found in the message body, which is too long to rank as a name.
+                    matchedByProvider = true,
+                )
+
+                is SearchHit.Setting -> RankCandidate(
+                    id = hit.id,
+                    kind = ResultKind.Setting,
+                    label = hit.entry.title,
+                    keywords = hit.entry.aliases,
+                    // "whatsapp notif" names a page outright, the way a bang names a command.
+                    certainty = Certainty.Bare.takeIf { hit.entry.packageName != null },
+                )
+
+                is SearchHit.Command -> RankCandidate(
+                    id = hit.id,
+                    kind = ResultKind.Command,
+                    label = hit.command.title,
+                    certainty = hit.certainty,
+                )
+
+                is SearchHit.SaveJot -> RankCandidate(
+                    id = hit.id,
+                    kind = ResultKind.JotCapture,
+                    label = hit.capture.text,
+                    certainty = capture?.certainty ?: Certainty.Implied,
+                )
+            }
+        }
+        if (hasTool) {
+            candidates += RankCandidate(id = SearchHit.ToolId, kind = ResultKind.Tool, label = inputs.query)
+        }
+        return candidates
+    }
+
+    private fun SearchHit.Item.toCandidate(usage: Double): RankCandidate {
+        val item = searchable
+        return RankCandidate(
+            id = id,
+            kind = kind,
+            label = item.labelOverride ?: item.label,
+            keywords = when (item) {
+                is AppShortcut -> listOfNotNull(item.appName)
+                is Contact -> buildList {
+                    item.organization?.let { add(it) }
+                    item.phoneNumbers.forEach { add(it.number) }
+                    item.emailAddresses.forEach { add(it.address) }
+                }
+
+                is CalendarEvent -> listOfNotNull(item.location, item.calendarName)
+                else -> emptyList()
+            },
+            usage = usage,
+            timestamp = when (item) {
+                is CalendarEvent -> item.startTime ?: item.endTime
+                is File -> item.dateModified
+                else -> null
+            },
+            // Providers match on more than the name: file contents, contact details, pinyin.
+            matchedByProvider = true,
+        )
+    }
+
+    // endregion
+
+    // region Now and browsing
+
+    private fun publishNow(inputs: Inputs, now: Long) {
+        val fresh = now - OtpFreshMillis
+        nowOtps.setAll(
+            inputs.alerts
+                .filter { it.otpCode != null && it.source != AlertSource.Recent && it.postTime >= fresh }
+                .take(2)
+        )
+        nowJots.setAll(
+            inputs.jots
+                .filter { !it.isCompleted && (it.pinned || it.isOverdue(now)) }
+                .sortedWith(compareByDescending<JotTask> { it.isOverdue(now) }.thenBy { it.dueAt ?: Long.MAX_VALUE })
+                .take(MaxNowJots)
+        )
+        publishMeeting(now)
+    }
+
+    private fun publishMeeting(now: Long) {
+        val next = upcomingCalendarEvents
+            .asSequence()
+            .filter { !it.allDay && !it.isTask && it.endTime > now }
+            .filter { (it.startTime ?: it.endTime) <= now + MeetingLeadMillis }
+            .minByOrNull { it.startTime ?: it.endTime }
+        nowMeeting.value = next?.let {
+            NowMeeting(event = it, joinUrl = MeetingLinks.find(it.location, it.description))
+        }
+    }
+
+    private fun watchUpcomingEvents() {
+        eventsJob?.cancel()
+        eventsJob = viewModelScope.launch(searchErrors) {
+            val now = System.currentTimeMillis()
+            // Starts a little in the past so a meeting that is under way is still found.
+            calendarRepository.findMany(
+                from = now - OngoingLookbackMillis,
+                to = now + UpcomingDaysMillis,
+            ).collectLatest { events ->
+                val current = System.currentTimeMillis()
+                upcomingCalendarEvents.setAll(
+                    events.filter { it.endTime > current }.sortedBy { it.startTime ?: it.endTime }
+                )
+                publishMeeting(current)
+                if (isSearchEmpty.value) publish()
+            }
+        }
+    }
+
+    /** Loads what the selected lens shows before anything is typed. */
+    private fun loadBrowseData() {
+        if (!isSearchEmpty.value) return
+        when (scope.value.lens) {
+            SearchLens.Files -> LocalFileIndex.refresh(context)
+
+            SearchLens.People -> {
+                browseJob?.cancel()
+                browseJob = viewModelScope.launch(searchErrors) {
+                    val enabled = contactSearchSettings.isProviderEnabled("local").first()
+                    quickContacts.setAll(if (enabled) loadQuickContacts(context) else emptyList())
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    /** Call when a permission the browse views depend on is granted. */
+    fun refreshBrowseData() {
+        loadBrowseData()
+        watchUpcomingEvents()
+        LocalFileIndex.refresh(context, force = true)
+    }
+
+    /** Call when the launcher comes back to the front: an opt-in permission may have been granted. */
+    fun refreshAccess() {
+        val changed = smsAccess.value != SmsOtpReader.hasPermission(context) ||
+                callLogAccess.value != RecentCalls.hasPermission(context)
+        if (changed) refreshSources()
+    }
+
+    /**
+     * Reads again everything that changes behind Search's back: recent files, codes that arrived
+     * by SMS, the call log and what Panes offers. Call when Search comes on screen, and after one
+     * of the opt-in permissions is granted.
+     */
+    fun refreshSources() {
+        smsAccess.value = SmsOtpReader.hasPermission(context)
+        callLogAccess.value = RecentCalls.hasPermission(context)
+        LocalFileIndex.refresh(context)
+        sourcesJob?.cancel()
+        sourcesJob = viewModelScope.launch(searchErrors) {
+            launch { smsCodes.value = SmsOtpReader.read(context) }
+            launch {
+                callLog = RecentCalls.load(context)
+                recentCalls.setAll(RecentCalls.filter(callLog, searchQuery.value))
+            }
+            launch {
+                panesInstalled.value = PanesBridge.isInstalled(context)
+                panesRecipes = PanesBridge.recipes(context, refresh = true)
+            }
+        }
+    }
+
+    fun quickSettings(): List<SystemSettingEntry> = SystemSettingsIndex.quickSettings(context)
+
+    // endregion
+
+    // region Acting on results
+
+    /** Runs the row that shows the Enter badge. Returns false if there is none. */
+    fun launchEnterTarget(context: Context): Boolean {
+        val target = enterTarget.value ?: return false
+        launch(context, target)
+        return true
+    }
+
+    fun launch(context: Context, hit: SearchHit) {
+        when (hit) {
+            is SearchHit.Item -> {
+                recordQuery()
+                hit.searchable.launch(context, null)
+                favoritesService.reportLaunch(hit.searchable)
+            }
+
+            is SearchHit.Jot -> editingJot.value = hit.task
+            is SearchHit.Alert -> openAlert(context, hit.item)
+            is SearchHit.Setting -> {
+                recordQuery()
+                hit.entry.run(context)
+            }
+
+            is SearchHit.Command -> {
+                recordQuery()
+                hit.command.execute(context)
+            }
+
+            is SearchHit.SaveJot -> saveJot(hit.capture)
+        }
+    }
+
+    /** The newest version of [hit]: a jot or alert in the inspector keeps changing under it. */
+    fun current(hit: SearchHit): SearchHit? = when (hit) {
+        is SearchHit.Jot, is SearchHit.Alert -> hitsById[hit.id]
+        else -> hit
+    }
+
+    /** Remembers what is typed, so it is one tap away the next time Search opens. */
+    fun recordQuery() {
+        val query = searchQuery.value
+        if (query.isNotBlank()) SearchHistoryRepository.record(context, query)
+    }
+
+    fun clearRecentQueries() {
+        SearchHistoryRepository.clear(context)
+    }
+
+    /** Copies the code if the alert carries one, and opens the alert otherwise. */
+    fun openAlert(context: Context, item: NotificationAlertItem) {
+        val code = item.otpCode
+        if (code != null) {
+            copyToClipboard(context, code)
+            return
+        }
+        openAlertSource(context, item)
+    }
+
+    /** Opens whatever the alert came from: the notification's own screen, or failing that its app. */
+    fun openAlertSource(context: Context, item: NotificationAlertItem) {
+        val intent = item.notification?.contentIntent
+        if (intent != null) {
+            try {
+                intent.sendWithBackgroundPermission(context)
+                return
+            } catch (e: PendingIntent.CanceledException) {
+                CrashReporter.logException(e)
+            }
+        }
+        val launch = when (item.source) {
+            AlertSource.Sms -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+            else -> context.packageManager.getLaunchIntentForPackage(item.packageName)
+        } ?: return
+        context.tryStartActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun dismissNotification(item: NotificationAlertItem) {
+        item.notification?.let { notificationRepository.cancelNotification(it) }
+    }
+
+    fun startReply(item: NotificationAlertItem) {
+        if (!item.canReply) return
+        replyText.value = ""
+        replyTarget.value = item
+    }
+
+    fun cancelReply() {
+        replyTarget.value = null
+        replyText.value = ""
+    }
+
+    /** Sends what is typed to the notification being answered, and leaves reply mode. */
+    fun sendReply(context: Context) {
+        val target = replyTarget.value ?: return
+        val text = replyText.value
+        if (text.isBlank()) return
+        cancelReply()
+        reply(context, target, text)
+    }
+
+    /** Answers [item] through the notification's own reply action. Nothing leaves by any other route. */
+    fun reply(context: Context, item: NotificationAlertItem, text: String): Boolean {
+        val sent = item.notification?.replyAction?.send(context, text.trim()) == true
+        showNotice(
+            context.getString(if (sent) R.string.search_reply_sent else R.string.search_reply_failed, item.title)
+        )
+        return sent
+    }
+
+    fun showNotice(text: String) {
+        notice.value = text
+        noticeJob?.cancel()
+        noticeJob = viewModelScope.launch {
+            delay(NoticeMillis)
+            notice.value = null
+        }
+    }
+
+    fun joinMeeting(context: Context, meeting: NowMeeting) {
+        val url = meeting.joinUrl ?: return
+        context.tryStartActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    // endregion
+
+    // region Jots
+
+    /** Saves the query as a jot, whether or not it was typed as one. */
+    fun saveQueryAsJot() {
+        val query = searchQuery.value
+        val capture = jotCapture.value ?: JotCaptureParser.parse("j $query") ?: return
+        saveJot(capture)
+    }
+
+    /** Saves [capture], clears the field and leaves Search open so the next thing can be typed. */
+    fun saveJot(capture: JotCapture) {
+        if (capture.text.isBlank()) return
+        val query = searchQuery.value
+        recordQuery()
+        val task = JotBoardRepository.addTask(
+            context = context,
+            text = capture.text,
+            bucket = capture.bucket,
+            dueAt = capture.dueAt,
+            alertTier = capture.tier,
+        )
+        jotSaved.value = JotSaved(
+            task = task,
+            query = query,
+            timeLabel = capture.timeLabel(twentyFourHours = DateFormat.is24HourFormat(context)),
+        )
+        search("")
+        jotSavedJob?.cancel()
+        jotSavedJob = viewModelScope.launch {
+            delay(JotSavedMillis)
+            jotSaved.value = null
+        }
+    }
+
+    /** Takes back the jot just saved and puts what was typed back in the field. */
+    fun undoJotSave() {
+        val saved = jotSaved.value ?: return
+        jotSavedJob?.cancel()
+        jotSaved.value = null
+        JotBoardRepository.deleteTask(context, saved.task.id)
+        search(saved.query)
+    }
+
+    fun completeJot(task: JotTask) {
+        JotBoardRepository.toggleComplete(context, task.id)
+    }
+
+    fun snoozeJot(task: JotTask, minutes: Int = 60) {
+        JotBoardRepository.snoozeTask(context, task.id, delayMinutes = minutes)
+    }
+
+    fun snoozeJotUntil(task: JotTask, timeMillis: Long) {
+        JotBoardRepository.snoozeTask(context, task.id, targetTimeMillis = timeMillis)
+    }
+
+    fun togglePinJot(task: JotTask) {
+        JotBoardRepository.togglePin(context, task.id)
+    }
+
+    fun updateJot(task: JotTask) {
+        JotBoardRepository.updateTask(context, task)
+    }
+
+    fun deleteJot(task: JotTask) {
+        JotBoardRepository.deleteTask(context, task.id)
+    }
+
+    // endregion
+
+    // region Profiles and permissions
+
+    fun setProfileLock(profile: Profile?, locked: Boolean) {
+        if (isAtLeastApiLevel(28) && profile != null) {
+            if (locked) profileManager.lockProfile(profile) else profileManager.unlockProfile(profile)
+        }
+    }
 
     fun requestCalendarPermission(context: AppCompatActivity) {
         permissionsManager.requestPermission(context, PermissionGroup.Calendar)
@@ -621,11 +1034,6 @@ class SearchVM : ViewModel(), KoinComponent {
         calendarSearchSettings.setProviderEnabled("local", false)
     }
 
-    val missingContactsPermission = combine(
-        permissionsManager.hasPermission(PermissionGroup.Contacts),
-        contactSearchSettings.isProviderEnabled("local")
-    ) { perm, enabled -> !perm && enabled }
-
     fun requestContactsPermission(context: AppCompatActivity) {
         permissionsManager.requestPermission(context, PermissionGroup.Contacts)
     }
@@ -633,11 +1041,6 @@ class SearchVM : ViewModel(), KoinComponent {
     fun disableContactsSearch() {
         contactSearchSettings.setProviderEnabled("local", false)
     }
-
-    val missingLocationPermission = combine(
-        permissionsManager.hasPermission(PermissionGroup.Location),
-        locationSearchSettings.osmLocations.distinctUntilChanged()
-    ) { perm, enabled -> !perm && enabled }
 
     fun requestLocationPermission(context: AppCompatActivity) {
         permissionsManager.requestPermission(context, PermissionGroup.Location)
@@ -647,11 +1050,6 @@ class SearchVM : ViewModel(), KoinComponent {
         locationSearchSettings.setOsmLocations(false)
     }
 
-    val missingFilesPermission = combine(
-        permissionsManager.hasPermission(PermissionGroup.ExternalStorage),
-        fileSearchSettings.localFiles
-    ) { perm, enabled -> !perm && enabled }
-
     fun requestFilesPermission(context: AppCompatActivity) {
         permissionsManager.requestPermission(context, PermissionGroup.ExternalStorage)
     }
@@ -659,11 +1057,6 @@ class SearchVM : ViewModel(), KoinComponent {
     fun disableFilesSearch() {
         fileSearchSettings.setLocalFiles(false)
     }
-
-    val missingAppShortcutPermission = combine(
-        permissionsManager.hasPermission(PermissionGroup.AppShortcuts),
-        shortcutSearchSettings.enabled,
-    ) { perm, enabled -> !perm && enabled }
 
     fun requestAppShortcutPermission(context: AppCompatActivity) {
         permissionsManager.requestPermission(context, PermissionGroup.AppShortcuts)
@@ -677,45 +1070,58 @@ class SearchVM : ViewModel(), KoinComponent {
         expandedCategory.value = category
     }
 
-    private suspend fun <T : SavableSearchable> List<T>.applyRanking(query: String): List<T> {
-        if (size <= 1) return this
-        val sequence = asSequence()
-        val weights = searchableRepository.getWeights(map { it.key }).first()
-        val sorted = sequence.sortedWith { a, b ->
-            val aWeight = weights[a.key] ?: 0.0
-            val bWeight = weights[b.key] ?: 0.0
+    // endregion
 
-            val aScore = if (a.score.isUnspecified) {
-                ResultScore.from(query = query, primaryFields = listOf(a.labelOverride ?: a.label)).score
-            } else {
-                a.score.score
-            }
-
-            val bScore = if (b.score.isUnspecified) {
-                ResultScore.from(query = query, primaryFields = listOf(b.labelOverride ?: b.label)).score
-            } else {
-                b.score.score
-            }
-
-            val aTotal = aScore * 0.6f + aWeight.toFloat() * 0.4f
-            val bTotal = bScore * 0.6f + bWeight.toFloat() * 0.4f
-
-            bTotal.compareTo(aTotal)
-        }
-        return sorted.distinctBy { it.key }.toList()
+    private fun <T> SnapshotStateList<T>.setAll(items: List<T>?) {
+        clear()
+        if (items != null) addAll(items)
     }
 
-    /**
-     * Merges a list of new items into the current SnapshotStateList.
-     * It removes items that are in the current list but not in the new list.
-     * Then, it updates existing items or adds new items from the new list.
-     *
-     * @param T The type of items in the list.
-     * @param newItems The list of new items to merge with. If null, an empty list is used.
-     */
-    private fun <T> SnapshotStateList<T>.updateItems(newItems: List<T>?) {
-        clear()
-        addAll(newItems ?: emptyList())
+    private fun JotTask.isOverdue(now: Long): Boolean = dueAt?.let { it <= now } == true
+
+    /** Pinned first, then by when they are due, then newest. Completed jots go last. */
+    private fun List<JotTask>.browseOrder(includeCompleted: Boolean): List<JotTask> {
+        return filter { includeCompleted || !it.isCompleted }.sortedWith(
+            compareBy<JotTask> { it.isCompleted }
+                .thenByDescending { it.pinned }
+                .thenBy { it.dueAt ?: Long.MAX_VALUE }
+                .thenByDescending { it.createdAt }
+        )
+    }
+
+    /** What the providers returned for one query, already stripped of hidden items. */
+    private data class Provided(
+        val results: SearchResults,
+        val workApps: List<Application> = emptyList(),
+        val privateApps: List<Application> = emptyList(),
+    ) {
+        /** Results whose usage is worth looking up. */
+        val rankable: List<SavableSearchable>
+            get() = buildList {
+                results.apps?.let { addAll(it) }
+                results.shortcuts?.let { addAll(it) }
+                results.contacts?.let { addAll(it) }
+                results.calendars?.let { addAll(it) }
+                results.files?.let { addAll(it) }
+            }
+    }
+
+    private data class Inputs(
+        val query: String,
+        val provided: Provided,
+        val jots: List<JotTask>,
+        val alerts: List<NotificationAlertItem>,
+        val usage: Map<String, Double> = emptyMap(),
+    )
+
+    private companion object {
+        const val OtpFreshMillis = 5 * 60 * 1000L
+        const val MeetingLeadMillis = 60 * 60 * 1000L
+        const val OngoingLookbackMillis = 12 * 60 * 60 * 1000L
+        const val UpcomingDaysMillis = 14L * 24 * 60 * 60 * 1000L
+        const val JotSavedMillis = 4500L
+        const val NoticeMillis = 2600L
+        const val MaxNowJots = 4
     }
 }
 
@@ -731,4 +1137,7 @@ enum class SearchCategory {
     Website,
     Location,
     Shortcuts,
+    Jots,
+    Alerts,
+    Settings,
 }

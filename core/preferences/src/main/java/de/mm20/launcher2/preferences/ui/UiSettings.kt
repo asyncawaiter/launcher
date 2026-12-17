@@ -422,6 +422,17 @@ class UiSettings internal constructor(
         }
     }
 
+    val homeScreenClock
+        get() = launcherDataStore.data.map {
+            it.homeScreenClock
+        }.distinctUntilChanged()
+
+    fun setHomeScreenClock(enabled: Boolean) {
+        launcherDataStore.update {
+            it.copy(homeScreenClock = enabled)
+        }
+    }
+
     val homeScreenWidgets
         get() = launcherDataStore.data.map {
             it.homeScreenWidgets

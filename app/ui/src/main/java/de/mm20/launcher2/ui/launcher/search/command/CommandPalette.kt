@@ -2,20 +2,15 @@ package de.mm20.launcher2.ui.launcher.search.command
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.ContactsContract
-import android.provider.MediaStore
-import android.provider.Settings
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.widget.Toast
 import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
@@ -23,10 +18,11 @@ import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.notifications.Notification
 import de.mm20.launcher2.search.ResultScore
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.launcher.search.rank.Certainty
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
-import java.time.LocalDate
+import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -34,41 +30,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
-
-enum class CommandScope(
-    @StringRes val labelRes: Int,
-    @StringRes val unfoldedLabelRes: Int,
-    @DrawableRes val iconRes: Int,
-) {
-    All(R.string.search_scope_all, R.string.search_scope_all, R.drawable.search_24px),
-    Apps(R.string.search_scope_apps, R.string.search_scope_apps, R.drawable.apps_24px),
-    People(R.string.search_scope_people, R.string.search_scope_people, R.drawable.person_24px),
-    Calendar(R.string.search_scope_calendar, R.string.search_scope_calendar_full, R.drawable.today_24px),
-    Files(R.string.search_scope_files, R.string.search_scope_files, R.drawable.folder_24px),
-    Settings(R.string.search_scope_settings, R.string.search_scope_settings_full, R.drawable.tune_24px),
-    Alerts(R.string.search_scope_alerts, R.string.search_scope_alerts, R.drawable.notifications_24px);
-
-    companion object {
-        val deckScopes: List<CommandScope> = listOf(
-            Apps,
-            People,
-            Calendar,
-            Files,
-            Settings,
-            Alerts,
-        )
-
-        val unfoldedDeckScopes: List<CommandScope> = listOf(
-            All,
-            Apps,
-            People,
-            Calendar,
-            Files,
-            Settings,
-            Alerts,
-        )
-    }
-}
 
 enum class DispatchTarget(
     val id: String,
@@ -227,17 +188,7 @@ enum class DispatchTarget(
     }
 }
 
-const val PANES_PACKAGE_NAME = "dev.abhishek.panes"
-const val PANES_ACTION_MULTI_SEARCH = "dev.abhishek.panes.ACTION_MULTI_SEARCH"
-
-fun isPanesInstalled(context: Context): Boolean {
-    return try {
-        context.packageManager.getPackageInfo(PANES_PACKAGE_NAME, 0)
-        true
-    } catch (_: Exception) {
-        false
-    }
-}
+fun isPanesInstalled(context: Context): Boolean = PanesBridge.isInstalled(context)
 
 fun dispatchQueryToTarget(context: Context, target: DispatchTarget, rawQuery: String) {
     val query = rawQuery.trim()
@@ -279,36 +230,16 @@ fun dispatchQueryToTarget(context: Context, target: DispatchTarget, rawQuery: St
 
     val launched = when (target) {
         DispatchTarget.PanesAI -> {
-            val aiPackages = arrayListOf(
-                "com.google.android.apps.bard",
-                "com.anthropic.claude",
-                "com.openai.chatgpt",
-            )
-            val multiIntent = Intent(PANES_ACTION_MULTI_SEARCH).apply {
-                setPackage(PANES_PACKAGE_NAME)
-                putExtra("query", query)
-                putExtra("preset", "ai_compare")
-                putStringArrayListExtra("packages", aiPackages)
-            }
-            if (tryIntents(multiIntent)) {
-                true
+            if (PanesBridge.isInstalled(context)) {
+                // A version of Panes that cannot take the query still opens: leave it on the
+                // clipboard so it is one paste away.
+                copyToClipboard(context, query, silent = true)
+                PanesBridge.launchRecipe(context, PanesBridge.AiCompare, query)
             } else {
-                // Fallback if Panes isn't updated yet or not installed
-                val launchPanes = context.packageManager.getLaunchIntentForPackage(PANES_PACKAGE_NAME)
-                if (launchPanes != null) {
-                    copyToClipboard(context, query, silent = true)
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.command_prompt_copied_opening, "Panes"),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    tryIntents(launchPanes)
-                } else {
-                    sendTextToPackage(
-                        pkg = "com.google.android.apps.bard",
-                        fallbackUrl = "https://gemini.google.com/app",
-                    )
-                }
+                sendTextToPackage(
+                    pkg = "com.google.android.apps.bard",
+                    fallbackUrl = "https://gemini.google.com/app",
+                )
             }
         }
 
@@ -484,7 +415,44 @@ sealed interface ParsedCommand {
             context.tryStartActivity(intent)
         }
     }
+
+    data class OpenUrl(
+        val display: String,
+        val address: String,
+    ) : ParsedCommand {
+        override val badge: String = "Link"
+        override val title: String = "Open $display"
+        override val subtitle: String = "Open link"
+        override val iconRes: Int = R.drawable.open_in_browser_24px
+
+        override fun execute(context: Context) {
+            val intent = Intent(Intent.ACTION_VIEW, address.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!context.tryStartActivity(intent)) {
+                Toast.makeText(context, R.string.command_dispatch_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    data class OpenPanesRecipe(
+        val recipe: PanesRecipe,
+    ) : ParsedCommand {
+        override val badge: String = "Panes"
+        override val title: String = recipe.title
+        override val subtitle: String = "Open in Panes"
+        override val iconRes: Int = R.drawable.splitscreen_right_20px
+
+        override fun execute(context: Context) {
+            if (!PanesBridge.launchRecipe(context, recipe)) {
+                Toast.makeText(context, R.string.command_dispatch_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 }
+
+data class CommandMatch(
+    val command: ParsedCommand,
+    val certainty: Certainty,
+)
 
 object CommandParser {
     private val timerRegex = Regex(
@@ -501,6 +469,17 @@ object CommandParser {
     )
     private val directCallRegex = Regex("""^call\s+([+\d][\d\s\-()]{4,})$""", RegexOption.IGNORE_CASE)
     private val directWaRegex = Regex("""^wa\s+([+\d][\d\s\-()]{5,})$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Reads [rawQuery] as a command. A leading `!` makes it [Certainty.Explicit], so it always
+     * wins; without it the command is a bare bang that an app or contact can still outrank.
+     */
+    fun match(rawQuery: String): CommandMatch? {
+        val trimmed = rawQuery.trim()
+        val explicit = trimmed.startsWith("!")
+        val command = parse(if (explicit) trimmed.drop(1) else trimmed) ?: return null
+        return CommandMatch(command, if (explicit) Certainty.Explicit else Certainty.Bare)
+    }
 
     fun parse(rawQuery: String): ParsedCommand? {
         val trimmed = rawQuery.trim()
@@ -593,13 +572,38 @@ object CommandParser {
     }
 }
 
+/** Where an alert came from, which decides what can still be done with it. */
+enum class AlertSource {
+    /** A notification that is on screen right now. */
+    Active,
+
+    /** A code read from the SMS inbox. */
+    Sms,
+
+    /** A notification from the last 48 hours that has since been dismissed. */
+    Recent,
+}
+
+/**
+ * One row of the Alerts lens.
+ *
+ * @param key unique among alerts, and stable for as long as the alert exists.
+ * @param notification the live notification, for [AlertSource.Active] only.
+ */
 data class NotificationAlertItem(
-    val notification: Notification,
+    val key: String,
+    val packageName: String,
     val appLabel: String,
     val title: String,
     val body: String,
     val otpCode: String?,
-)
+    val postTime: Long,
+    val source: AlertSource = AlertSource.Active,
+    val notification: Notification? = null,
+) {
+    val canReply: Boolean get() = notification?.replyAction != null
+    val isClearable: Boolean get() = notification?.isClearable == true
+}
 
 object NotificationAlertEngine {
     private val otpContextRegex = Regex(
@@ -663,16 +667,19 @@ object NotificationAlertEngine {
 
                 val otp = extractOtpCode(title, body)
                 NotificationAlertItem(
-                    notification = notif,
+                    key = notif.key,
+                    packageName = notif.packageName,
                     appLabel = appLabel,
                     title = title.ifBlank { appLabel },
                     body = body,
                     otpCode = otp,
+                    postTime = notif.postTime,
+                    notification = notif,
                 )
             }
             .sortedWith(
                 compareByDescending<NotificationAlertItem> { it.otpCode != null }
-                    .thenByDescending { it.notification.postTime }
+                    .thenByDescending { it.postTime }
             )
             .toList()
     }
@@ -682,7 +689,7 @@ object NotificationAlertEngine {
         query: String,
     ): List<NotificationAlertItem> {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) return items.take(15)
+        if (q.isEmpty()) return items.take(MaxAlerts)
         val isOtpQuery = q in setOf("otp", "code", "2fa", "pin", "verify")
         return items
             .asSequence()
@@ -695,9 +702,12 @@ object NotificationAlertEngine {
                         (item.otpCode != null && item.otpCode.contains(q))
                 }
             }
-            .take(15)
+            .take(MaxAlerts)
             .toList()
     }
+
+    /** Enough for every active notification and a useful stretch of history. */
+    private const val MaxAlerts = 60
 }
 
 data class RecentMediaItem(
@@ -709,6 +719,12 @@ data class RecentMediaItem(
     val contentUri: Uri,
     val folderHint: String,
 ) {
+    val isImage: Boolean get() = mimeType.startsWith("image/")
+
+    val isScreenshot: Boolean
+        get() = isImage && (folderHint.contains("screenshot", ignoreCase = true) ||
+                name.startsWith("Screenshot", ignoreCase = true))
+
     fun open(context: Context) {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(contentUri, mimeType.ifBlank { "*/*" })
@@ -731,77 +747,6 @@ data class RecentMediaItem(
         context.tryStartActivity(chooser)
     }
 }
-
-suspend fun loadRecentMediaFiles(context: Context, limit: Int = 14): List<RecentMediaItem> =
-    withContext(Dispatchers.IO) {
-        val items = mutableListOf<RecentMediaItem>()
-        val uri = MediaStore.Files.getContentUri("external")
-        val projection = buildList {
-            add(MediaStore.Files.FileColumns._ID)
-            add(MediaStore.Files.FileColumns.DISPLAY_NAME)
-            add(MediaStore.Files.FileColumns.MIME_TYPE)
-            add(MediaStore.Files.FileColumns.SIZE)
-            add(MediaStore.Files.FileColumns.DATE_MODIFIED)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                add(MediaStore.Files.FileColumns.RELATIVE_PATH)
-            }
-        }.toTypedArray()
-
-        val selection = "${MediaStore.Files.FileColumns.SIZE} > 0 AND (" +
-            "${MediaStore.Files.FileColumns.MIME_TYPE} LIKE 'image/%' OR " +
-            "${MediaStore.Files.FileColumns.MIME_TYPE} = 'application/pdf' OR " +
-            "${MediaStore.Files.FileColumns.MIME_TYPE} LIKE 'application/vnd.%' OR " +
-            "${MediaStore.Files.FileColumns.MIME_TYPE} LIKE 'text/%')"
-
-        try {
-            context.contentResolver.query(
-                uri,
-                projection,
-                selection,
-                null,
-                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC",
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
-                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
-                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MIME_TYPE)
-                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
-                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
-                val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    cursor.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
-                } else -1
-
-                while (cursor.moveToNext() && items.size < limit) {
-                    val id = cursor.getLong(idCol)
-                    val name = cursor.getString(nameCol) ?: continue
-                    val mime = cursor.getString(mimeCol) ?: "*/*"
-                    val size = cursor.getLong(sizeCol)
-                    val date = cursor.getLong(dateCol)
-                    val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty() else ""
-                    val folder = relPath.trimEnd('/').substringAfterLast('/').ifBlank { "Files" }
-                    val itemUri = if (mime.startsWith("image/")) {
-                        ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-                    } else {
-                        ContentUris.withAppendedId(uri, id)
-                    }
-                    items.add(
-                        RecentMediaItem(
-                            id = id,
-                            name = name,
-                            mimeType = mime,
-                            sizeBytes = size,
-                            dateModifiedSec = date,
-                            contentUri = itemUri,
-                            folderHint = folder,
-                        )
-                    )
-                }
-            }
-        } catch (_: SecurityException) {
-            // Permission not granted yet; UI handles missing permission gracefully
-        } catch (_: Exception) {
-        }
-        items
-    }
 
 fun copyToClipboard(context: Context, text: String, silent: Boolean = false) {
     val cm = context.getSystemService<ClipboardManager>() ?: return
@@ -856,6 +801,29 @@ object TimezoneEngine {
         "aedt" to ("UTC+11:00" to "AEDT"),
         "nzst" to ("UTC+12:00" to "NZST"),
         "nzdt" to ("UTC+13:00" to "NZDT"),
+        "z" to ("UTC" to "UTC"),
+        "zulu" to ("UTC" to "UTC"),
+        "wet" to ("UTC" to "WET"),
+        "west" to ("UTC+01:00" to "WEST"),
+        "eest" to ("UTC+03:00" to "EEST"),
+        "msk" to ("Europe/Moscow" to "MSK"),
+        "pkt" to ("Asia/Karachi" to "PKT"),
+        "npt" to ("Asia/Kathmandu" to "NPT"),
+        "ict" to ("Asia/Bangkok" to "ICT"),
+        "wib" to ("Asia/Jakarta" to "WIB"),
+        "pht" to ("Asia/Manila" to "PHT"),
+        "awst" to ("Australia/Perth" to "AWST"),
+        "acst" to ("UTC+09:30" to "ACST"),
+        "hst" to ("Pacific/Honolulu" to "HST"),
+        "akst" to ("UTC-09:00" to "AKST"),
+        "akdt" to ("UTC-08:00" to "AKDT"),
+        "ast" to ("UTC-04:00" to "AST"),
+        "brt" to ("America/Sao_Paulo" to "BRT"),
+        "art" to ("America/Argentina/Buenos_Aires" to "ART"),
+        "wat" to ("Africa/Lagos" to "WAT"),
+        "cat" to ("Africa/Maputo" to "CAT"),
+        "eat" to ("Africa/Nairobi" to "EAT"),
+        "sast" to ("Africa/Johannesburg" to "SAST"),
         // Major cities & airport codes
         "mumbai" to ("Asia/Kolkata" to "Mumbai"),
         "bom" to ("Asia/Kolkata" to "Mumbai"),
@@ -864,18 +832,63 @@ object TimezoneEngine {
         "bengaluru" to ("Asia/Kolkata" to "Bengaluru"),
         "blr" to ("Asia/Kolkata" to "Bengaluru"),
         "india" to ("Asia/Kolkata" to "India"),
+        "new delhi" to ("Asia/Kolkata" to "New Delhi"),
+        "del" to ("Asia/Kolkata" to "Delhi"),
+        "hyderabad" to ("Asia/Kolkata" to "Hyderabad"),
+        "hyd" to ("Asia/Kolkata" to "Hyderabad"),
+        "chennai" to ("Asia/Kolkata" to "Chennai"),
+        "pune" to ("Asia/Kolkata" to "Pune"),
+        "ahmedabad" to ("Asia/Kolkata" to "Ahmedabad"),
+        "gurgaon" to ("Asia/Kolkata" to "Gurgaon"),
+        "noida" to ("Asia/Kolkata" to "Noida"),
+        "jaipur" to ("Asia/Kolkata" to "Jaipur"),
+        "kochi" to ("Asia/Kolkata" to "Kochi"),
+        "goa" to ("Asia/Kolkata" to "Goa"),
+        "karachi" to ("Asia/Karachi" to "Karachi"),
+        "lahore" to ("Asia/Karachi" to "Lahore"),
+        "islamabad" to ("Asia/Karachi" to "Islamabad"),
+        "pakistan" to ("Asia/Karachi" to "Pakistan"),
+        "dhaka" to ("Asia/Dhaka" to "Dhaka"),
+        "colombo" to ("Asia/Colombo" to "Colombo"),
+        "kathmandu" to ("Asia/Kathmandu" to "Kathmandu"),
+        "nepal" to ("Asia/Kathmandu" to "Nepal"),
         "sf" to ("America/Los_Angeles" to "San Francisco"),
         "sfo" to ("America/Los_Angeles" to "San Francisco"),
         "san francisco" to ("America/Los_Angeles" to "San Francisco"),
         "la" to ("America/Los_Angeles" to "Los Angeles"),
         "los angeles" to ("America/Los_Angeles" to "Los Angeles"),
         "seattle" to ("America/Los_Angeles" to "Seattle"),
+        "sea" to ("America/Los_Angeles" to "Seattle"),
+        "san diego" to ("America/Los_Angeles" to "San Diego"),
+        "san jose" to ("America/Los_Angeles" to "San Jose"),
+        "bay area" to ("America/Los_Angeles" to "Bay Area"),
+        "silicon valley" to ("America/Los_Angeles" to "Silicon Valley"),
+        "california" to ("America/Los_Angeles" to "California"),
+        "portland" to ("America/Los_Angeles" to "Portland"),
+        "las vegas" to ("America/Los_Angeles" to "Las Vegas"),
+        "vegas" to ("America/Los_Angeles" to "Las Vegas"),
+        "lax" to ("America/Los_Angeles" to "Los Angeles"),
         "vancouver" to ("America/Vancouver" to "Vancouver"),
         "nyc" to ("America/New_York" to "New York"),
         "ny" to ("America/New_York" to "New York"),
         "new york" to ("America/New_York" to "New York"),
         "boston" to ("America/New_York" to "Boston"),
         "miami" to ("America/New_York" to "Miami"),
+        "jfk" to ("America/New_York" to "New York"),
+        "washington" to ("America/New_York" to "Washington"),
+        "dc" to ("America/New_York" to "Washington"),
+        "atlanta" to ("America/New_York" to "Atlanta"),
+        "philadelphia" to ("America/New_York" to "Philadelphia"),
+        "detroit" to ("America/Detroit" to "Detroit"),
+        "montreal" to ("America/Toronto" to "Montreal"),
+        "ottawa" to ("America/Toronto" to "Ottawa"),
+        "houston" to ("America/Chicago" to "Houston"),
+        "minneapolis" to ("America/Chicago" to "Minneapolis"),
+        "texas" to ("America/Chicago" to "Texas"),
+        "calgary" to ("America/Edmonton" to "Calgary"),
+        "salt lake city" to ("America/Denver" to "Salt Lake City"),
+        "anchorage" to ("America/Anchorage" to "Anchorage"),
+        "hawaii" to ("Pacific/Honolulu" to "Hawaii"),
         "toronto" to ("America/Toronto" to "Toronto"),
         "tor" to ("America/Toronto" to "Toronto"),
         "chicago" to ("America/Chicago" to "Chicago"),
@@ -896,11 +909,60 @@ object TimezoneEngine {
         "madrid" to ("Europe/Madrid" to "Madrid"),
         "rome" to ("Europe/Rome" to "Rome"),
         "warsaw" to ("Europe/Warsaw" to "Warsaw"),
+        "lhr" to ("Europe/London" to "London"),
+        "england" to ("Europe/London" to "England"),
+        "manchester" to ("Europe/London" to "Manchester"),
+        "edinburgh" to ("Europe/London" to "Edinburgh"),
+        "france" to ("Europe/Paris" to "France"),
+        "cdg" to ("Europe/Paris" to "Paris"),
+        "germany" to ("Europe/Berlin" to "Germany"),
+        "munich" to ("Europe/Berlin" to "Munich"),
+        "frankfurt" to ("Europe/Berlin" to "Frankfurt"),
+        "hamburg" to ("Europe/Berlin" to "Hamburg"),
+        "milan" to ("Europe/Rome" to "Milan"),
+        "italy" to ("Europe/Rome" to "Italy"),
+        "barcelona" to ("Europe/Madrid" to "Barcelona"),
+        "spain" to ("Europe/Madrid" to "Spain"),
+        "geneva" to ("Europe/Zurich" to "Geneva"),
+        "brussels" to ("Europe/Brussels" to "Brussels"),
+        "vienna" to ("Europe/Vienna" to "Vienna"),
+        "prague" to ("Europe/Prague" to "Prague"),
+        "budapest" to ("Europe/Budapest" to "Budapest"),
+        "stockholm" to ("Europe/Stockholm" to "Stockholm"),
+        "oslo" to ("Europe/Oslo" to "Oslo"),
+        "copenhagen" to ("Europe/Copenhagen" to "Copenhagen"),
+        "helsinki" to ("Europe/Helsinki" to "Helsinki"),
+        "athens" to ("Europe/Athens" to "Athens"),
+        "istanbul" to ("Europe/Istanbul" to "Istanbul"),
+        "moscow" to ("Europe/Moscow" to "Moscow"),
+        "kyiv" to ("Europe/Kyiv" to "Kyiv"),
+        "kiev" to ("Europe/Kyiv" to "Kyiv"),
+        "reykjavik" to ("Atlantic/Reykjavik" to "Reykjavik"),
         "dubai" to ("Asia/Dubai" to "Dubai"),
         "dxb" to ("Asia/Dubai" to "Dubai"),
         "doha" to ("Asia/Qatar" to "Doha"),
         "riyadh" to ("Asia/Riyadh" to "Riyadh"),
         "tel aviv" to ("Asia/Jerusalem" to "Tel Aviv"),
+        "abu dhabi" to ("Asia/Dubai" to "Abu Dhabi"),
+        "uae" to ("Asia/Dubai" to "UAE"),
+        "muscat" to ("Asia/Muscat" to "Muscat"),
+        "kuwait" to ("Asia/Kuwait" to "Kuwait"),
+        "bahrain" to ("Asia/Bahrain" to "Bahrain"),
+        "jeddah" to ("Asia/Riyadh" to "Jeddah"),
+        "tehran" to ("Asia/Tehran" to "Tehran"),
+        "tashkent" to ("Asia/Tashkent" to "Tashkent"),
+        "almaty" to ("Asia/Almaty" to "Almaty"),
+        "kuala lumpur" to ("Asia/Kuala_Lumpur" to "Kuala Lumpur"),
+        "kl" to ("Asia/Kuala_Lumpur" to "Kuala Lumpur"),
+        "manila" to ("Asia/Manila" to "Manila"),
+        "hanoi" to ("Asia/Ho_Chi_Minh" to "Hanoi"),
+        "saigon" to ("Asia/Ho_Chi_Minh" to "Ho Chi Minh City"),
+        "ho chi minh" to ("Asia/Ho_Chi_Minh" to "Ho Chi Minh City"),
+        "shenzhen" to ("Asia/Shanghai" to "Shenzhen"),
+        "china" to ("Asia/Shanghai" to "China"),
+        "osaka" to ("Asia/Tokyo" to "Osaka"),
+        "japan" to ("Asia/Tokyo" to "Japan"),
+        "korea" to ("Asia/Seoul" to "Korea"),
         "singapore" to ("Asia/Singapore" to "Singapore"),
         "sgp" to ("Asia/Singapore" to "Singapore"),
         "hong kong" to ("Asia/Hong_Kong" to "Hong Kong"),
@@ -916,6 +978,23 @@ object TimezoneEngine {
         "syd" to ("Australia/Sydney" to "Sydney"),
         "melbourne" to ("Australia/Melbourne" to "Melbourne"),
         "auckland" to ("Pacific/Auckland" to "Auckland"),
+        "brisbane" to ("Australia/Brisbane" to "Brisbane"),
+        "perth" to ("Australia/Perth" to "Perth"),
+        "adelaide" to ("Australia/Adelaide" to "Adelaide"),
+        "wellington" to ("Pacific/Auckland" to "Wellington"),
+        "new zealand" to ("Pacific/Auckland" to "New Zealand"),
+        "rio" to ("America/Sao_Paulo" to "Rio de Janeiro"),
+        "brazil" to ("America/Sao_Paulo" to "Brazil"),
+        "buenos aires" to ("America/Argentina/Buenos_Aires" to "Buenos Aires"),
+        "santiago" to ("America/Santiago" to "Santiago"),
+        "bogota" to ("America/Bogota" to "Bogotá"),
+        "lima" to ("America/Lima" to "Lima"),
+        "lagos" to ("Africa/Lagos" to "Lagos"),
+        "nairobi" to ("Africa/Nairobi" to "Nairobi"),
+        "accra" to ("Africa/Accra" to "Accra"),
+        "casablanca" to ("Africa/Casablanca" to "Casablanca"),
+        "cape town" to ("Africa/Johannesburg" to "Cape Town"),
+        "addis ababa" to ("Africa/Addis_Ababa" to "Addis Ababa"),
         "sao paulo" to ("America/Sao_Paulo" to "São Paulo"),
         "mexico city" to ("America/Mexico_City" to "Mexico City"),
         "honolulu" to ("Pacific/Honolulu" to "Honolulu"),
@@ -923,9 +1002,9 @@ object TimezoneEngine {
         "johannesburg" to ("Africa/Johannesburg" to "Johannesburg"),
     )
 
-    // "time in london", "now in tokyo", "time nyc"
+    // "time in london", "now in tokyo", "time nyc", "what time is it in sf"
     private val currentTimeRegex = Regex(
-        """^(?:time|now)(?:\s+in)?\s+([a-z][a-z\s]{1,20})$""",
+        """^(?:what(?:'s|\s+is)?\s+(?:the\s+)?)?(?:time|now)(?:\s+is\s+it)?(?:\s+in)?\s+([a-z][a-z\s]{0,24})$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -944,33 +1023,51 @@ object TimezoneEngine {
     private val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
     private val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
-    private fun resolveZone(token: String): Pair<ZoneId, String>? {
-        val clean = token.trim().lowercase().replace(Regex("\\s+"), " ")
-        if (clean == "local" || clean == "home" || clean == "here") {
-            val local = ZoneId.systemDefault()
-            return local to "Local"
-        }
-        zoneAliases[clean]?.let { (zoneIdStr, label) ->
-            return try {
-                ZoneId.of(zoneIdStr) to label
-            } catch (_: Exception) {
-                null
+    /**
+     * Every city the platform has a zone for, by its name: "kolkata", "addis ababa". Read once, on
+     * the first query the hand-picked names above do not cover.
+     */
+    private val platformCities: Map<String, String> by lazy {
+        buildMap {
+            for (id in ZoneId.getAvailableZoneIds()) {
+                if (!id.contains('/') || id.startsWith("Etc/") || id.startsWith("SystemV/")) continue
+                putIfAbsent(id.substringAfterLast('/').replace('_', ' ').lowercase(), id)
             }
         }
-        return null
     }
 
-    fun parse(rawQuery: String): TimezoneResult? {
-        val trimmed = rawQuery.trim()
+    private fun resolveZone(token: String, localZone: ZoneId): Pair<ZoneId, String>? {
+        val clean = token.trim().lowercase().replace(Regex("\\s+"), " ")
+        if (clean == "local" || clean == "home" || clean == "here") {
+            return localZone to "Local"
+        }
+        val (zoneId, label) = zoneAliases[clean]
+            ?: platformCities[clean]?.let { id -> id to id.substringAfterLast('/').replace('_', ' ') }
+            ?: return null
+        return try {
+            ZoneId.of(zoneId) to label
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * @param now the moment "now" refers to, and the day a bare time such as `3pm` falls on.
+     * @param localZone the zone of a time written without one.
+     */
+    fun parse(
+        rawQuery: String,
+        now: Instant = Instant.now(),
+        localZone: ZoneId = ZoneId.systemDefault(),
+    ): TimezoneResult? {
+        val trimmed = rawQuery.trim().trimEnd('?').trim()
         if (trimmed.length < 4) return null
 
         // 1. "time in <zone>" / "now in <zone>"
         currentTimeRegex.matchEntire(trimmed)?.let { m ->
-            val target = resolveZone(m.groupValues[1]) ?: return@let
-            val localZone = ZoneId.systemDefault()
-            val nowLocal = ZonedDateTime.now(localZone)
+            val target = resolveZone(m.groupValues[1], localZone) ?: return@let
             return buildResult(
-                sourceZdt = nowLocal,
+                sourceZdt = now.atZone(localZone),
                 sourceLabel = "Local",
                 targetZone = target.first,
                 targetLabel = target.second,
@@ -1001,13 +1098,13 @@ object TimezoneEngine {
             }
 
             val src = if (srcToken.isNotEmpty()) {
-                resolveZone(srcToken) ?: return@let
+                resolveZone(srcToken, localZone) ?: return@let
             } else {
-                ZoneId.systemDefault() to "Local"
+                localZone to "Local"
             }
-            val dst = resolveZone(dstToken) ?: return@let
+            val dst = resolveZone(dstToken, localZone) ?: return@let
 
-            val srcDate = LocalDate.now(src.first)
+            val srcDate = now.atZone(src.first).toLocalDate()
             val srcZdt = ZonedDateTime.of(srcDate, LocalTime.of(hour, minute), src.first)
             return buildResult(
                 sourceZdt = srcZdt,
@@ -1019,11 +1116,10 @@ object TimezoneEngine {
 
         // 3. "<srcZone> to/in <dstZone>" (current time comparison)
         zoneToZoneRegex.matchEntire(trimmed)?.let { m ->
-            val src = resolveZone(m.groupValues[1]) ?: return@let
-            val dst = resolveZone(m.groupValues[2]) ?: return@let
-            val srcZdt = ZonedDateTime.now(src.first)
+            val src = resolveZone(m.groupValues[1], localZone) ?: return@let
+            val dst = resolveZone(m.groupValues[2], localZone) ?: return@let
             return buildResult(
-                sourceZdt = srcZdt,
+                sourceZdt = now.atZone(src.first),
                 sourceLabel = src.second,
                 targetZone = dst.first,
                 targetLabel = dst.second,
@@ -1119,54 +1215,65 @@ data class QuickContactItem(
 
 suspend fun loadQuickContacts(context: Context, limit: Int = 16): List<QuickContactItem> =
     withContext(Dispatchers.IO) {
-        val results = mutableListOf<QuickContactItem>()
-        val seenIds = mutableSetOf<Long>()
-        val projection = arrayOf(
-            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
-            ContactsContract.CommonDataKinds.Phone.NUMBER,
-            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
-            ContactsContract.CommonDataKinds.Phone.STARRED,
+        // Starred first, then whoever was added or edited most recently. Some contact providers
+        // cannot sort by the edit time, so the second order leaves it out.
+        val orders = listOf(
+            "${Phone.STARRED} DESC, ${Phone.CONTACT_LAST_UPDATED_TIMESTAMP} DESC, ${Phone.DISPLAY_NAME_PRIMARY} ASC",
+            "${Phone.STARRED} DESC, ${Phone.DISPLAY_NAME_PRIMARY} ASC",
         )
-        try {
-            context.contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                projection,
-                "${ContactsContract.CommonDataKinds.Phone.NUMBER} IS NOT NULL",
-                null,
-                "${ContactsContract.CommonDataKinds.Phone.STARRED} DESC, ${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                val lookupCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
-                val nameCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
-                val numCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                val photoCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
-                val starredCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.STARRED)
-
-                while (cursor.moveToNext() && results.size < limit) {
-                    val contactId = cursor.getLong(idCol)
-                    if (!seenIds.add(contactId)) continue
-                    val name = cursor.getString(nameCol)?.takeIf { it.isNotBlank() } ?: continue
-                    val phone = cursor.getString(numCol)?.takeIf { it.isNotBlank() } ?: continue
-                    val lookup = cursor.getString(lookupCol)
-                    val photoStr = cursor.getString(photoCol)
-                    val starred = cursor.getInt(starredCol) == 1
-                    results.add(
-                        QuickContactItem(
-                            contactId = contactId,
-                            lookupKey = lookup,
-                            name = name,
-                            phoneNumber = phone,
-                            photoUri = photoStr?.toUri(),
-                            isStarred = starred,
-                        )
-                    )
-                }
+        for (order in orders) {
+            try {
+                return@withContext queryQuickContacts(context, order, limit)
+            } catch (_: SecurityException) {
+                // Permission not granted
+                return@withContext emptyList()
+            } catch (_: Exception) {
             }
-        } catch (_: SecurityException) {
-            // Permission not granted
-        } catch (_: Exception) {
         }
-        results
+        emptyList()
     }
+
+private fun queryQuickContacts(context: Context, order: String, limit: Int): List<QuickContactItem> {
+    val results = mutableListOf<QuickContactItem>()
+    val seenIds = mutableSetOf<Long>()
+    val projection = arrayOf(
+        Phone.CONTACT_ID,
+        Phone.LOOKUP_KEY,
+        Phone.DISPLAY_NAME_PRIMARY,
+        Phone.NUMBER,
+        Phone.PHOTO_THUMBNAIL_URI,
+        Phone.STARRED,
+    )
+    context.contentResolver.query(
+        Phone.CONTENT_URI,
+        projection,
+        "${Phone.NUMBER} IS NOT NULL",
+        null,
+        order,
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(Phone.CONTACT_ID)
+        val lookupCol = cursor.getColumnIndexOrThrow(Phone.LOOKUP_KEY)
+        val nameCol = cursor.getColumnIndexOrThrow(Phone.DISPLAY_NAME_PRIMARY)
+        val numCol = cursor.getColumnIndexOrThrow(Phone.NUMBER)
+        val photoCol = cursor.getColumnIndexOrThrow(Phone.PHOTO_THUMBNAIL_URI)
+        val starredCol = cursor.getColumnIndexOrThrow(Phone.STARRED)
+
+        while (cursor.moveToNext() && results.size < limit) {
+            val contactId = cursor.getLong(idCol)
+            if (!seenIds.add(contactId)) continue
+            val name = cursor.getString(nameCol)?.takeIf { it.isNotBlank() } ?: continue
+            val number = cursor.getString(numCol)?.takeIf { it.isNotBlank() } ?: continue
+            results.add(
+                QuickContactItem(
+                    contactId = contactId,
+                    lookupKey = cursor.getString(lookupCol),
+                    name = name,
+                    phoneNumber = number,
+                    photoUri = cursor.getString(photoCol)?.toUri(),
+                    isStarred = cursor.getInt(starredCol) == 1,
+                )
+            )
+        }
+    }
+    return results
+}

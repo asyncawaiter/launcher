@@ -1,24 +1,33 @@
 package de.mm20.launcher2.ui.launcher.scaffold.components
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.ui.launcher.scaffold.LauncherScaffoldState
@@ -26,6 +35,7 @@ import de.mm20.launcher2.ui.launcher.search.SearchColumn
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
+import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
 internal class SearchComponent(
@@ -59,7 +69,12 @@ internal class SearchComponent(
             }
         }
 
-        SideEffect(searchVM.searchQuery.value, searchVM.filters.value) {
+        // Recent files, text-message codes and the call log change while Search is away.
+        LaunchedEffect(isActive) {
+            if (isActive) searchVM.refreshSources()
+        }
+
+        SideEffect(searchVM.searchQuery.value, searchVM.scope.value) {
             if (state.currentProgress > 0f && state.currentProgress < 1f) return@SideEffect
             lazyListState.requestScrollToItem(0, 0)
         }
@@ -72,27 +87,97 @@ internal class SearchComponent(
         }
 
 
-        val scrollConnection = remember(state) {
+        val scope = rememberCoroutineScope()
+        val density = LocalDensity.current
+        val haptic = LocalHapticFeedback.current
+        val dismissThresholdPx = with(density) { 56.dp.toPx() }
+        val quickSwipeMinPx = with(density) { 20.dp.toPx() }
+        val quickSwipeVelocityPx = with(density) { 220.dp.toPx() }
+
+        var isDismissing by remember(state) { mutableStateOf(false) }
+        LaunchedEffect(state.isSettledOnSecondaryPage) {
+            if (state.isSettledOnSecondaryPage) {
+                isDismissing = false
+            }
+        }
+
+        fun dismissToHome() {
+            if (isDismissing || !state.isSettledOnSecondaryPage) return
+            isDismissing = true
+            haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            scope.launch {
+                state.navigateBack(fast = true)
+            }
+        }
+
+        val scrollConnection = remember(state, dismissThresholdPx, quickSwipeMinPx, quickSwipeVelocityPx) {
             object : NestedScrollConnection {
+                private var pullDownPx = 0f
+                private var scrolledDuringGesture = false
+                private var lastDragTimeMs = 0L
+
                 override fun onPostScroll(
                     consumed: Offset,
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    if (source == NestedScrollSource.UserInput && consumed.y.absoluteValue > 0f) {
-                        searchVM.bestMatch.value = null
-                        state.isSearchBarFocused = false
-                    }
-                    // Consume vertical overscroll inside Search so scrolling down/up past
-                    // the end of results never triggers scaffold swipe-to-dismiss, and keep
-                    // the search box pinned visible while browsing results.
-                    if (source == NestedScrollSource.UserInput && state.isSettledOnSecondaryPage) {
-                        return Offset(0f, available.y)
+                    if (source == NestedScrollSource.UserInput) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastDragTimeMs > 350L) {
+                            pullDownPx = 0f
+                            scrolledDuringGesture = false
+                        }
+                        lastDragTimeMs = now
+
+                        if (consumed.y.absoluteValue > 0f) {
+                            state.isSearchBarFocused = false
+                            scrolledDuringGesture = true
+                            pullDownPx = 0f
+                        }
+
+                        if (state.isSettledOnSecondaryPage) {
+                            // Swipe down while already at top closes Search; scrolling up/past
+                            // the bottom of results never closes Search.
+                            if (!scrolledDuringGesture && isAtTop.value == true && available.y > 0f) {
+                                pullDownPx += available.y
+                                if (pullDownPx >= dismissThresholdPx) {
+                                    pullDownPx = 0f
+                                    dismissToHome()
+                                }
+                            } else if (available.y < 0f) {
+                                pullDownPx = 0f
+                            }
+                            return Offset(0f, available.y)
+                        }
                     }
                     return super.onPostScroll(consumed, available, source)
                 }
+
+                override suspend fun onPostFling(
+                    consumed: Velocity,
+                    available: Velocity,
+                ): Velocity {
+                    if (
+                        state.isSettledOnSecondaryPage &&
+                        !scrolledDuringGesture &&
+                        isAtTop.value == true &&
+                        pullDownPx >= quickSwipeMinPx &&
+                        available.y >= quickSwipeVelocityPx
+                    ) {
+                        dismissToHome()
+                    }
+                    pullDownPx = 0f
+                    scrolledDuringGesture = false
+                    return if (state.isSettledOnSecondaryPage) {
+                        Velocity(0f, available.y)
+                    } else {
+                        super.onPostFling(consumed, available)
+                    }
+                }
             }
         }
+
+        var marginPullDownPx by remember(state) { mutableStateOf(0f) }
 
         val isUnfolded = LocalIsUnfolded.current
         val foldableSettings = LocalFoldableSettings.current
@@ -107,7 +192,29 @@ internal class SearchComponent(
         }
 
         Box(
-            modifier = modifier,
+            modifier = modifier.draggable(
+                state = rememberDraggableState { delta ->
+                    if (!state.isSettledOnSecondaryPage || isAtTop.value != true) return@rememberDraggableState
+                    if (delta > 0f) {
+                        marginPullDownPx += delta
+                        if (marginPullDownPx >= dismissThresholdPx) {
+                            marginPullDownPx = 0f
+                            dismissToHome()
+                        }
+                    } else {
+                        marginPullDownPx = 0f
+                    }
+                },
+                orientation = Orientation.Vertical,
+                enabled = state.isSettledOnSecondaryPage && isAtTop.value == true,
+                onDragStarted = { marginPullDownPx = 0f },
+                onDragStopped = { velocity ->
+                    if (marginPullDownPx >= quickSwipeMinPx && velocity >= quickSwipeVelocityPx) {
+                        dismissToHome()
+                    }
+                    marginPullDownPx = 0f
+                },
+            ),
             contentAlignment = Alignment.Center
         ) {
 

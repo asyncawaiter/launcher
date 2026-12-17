@@ -152,6 +152,13 @@ class HomescreenSettingsScreenVM(
         uiSettings.setHomeScreenJotBoard(enabled)
     }
 
+    val homeScreenClock = uiSettings.homeScreenClock
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
+
+    fun setHomeScreenClock(enabled: Boolean) {
+        uiSettings.setHomeScreenClock(enabled)
+    }
+
     val fixedRotation = uiSettings.orientation.map { it != ScreenOrientation.Auto }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 

@@ -80,6 +80,7 @@ internal fun JotCaptureBar(
     twentyFourHours: Boolean,
     onAdd: (text: String, bucket: JotBucket, dueAt: Long?, tier: JotAlertTier) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
+    trailingIdleAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // Saved across activity recreation, so folding or unfolding mid-thought keeps the draft.
@@ -261,11 +262,7 @@ internal fun JotCaptureBar(
                         },
                 )
             }
-            AnimatedVisibility(
-                visible = draft.isNotBlank(),
-                enter = scaleIn(tween(120), initialScale = 0.7f) + fadeIn(tween(120)),
-                exit = scaleOut(tween(90), targetScale = 0.7f) + fadeOut(tween(90)),
-            ) {
+            if (draft.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -290,6 +287,8 @@ internal fun JotCaptureBar(
                         )
                     }
                 }
+            } else if (trailingIdleAction != null) {
+                trailingIdleAction()
             }
             Box(Modifier.size(width = 4.dp, height = 1.dp))
         }

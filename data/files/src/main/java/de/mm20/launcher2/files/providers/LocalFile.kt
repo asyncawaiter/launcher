@@ -50,7 +50,8 @@ internal data class LocalFile(
     override val size: Long,
     override val isDirectory: Boolean,
     override val metaData: FileMetadata,
-    override val labelOverride: String? = null
+    override val labelOverride: String? = null,
+    override val dateModified: Long? = null,
 ) : File {
 
     override val label = path.substringAfterLast('/')

@@ -65,6 +65,7 @@ import de.mm20.launcher2.ui.component.SubmenuToolbarAction
 import de.mm20.launcher2.ui.component.Toolbar
 import de.mm20.launcher2.ui.component.ToolbarAction
 import de.mm20.launcher2.ui.ktx.toPixels
+import de.mm20.launcher2.ui.launcher.search.command.PanesBridge
 import de.mm20.launcher2.ui.launcher.search.common.SearchableItemVM
 import de.mm20.launcher2.ui.launcher.search.listItemViewModel
 import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
@@ -421,6 +422,17 @@ fun AppItem(
                             }
                         )
                     )
+
+                    val panesInstalled = remember { PanesBridge.isInstalled(context) }
+                    if (panesInstalled && !app.isPrivate && app.componentName.packageName != PanesBridge.PackageName) {
+                        toolbarActions.add(
+                            DefaultToolbarAction(
+                                label = stringResource(R.string.search_open_in_panes),
+                                icon = R.drawable.splitscreen_right_20px,
+                                action = { PanesBridge.openApp(context, app.componentName.packageName) }
+                            )
+                        )
+                    }
 
                     val sheetManager = LocalBottomSheetManager.current
                     if (!app.isPrivate) {

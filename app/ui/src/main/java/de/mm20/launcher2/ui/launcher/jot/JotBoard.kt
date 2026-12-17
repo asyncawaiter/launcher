@@ -63,6 +63,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun JotBoard(
     modifier: Modifier = Modifier,
+    showClock: Boolean = false,
+    onToggleShowClock: ((Boolean) -> Unit)? = null,
     onOpenClockApp: () -> Unit,
     onSwitchToClassicClock: () -> Unit,
     onScrollAtTopChanged: ((Boolean) -> Unit)? = null,
@@ -138,19 +140,23 @@ fun JotBoard(
             .fillMaxSize()
             .padding(horizontal = if (isUnfolded) 16.dp else 12.dp),
     ) {
-        JotBoardHeader(
-            nowMillis = nowMillis,
-            twentyFourHours = twentyFourHours,
-            large = isUnfolded,
-            nextAlert = model.nextAlert,
-            completedCount = model.completed.size,
-            showDone = showDone,
-            onOpenClockApp = onOpenClockApp,
-            onOpenNextAlert = { model.nextAlert?.let(controller::edit) },
-            onToggleShowDone = controller::toggleShowDone,
-            onClearDone = controller::clearDone,
-            onSwitchToClassicClock = onSwitchToClassicClock,
-        )
+        if (showClock) {
+            JotBoardHeader(
+                nowMillis = nowMillis,
+                twentyFourHours = twentyFourHours,
+                large = isUnfolded,
+                nextAlert = model.nextAlert,
+                completedCount = model.completed.size,
+                showDone = showDone,
+                showClock = true,
+                onToggleShowClock = onToggleShowClock,
+                onOpenClockApp = onOpenClockApp,
+                onOpenNextAlert = { model.nextAlert?.let(controller::edit) },
+                onToggleShowDone = controller::toggleShowDone,
+                onClearDone = controller::clearDone,
+                onSwitchToClassicClock = onSwitchToClassicClock,
+            )
+        }
 
         if (isUnfolded) {
             val timedRows = remember(model) { model.rows(JotColumn.Timed, showDone = false) }
@@ -207,6 +213,22 @@ fun JotBoard(
             twentyFourHours = twentyFourHours,
             onAdd = controller::add,
             onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
+            trailingIdleAction = if (!showClock) {
+                {
+                    JotBoardMenu(
+                        completedCount = model.completed.size,
+                        showDone = showDone,
+                        showClock = false,
+                        onToggleShowClock = onToggleShowClock,
+                        onToggleShowDone = controller::toggleShowDone,
+                        onClearDone = controller::clearDone,
+                        onOpenClockApp = onOpenClockApp,
+                        onSwitchToClassicClock = onSwitchToClassicClock,
+                    )
+                }
+            } else {
+                null
+            },
             modifier = Modifier.padding(bottom = 10.dp),
         )
     }

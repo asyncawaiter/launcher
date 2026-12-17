@@ -85,6 +85,13 @@ class ClockWidgetVM : ViewModel(), KoinComponent {
         uiSettings.setHomeScreenJotBoard(enabled)
     }
 
+    val showHomeClock = uiSettings.homeScreenClock
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
+
+    fun setShowHomeClock(enabled: Boolean) {
+        uiSettings.setHomeScreenClock(enabled)
+    }
+
     fun updateTime(time: Long) {
         partProviders.value.forEach { it.setTime(time) }
     }

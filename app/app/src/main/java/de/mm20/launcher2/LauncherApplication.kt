@@ -51,6 +51,7 @@ import de.mm20.launcher2.weather.weatherModule
 import kotlinx.coroutines.*
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
+import de.mm20.launcher2.ui.launcher.search.alerts.AlertHistoryRepository
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
 import kotlin.coroutines.CoroutineContext
@@ -116,6 +117,8 @@ class LauncherApplication : Application(), CoroutineScope, ImageLoaderFactory, C
                 )
             )
         }
+        // Alerts are remembered from the moment the launcher starts, not from the first search.
+        AlertHistoryRepository.start(this)
     }
 
     override fun newImageLoader(): ImageLoader {

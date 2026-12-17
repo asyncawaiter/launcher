@@ -1,7 +1,6 @@
 package de.mm20.launcher2.ui.settings.search
 
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,9 +44,7 @@ import de.mm20.launcher2.ktx.getApplicationIconOrNull
 import de.mm20.launcher2.plugin.PluginType
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.DismissableBottomSheet
-import de.mm20.launcher2.ui.component.SmallMessage
 import de.mm20.launcher2.ui.component.preferences.GuardedPreference
-import de.mm20.launcher2.ui.component.preferences.ListPreference
 import de.mm20.launcher2.ui.component.preferences.Preference
 import de.mm20.launcher2.ui.component.preferences.PreferenceCategory
 import de.mm20.launcher2.ui.component.preferences.PreferenceScreen
@@ -55,7 +52,6 @@ import de.mm20.launcher2.ui.component.preferences.PreferenceWithSwitch
 import de.mm20.launcher2.ui.component.preferences.SwitchPreference
 import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 import de.mm20.launcher2.ui.launcher.search.command.isPanesInstalled
-import de.mm20.launcher2.ui.launcher.search.filters.SearchFilters
 import de.mm20.launcher2.ui.locals.LocalBackStack
 import de.mm20.launcher2.ui.settings.apps.AppSearchSettingsRoute
 import de.mm20.launcher2.ui.settings.appshortcuts.AppShortcutsSettingsRoute
@@ -64,7 +60,6 @@ import de.mm20.launcher2.ui.settings.calendarsearch.CalendarSearchSettingsRoute
 import de.mm20.launcher2.ui.settings.contacts.ContactsSettingsRoute
 import de.mm20.launcher2.ui.settings.favorites.FavoritesSettingsRoute
 import de.mm20.launcher2.ui.settings.filesearch.FileSearchSettingsRoute
-import de.mm20.launcher2.ui.settings.filterbar.FilterBarSettingsRoute
 import de.mm20.launcher2.ui.settings.hiddenitems.HiddenItemsSettingsRoute
 import de.mm20.launcher2.ui.settings.locations.LocationsSettingsRoute
 import de.mm20.launcher2.ui.settings.searchactions.SearchActionsSettingsRoute
@@ -84,7 +79,6 @@ fun SearchSettingsScreen() {
 
     val backStack = LocalBackStack.current
 
-    var showFilterEditor by remember { mutableStateOf(false) }
     var showDispatchEditor by remember { mutableStateOf(false) }
 
     val plugins by viewModel.plugins.collectAsStateWithLifecycle(null)
@@ -114,10 +108,7 @@ fun SearchSettingsScreen() {
 
     val autoFocus by viewModel.autoFocus.collectAsStateWithLifecycle(null)
     val launchOnEnter by viewModel.launchOnEnter.collectAsStateWithLifecycle(null)
-    val reverseSearchResults by viewModel.reverseSearchResults.collectAsStateWithLifecycle(null)
-    val unfoldedTwoColumnSearch by viewModel.unfoldedTwoColumnSearch.collectAsStateWithLifecycle()
     val customDispatchTargets by viewModel.commandDeckDispatchTargets.collectAsStateWithLifecycle()
-    val filterBar by viewModel.filterBar.collectAsStateWithLifecycle(null)
 
     PreferenceScreen(title = stringResource(R.string.preference_screen_search)) {
         item {
@@ -363,42 +354,13 @@ fun SearchSettingsScreen() {
         item {
             PreferenceCategory {
                 Preference(
-                    title = stringResource(R.string.preference_default_filter),
-                    summary = stringResource(R.string.preference_default_filter_summary),
-                    icon = R.drawable.filter_alt_24px,
+                    title = stringResource(R.string.preference_command_deck_targets),
+                    summary = stringResource(R.string.preference_command_deck_targets_summary),
+                    icon = R.drawable.bolt_24px,
                     onClick = {
-                        showFilterEditor = true
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.preference_filter_bar),
-                    iconPadding = true,
-                    summary = stringResource(R.string.preference_filter_bar_summary),
-                    value = filterBar == true,
-                    onValueChanged = {
-                        viewModel.setFilterBar(it)
+                        showDispatchEditor = true
                     }
                 )
-                AnimatedVisibility(filterBar == true) {
-                    Preference(
-                        title = stringResource(R.string.preference_command_deck_targets),
-                        iconPadding = true,
-                        summary = stringResource(R.string.preference_command_deck_targets_summary),
-                        onClick = {
-                            showDispatchEditor = true
-                        }
-                    )
-                }
-                AnimatedVisibility(filterBar == true) {
-                    Preference(
-                        title = stringResource(R.string.preference_customize_filter_bar),
-                        iconPadding = true,
-                        summary = stringResource(R.string.preference_customize_filter_bar_summary),
-                        onClick = {
-                            backStack.add(FilterBarSettingsRoute)
-                        }
-                    )
-                }
             }
         }
         item {
@@ -422,58 +384,6 @@ fun SearchSettingsScreen() {
                     }
                 )
             }
-        }
-        item {
-            PreferenceCategory {
-                SwitchPreference(
-                    title = stringResource(R.string.preference_unfolded_two_column_search),
-                    summary = stringResource(R.string.preference_unfolded_two_column_search_summary),
-                    icon = R.drawable.splitscreen_right_20px,
-                    value = unfoldedTwoColumnSearch,
-                    onValueChanged = {
-                        viewModel.setUnfoldedTwoColumnSearch(it)
-                    },
-                )
-                ListPreference(
-                    title = stringResource(R.string.preference_layout_search_results),
-                    items = listOf(
-                        stringResource(R.string.search_results_order_top_down) to false,
-                        stringResource(R.string.search_results_order_bottom_up) to true,
-                    ),
-                    value = reverseSearchResults,
-                    onValueChanged = {
-                        if (it != null) viewModel.setReverseSearchResults(it)
-                    },
-                    icon = R.drawable.sort_24px
-                )
-            }
-        }
-    }
-
-    DismissableBottomSheet(
-        expanded = showFilterEditor,
-        onDismissRequest = { showFilterEditor = false }) {
-        val filters by viewModel.searchFilters.collectAsStateWithLifecycle()
-        Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .navigationBarsPadding()
-        ) {
-            AnimatedVisibility(filters.allowNetwork) {
-                SmallMessage(
-                    modifier = Modifier.padding(bottom = 16.dp),
-                    icon = R.drawable.warning_24px,
-                    text = stringResource(R.string.filter_settings_network_warning)
-                )
-            }
-            SearchFilters(
-                filters = filters,
-                onFiltersChange = {
-                    viewModel.setSearchFilters(it)
-                },
-                settings = true,
-            )
         }
     }
 

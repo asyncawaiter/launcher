@@ -1,7 +1,9 @@
 package de.mm20.launcher2.ui.launcher.jot
 
 import android.content.Context
+import android.os.UserManager
 import android.util.Log
+import androidx.core.content.getSystemService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,9 +68,13 @@ object JotBoardRepository {
     val tasks: StateFlow<List<JotTask>> = _tasks.asStateFlow()
 
     fun ensureLoaded(context: Context) {
+        JotArchive.ensureLoaded(context)
         if (loaded) return
         synchronized(lock) {
             if (loaded) return
+            // Before the first unlock the file is out of reach. Reading it as "no jots" would let
+            // the next save replace it, so wait for a later call instead.
+            if (!isStorageAvailable(context)) return
             val file = storageFile(context)
             val parsed = if (file.exists()) {
                 try {
@@ -125,7 +131,7 @@ object JotBoardRepository {
         } else {
             updated
         }
-        mutate(context) { current ->
+        mutate(context, touching = normalized.id) { current ->
             current.map { if (it.id == normalized.id) normalized else it }
         }
         JotAlarmScheduler.syncTaskAlarm(context, normalized)
@@ -133,9 +139,9 @@ object JotBoardRepository {
 
     fun toggleComplete(context: Context, taskId: String): JotTask? {
         var result: JotTask? = null
-        mutate(context) { current ->
+        mutate(context, touching = taskId) { current ->
             val now = System.currentTimeMillis()
-            val mapped = current.map { task ->
+            current.map { task ->
                 if (task.id == taskId) {
                     val toggled = if (task.isCompleted) {
                         task.copy(completedAt = null)
@@ -148,7 +154,6 @@ object JotBoardRepository {
                     task
                 }
             }
-            trimCompleted(mapped)
         }
         result?.let {
             JotAlarmScheduler.dismissNotification(context, it.id)
@@ -161,14 +166,13 @@ object JotBoardRepository {
         var result: JotTask? = null
         mutate(context) { current ->
             val now = System.currentTimeMillis()
-            val mapped = current.map { task ->
+            current.map { task ->
                 if (task.id == taskId && !task.isCompleted) {
                     task.copy(completedAt = now).also { result = it }
                 } else {
                     task
                 }
             }
-            trimCompleted(mapped)
         }
         JotAlarmScheduler.cancelTaskAlarm(context, taskId)
         JotAlarmScheduler.dismissNotification(context, taskId)
@@ -176,7 +180,7 @@ object JotBoardRepository {
     }
 
     fun togglePin(context: Context, taskId: String) {
-        mutate(context) { current ->
+        mutate(context, touching = taskId) { current ->
             current.map { if (it.id == taskId) it.copy(pinned = !it.pinned) else it }
         }
     }
@@ -210,7 +214,7 @@ object JotBoardRepository {
         val nextTrigger = targetTimeMillis
             ?: (System.currentTimeMillis() + (delayMinutes ?: 10) * 60_000L)
         var updatedTask: JotTask? = null
-        mutate(context) { current ->
+        mutate(context, touching = taskId) { current ->
             current.map { task ->
                 if (task.id == taskId) {
                     val tier = when {
@@ -236,7 +240,7 @@ object JotBoardRepository {
 
     fun deleteTask(context: Context, taskId: String): JotTask? {
         var removed: JotTask? = null
-        mutate(context) { current ->
+        mutate(context, touching = taskId) { current ->
             current.filter { task ->
                 if (task.id == taskId) {
                     removed = task
@@ -258,8 +262,10 @@ object JotBoardRepository {
         JotAlarmScheduler.syncTaskAlarm(context, task)
     }
 
+    /** Empties the board's Done list. The jots move to [JotArchive], where Search still finds them. */
     fun clearCompleted(context: Context) {
         mutate(context) { current ->
+            JotArchive.add(context, current.filter { it.isCompleted })
             current.filter { !it.isCompleted }
         }
     }
@@ -279,19 +285,37 @@ object JotBoardRepository {
         }
     }
 
-    private fun trimCompleted(tasks: List<JotTask>): List<JotTask> {
-        val active = tasks.filter { !it.isCompleted }
-        val completed = tasks
-            .filter { it.isCompleted }
+    /** Keeps the newest [MAX_COMPLETED_HISTORY] finished jots on the board and archives the rest. */
+    private fun trimCompleted(context: Context, tasks: List<JotTask>): List<JotTask> {
+        val completed = tasks.filter { it.isCompleted }
+        if (completed.size <= MAX_COMPLETED_HISTORY) return tasks
+        val overflow = completed
             .sortedByDescending { it.completedAt ?: 0L }
-            .take(MAX_COMPLETED_HISTORY)
-        return active + completed
+            .drop(MAX_COMPLETED_HISTORY)
+        JotArchive.add(context, overflow)
+        val archived = overflow.mapTo(HashSet()) { it.id }
+        return tasks.filterNot { it.id in archived }
     }
 
-    private fun mutate(context: Context, transform: (List<JotTask>) -> List<JotTask>) {
+    /**
+     * @param touching the jot the change is about. If it has left the board for the archive it is
+     * brought back first, so an old finished jot can be reopened, edited or deleted like any other.
+     */
+    private fun mutate(
+        context: Context,
+        touching: String? = null,
+        transform: (List<JotTask>) -> List<JotTask>,
+    ) {
         ensureLoaded(context)
         synchronized(lock) {
-            val next = transform(_tasks.value)
+            // Storage is out of reach: changing what is in memory now would be lost, or worse, saved
+            // over the real file later.
+            if (!loaded) return
+            var current = _tasks.value
+            if (touching != null && current.none { it.id == touching }) {
+                JotArchive.take(context, touching)?.let { current = current + it }
+            }
+            val next = trimCompleted(context, transform(current))
             _tasks.value = next
             persistLocked(context, next)
         }
@@ -314,4 +338,10 @@ object JotBoardRepository {
 
     private fun storageFile(context: Context): File =
         File(context.applicationContext.filesDir, FILE_NAME)
+
+    private fun isStorageAvailable(context: Context): Boolean = try {
+        context.applicationContext.getSystemService<UserManager>()?.isUserUnlocked != false
+    } catch (_: RuntimeException) {
+        false
+    }
 }

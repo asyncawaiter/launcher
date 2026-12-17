@@ -81,7 +81,8 @@ internal class CalendarRepositoryImpl(
                     excludeAllDayEvents = false,
                     excludeCalendars = excludedCalendars.toList(),
                     providers = providers,
-                    intervalStart = now,
+                    // Past events stay findable; the ranker still puts upcoming ones first.
+                    intervalStart = now - 90.days.inWholeMilliseconds,
                     intervalEnd = now + 730.days.inWholeMilliseconds,
                     allowNetwork = allowNetwork,
                 )

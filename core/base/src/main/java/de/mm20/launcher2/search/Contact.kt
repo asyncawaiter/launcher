@@ -18,6 +18,10 @@ interface Contact : SavableSearchable {
     val postalAddresses: List<PostalAddress>
     val customActions: List<CustomContactAction>
 
+    /** Company and job title, if the contact has them. */
+    val organization: String?
+        get() = null
+
     override val label: String
         get() = name
 

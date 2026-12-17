@@ -38,9 +38,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imeAnimationSource
-import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -63,7 +60,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -115,7 +111,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
 import de.mm20.launcher2.preferences.SearchBarStyle
-import de.mm20.launcher2.searchactions.actions.SearchAction
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.animation.FixedDurationScale
 import de.mm20.launcher2.ui.component.SearchBarLevel
@@ -130,9 +125,7 @@ import de.mm20.launcher2.ui.launcher.scaffold.animation.ZoomInScaffoldAnimationC
 import de.mm20.launcher2.ui.launcher.scaffold.components.ScaffoldComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.SearchComponent
 import de.mm20.launcher2.ui.launcher.search.SearchVM
-import de.mm20.launcher2.ui.launcher.search.command.CommandScope
-import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertEngine
-import de.mm20.launcher2.ui.launcher.search.filters.KeyboardFilterBar
+import de.mm20.launcher2.ui.launcher.search.deck.SearchDeck
 import de.mm20.launcher2.ui.launcher.searchbar.LauncherSearchBar
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
@@ -1034,12 +1027,6 @@ internal fun LauncherScaffold(
         .let { if (config.showNavBar) it.union(WindowInsets.navigationBars) else it }
 
     val searchVM = viewModel<SearchVM>()
-    val searchActions = searchVM.searchActionResults
-    val highlightedResult by searchVM.bestMatch
-    val filters by searchVM.filters
-    val filterBar by searchVM.filterBar.collectAsState(false)
-    val filterBarItems by searchVM.filterBarItems.collectAsState(emptyList())
-    val launchOnEnter by searchVM.launchOnEnter.collectAsState(false)
 
     val hazeState = rememberHazeState()
 
@@ -1119,46 +1106,32 @@ internal fun LauncherScaffold(
         }
 
         val isUnfolded = LocalIsUnfolded.current
-        val effectiveSearchActions = if (filterBar) emptyList() else searchActions
         val baseSearchBarHeight = if (isUnfolded) 72.dp else 68.dp
         val searchBarHeight by animateDpAsState(
-            if (state.isSearchBarHidden) 0.dp
-            else if (effectiveSearchActions.isEmpty()) baseSearchBarHeight
-            else baseSearchBarHeight + 48.dp
+            if (state.isSearchBarHidden) 0.dp else baseSearchBarHeight
         )
 
-        val activeScope by searchVM.activeScope
-        val searchQuery by searchVM.searchQuery
-        val rawNotifications by searchVM.activeNotifications.collectAsState(emptyList())
-        val currentFilters by searchVM.filters
-        val unfoldedTwoColumnSearch by searchVM.unfoldedTwoColumnSearch.collectAsState(true)
-        val isImeVisible = WindowInsets.isImeVisible
-        val isSearchPageOpen =
-            (state.currentProgress == 1f && state.currentComponent is SearchComponent ||
-                    state.currentProgress == 0f && config.homeComponent is SearchComponent)
-
-        val isFilterBarVisible =
-            isSearchPageOpen && filterBar && (isUnfolded || isImeVisible || activeScope != CommandScope.All)
-
-        val imeCurrent = WindowInsets.ime.getBottom(LocalDensity.current).toFloat()
-        val imeSource = WindowInsets.imeAnimationSource.getBottom(LocalDensity.current).toFloat()
-        val imeTarget = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current).toFloat()
-        val imeDenom = (imeSource - imeTarget).absoluteValue.coerceAtLeast(imeCurrent)
-        val imeProgress = if (imeDenom > 0f) {
-            (imeCurrent / imeDenom).coerceIn(0f, 1f)
-        } else {
-            0f
+        // How far Search is open: 0 on any other page, 1 once Search is the page on screen. Inside
+        // Search the deck owns the search field, so the home search bar fades out as this rises
+        // and the deck slides in. The two are never on screen at full strength together.
+        val searchProgress = {
+            when {
+                config.homeComponent is SearchComponent -> 1f - state.currentProgress
+                state.currentComponent is SearchComponent -> state.currentProgress
+                else -> 0f
+            }.coerceIn(0f, 1f)
         }
-        val deckProgress = if ((isUnfolded || activeScope != CommandScope.All) && !isImeVisible) 1f else imeProgress
+        val isDeckShown by remember(state, config) { derivedStateOf { searchProgress() > 0f } }
+        val isHomeSearchBarShown by remember(state, config) { derivedStateOf { searchProgress() < 1f } }
+
         var deckMeasuredHeightPx by remember { mutableIntStateOf(0) }
-        val fallbackDeckHeight = if (searchQuery.isNotBlank()) 126.dp else 68.dp
-        val deckTargetHeight = if (deckMeasuredHeightPx > 0) {
-            with(LocalDensity.current) { deckMeasuredHeightPx.toDp() }
+        val deckHeight = if (deckMeasuredHeightPx > 0) {
+            with(density) { deckMeasuredHeightPx.toDp() }
+        } else if (isUnfolded) {
+            186.dp
         } else {
-            fallbackDeckHeight
+            218.dp
         }
-
-        val filterBarHeight by animateDpAsState(if (isFilterBarVisible) deckProgress * deckTargetHeight else 0.dp)
 
         LaunchedEffect(state) {
             config.homeComponent.onPreActivate(state)
@@ -1361,8 +1334,11 @@ internal fun LauncherScaffold(
                 bottom = if (config.searchBarPosition == SearchBarPosition.Bottom) searchBarHeight + 8.dp else 8.dp
             )
 
-            val filterBarInsets = WindowInsets(
-                bottom = filterBarHeight
+            // Inside Search the field sits in the deck at the bottom, whatever the home search
+            // bar's position, so results only keep clear of the deck.
+            val deckInsets = WindowInsets(
+                top = 8.dp,
+                bottom = deckHeight,
             )
 
             val systemGestureBottomInset =
@@ -1414,9 +1390,11 @@ internal fun LauncherScaffold(
                     insets = systemBarInsets
                         .let { if (config.homeComponent.hasIme) it.union(WindowInsets.ime) else it }
                         .let {
-                            if (config.searchBarStyle == SearchBarStyle.Hidden) it else it.add(
-                                searchBarInsets
-                            )
+                            when {
+                                config.homeComponent is SearchComponent -> it.add(deckInsets)
+                                config.searchBarStyle == SearchBarStyle.Hidden -> it
+                                else -> it.add(searchBarInsets)
+                            }
                         }
                         .asPaddingValues(),
                     state
@@ -1430,114 +1408,72 @@ internal fun LauncherScaffold(
                     .fillMaxSize(),
                 insets = systemBarInsets
                     .let { if (state.currentComponent?.hasIme == true) it.union(WindowInsets.ime) else it }
-                    .add(searchBarInsets).add(filterBarInsets)
+                    .add(if (state.currentComponent is SearchComponent) deckInsets else searchBarInsets)
                     .asPaddingValues(),
             )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .searchBarAnimation(
-                        state,
-                        config,
-                        systemBarInsets
-                            .union(WindowInsets.ime)
-                            .add(filterBarInsets)
-                            .asPaddingValues()
-                    )
-            ) {
-                val isUnfolded = LocalIsUnfolded.current
-                val foldableSettings = LocalFoldableSettings.current
-                val searchBarMaxWidth = if (isUnfolded && foldableSettings.separateLayout) {
-                    if (foldableSettings.unfoldedContentMaxWidth > 0) {
-                        foldableSettings.unfoldedContentMaxWidth.dp
-                    } else {
-                        Dp.Infinity
-                    }
-                } else {
-                    916.dp
-                }
-                LauncherSearchBar(
-                    modifier = Modifier
-                        .widthIn(max = searchBarMaxWidth)
-                        .align(
-                            if (config.searchBarPosition == SearchBarPosition.Top) Alignment.TopCenter
-                            else Alignment.BottomCenter
-                        ),
-                    searchBarOffset = { state.currentSearchBarOffset.roundToInt() },
-                    style = config.searchBarStyle,
-                    focused = state.isSearchBarFocused,
-                    actions = effectiveSearchActions,
-                    level = { state.searchBarLevel },
-                    bottomSearchBar = config.searchBarPosition == SearchBarPosition.Bottom,
-                    showStockFilterButton = !filterBar,
-                    onFocusChange = {
-                        if (it) {
-                            scope.launch { state.onSearchBarTap() }
-                        }
-                        state.isSearchBarFocused = it
-                    },
-                    onKeyboardActionGo = if (launchOnEnter) {
-                        { searchVM.launchBestMatchOrAction(activity) }
-                    } else null,
-                    highlightedAction = highlightedResult as? SearchAction,
-                    darkColors = config.darkSearchBar,
-                    isSearchOpen = state.currentComponent is SearchComponent && state.isSettledOnSecondaryPage ||
-                            config.homeComponent is SearchComponent && !state.isSettledOnSecondaryPage,
-                )
-            }
-            if (isFilterBarVisible) {
-                val customDispatchIds by searchVM.commandDeckDispatchTargets.collectAsState(emptyList())
-                val allAlerts = remember(rawNotifications) {
-                    NotificationAlertEngine.buildAllItems(rawNotifications, activity)
-                }
-                val alertCount = remember(allAlerts, searchQuery) {
-                    NotificationAlertEngine.filterItems(allAlerts, searchQuery).size
-                }
-                val appsCount = searchVM.appResults.size + searchVM.appShortcutResults.size
-                val peopleCount = searchVM.contactResults.size
-                val calCount = searchVM.calendarResults.size
-                val filesCount = searchVM.fileResults.size
-                val settingsCount = searchVM.systemSettingResults.size
-                val scopeCounts = remember(appsCount, peopleCount, calCount, filesCount, settingsCount, alertCount) {
-                    mapOf(
-                        CommandScope.Apps to appsCount,
-                        CommandScope.People to peopleCount,
-                        CommandScope.Calendar to calCount,
-                        CommandScope.Files to filesCount,
-                        CommandScope.Settings to settingsCount,
-                        CommandScope.Alerts to alertCount,
-                    )
-                }
+            if (isHomeSearchBarShown) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .offset(y = (1f - deckProgress) * deckTargetHeight)
-                        .alpha(deckProgress),
+                        .graphicsLayer { alpha = 1f - searchProgress() }
+                        .searchBarAnimation(
+                            state,
+                            config,
+                            systemBarInsets
+                                .union(WindowInsets.ime)
+                                .asPaddingValues()
+                        )
+                ) {
+                    val foldableSettings = LocalFoldableSettings.current
+                    val searchBarMaxWidth = if (isUnfolded && foldableSettings.separateLayout) {
+                        if (foldableSettings.unfoldedContentMaxWidth > 0) {
+                            foldableSettings.unfoldedContentMaxWidth.dp
+                        } else {
+                            Dp.Infinity
+                        }
+                    } else {
+                        916.dp
+                    }
+                    LauncherSearchBar(
+                        modifier = Modifier
+                            .widthIn(max = searchBarMaxWidth)
+                            .align(
+                                if (config.searchBarPosition == SearchBarPosition.Top) Alignment.TopCenter
+                                else Alignment.BottomCenter
+                            ),
+                        searchBarOffset = { state.currentSearchBarOffset.roundToInt() },
+                        style = config.searchBarStyle,
+                        level = { state.searchBarLevel },
+                        bottomSearchBar = config.searchBarPosition == SearchBarPosition.Bottom,
+                        onFocus = {
+                            // Typing happens in the deck. Open Search and hand the focus over.
+                            scope.launch { state.onSearchBarTap() }
+                            state.isSearchBarFocused = true
+                        },
+                        darkColors = config.darkSearchBar,
+                    )
+                }
+            }
+            if (isDeckShown) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val progress = searchProgress()
+                            alpha = progress
+                            translationY = (1f - progress) * deckHeight.toPx()
+                        },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
-                    KeyboardFilterBar(
-                        query = searchQuery,
-                        activeScope = activeScope,
-                        scopeCounts = scopeCounts,
-                        filters = currentFilters,
-                        isUsingCustomFilters = searchVM.isUsingCustomFilters(),
-                        unfoldedTwoColumnSearch = unfoldedTwoColumnSearch,
-                        customDispatchTargetIds = customDispatchIds,
-                        onScopeSelected = { nextScope ->
-                            searchVM.setScope(nextScope, activity)
-                        },
-                        onToggleOnline = { searchVM.toggleOnlineResults() },
-                        onToggleHidden = { searchVM.toggleHiddenItems() },
-                        onToggleTwoColumn = {
-                            searchVM.setUnfoldedTwoColumnSearch(!unfoldedTwoColumnSearch)
-                        },
-                        onFiltersChange = { nextFilters ->
-                            searchVM.applyCustomFilters(nextFilters)
-                        },
-                        onResetFilters = { searchVM.resetFilters() },
-                        onContentHeightChange = { heightPx ->
-                            deckMeasuredHeightPx = heightPx
+                    SearchDeck(
+                        focused = state.isSearchBarFocused,
+                        onFocused = { state.isSearchBarFocused = true },
+                        onHeightChange = { deckMeasuredHeightPx = it },
+                        onDismiss = {
+                            if (state.isSettledOnSecondaryPage) {
+                                scope.launch { state.navigateBack(fast = true) }
+                            }
                         },
                     )
                 }

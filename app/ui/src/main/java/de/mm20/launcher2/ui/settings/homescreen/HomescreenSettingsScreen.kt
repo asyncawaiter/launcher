@@ -73,6 +73,7 @@ fun HomescreenSettingsScreen() {
     val dockRows by viewModel.dockRows.collectAsStateWithLifecycle(1)
     val homeScreenGoogleBar by viewModel.homeScreenGoogleBar.collectAsStateWithLifecycle(true)
     val homeScreenJotBoard by viewModel.homeScreenJotBoard.collectAsStateWithLifecycle(true)
+    val homeScreenClock by viewModel.homeScreenClock.collectAsStateWithLifecycle(false)
     var showConfigureDockSheet by remember { mutableStateOf(false) }
     val fixedRotation by viewModel.fixedRotation.collectAsStateWithLifecycle(null)
     val widgetsOnHomeScreen by viewModel.widgetsOnHomeScreen.collectAsStateWithLifecycle(null)
@@ -108,13 +109,23 @@ fun HomescreenSettingsScreen() {
             PreferenceCategory(
                 title = stringResource(id = R.string.preference_category_widgets)
             ) {
-                Preference(
-                    title = stringResource(R.string.preference_screen_clockwidget),
-                    summary = stringResource(R.string.preference_screen_clockwidget_summary),
-                    onClick = {
-                        viewModel.showClockWidgetSheet = true
-                    }
+                SwitchPreference(
+                    title = "Home screen clock",
+                    summary = "Show clock, date, and alarm/status header at the top of the home screen",
+                    value = homeScreenClock,
+                    onValueChanged = {
+                        viewModel.setHomeScreenClock(it)
+                    },
                 )
+                AnimatedVisibility(homeScreenClock) {
+                    Preference(
+                        title = stringResource(R.string.preference_screen_clockwidget),
+                        summary = stringResource(R.string.preference_screen_clockwidget_summary),
+                        onClick = {
+                            viewModel.showClockWidgetSheet = true
+                        }
+                    )
+                }
                 SwitchPreference(
                     title = stringResource(R.string.preference_clockwidget_favorites_part),
                     summary = stringResource(R.string.preference_clockwidget_favorites_part_summary),

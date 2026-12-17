@@ -159,7 +159,6 @@ abstract class SharedLauncherActivity(
                         val hideStatus by viewModel.hideStatusBar.collectAsState()
                         val hideNav by viewModel.hideNavBar.collectAsState()
                         val bottomSearchBar by viewModel.bottomSearchBar.collectAsState()
-                        val reverseSearchResults by viewModel.reverseSearchResults.collectAsState()
                         val fixedSearchBar by viewModel.fixedSearchBar.collectAsState()
                         val gestures by viewModel.gestureState.collectAsState()
                         val searchBarStyle by viewModel.searchBarStyle.collectAsState()
@@ -253,7 +252,6 @@ abstract class SharedLauncherActivity(
 
                             val config = remember(
                                 mode,
-                                reverseSearchResults,
                                 bottomSearchBar,
                                 fixedSearchBar,
                                 gestures,
@@ -271,7 +269,7 @@ abstract class SharedLauncherActivity(
                             ) {
                                 if (mode == LauncherActivityMode.Assistant) {
                                     val searchComponent = SearchComponent(
-                                        reverse = reverseSearchResults,
+                                        reverse = true,
                                         openKeyboard = searchBarAutofocus,
                                     )
                                     val dismissComponent =
@@ -295,7 +293,7 @@ abstract class SharedLauncherActivity(
                                     )
                                 } else {
                                     val searchComponent = SearchComponent(
-                                        reverse = reverseSearchResults,
+                                        reverse = true,
                                         openKeyboard = searchBarAutofocus,
                                     )
 

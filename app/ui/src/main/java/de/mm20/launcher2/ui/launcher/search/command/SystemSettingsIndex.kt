@@ -3,13 +3,29 @@ package de.mm20.launcher2.ui.launcher.search.command
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 import de.mm20.launcher2.ktx.tryStartActivity
-import de.mm20.launcher2.search.ResultScore
 import de.mm20.launcher2.ui.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * A screen or a single row of Android Settings.
+ *
+ * @param actions intent actions that open it, deepest screen first. Later actions are parent
+ * screens, used when the device does not have the deeper one.
+ * @param component an exported activity that opens it directly, tried before [actions].
+ * @param within set when the entry is a row inside a screen and there is no way to open the row
+ * itself: the name of the screen that opens instead.
+ * @param highlightKey the row's preference key. Settings highlights it on some devices; nothing
+ * in the UI promises that it will.
+ * @param toggle the switch this entry stands for, if Search can flip it without leaving.
+ * @param packageName set when the entry is a page of one app's settings.
+ */
 data class SystemSettingEntry(
     val id: String,
     val title: String,
@@ -21,49 +37,70 @@ data class SystemSettingEntry(
     val component: Pair<String, String>? = null,
     val highlightKey: String? = null,
     val quickPin: Boolean = false,
+    val within: String? = null,
+    val toggle: SystemToggle? = null,
+    val packageName: String? = null,
 ) {
+    /** Opens the screen. Returns false if the device has nothing to open for it. */
     fun launch(context: Context): Boolean {
-        val pm = context.packageManager
+        val target = SystemSettingsIndex.resolve(context, this).intent
+        if (target != null && context.tryStartActivity(Intent(target))) return true
+        if (actions.isEmpty() && component == null) return false
+        return context.tryStartActivity(
+            Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
 
-        fun Intent.applyDeepLinkExtras(): Intent {
+    /**
+     * What tapping the entry does: flips its switch if that is possible right now, and otherwise
+     * opens its screen.
+     */
+    fun run(context: Context) {
+        val toggle = toggle
+        if (toggle != null && SystemToggleEngine.flip(context, toggle) != null) return
+        if (!launch(context) && toggle != null) {
+            (SystemToggleEngine.status(context, toggle) as? ToggleStatus.NeedsAccess)
+                ?.let { context.tryStartActivity(it.grant) }
+        }
+    }
+
+    internal fun candidateIntents(): List<Intent> {
+        fun Intent.withExtras(): Intent {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             if (highlightKey != null) {
                 putExtra(":settings:fragment_args_key", highlightKey)
                 putExtra(
                     ":settings:show_fragment_args",
-                    Bundle().apply {
-                        putString(":settings:fragment_args_key", highlightKey)
-                    },
+                    Bundle().apply { putString(":settings:fragment_args_key", highlightKey) },
                 )
+            }
+            if (packageName != null) {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                if (action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) {
+                    data = Uri.fromParts("package", packageName, null)
+                }
             }
             return this
         }
-
-        // 1. Direct exported sub-activity component when available (e.g., Motion Smoothness / 120Hz)
-        if (component != null) {
-            val compIntent = Intent(Intent.ACTION_MAIN).apply {
-                component = ComponentName(this@SystemSettingEntry.component.first, this@SystemSettingEntry.component.second)
-                applyDeepLinkExtras()
+        return buildList {
+            component?.let { (pkg, cls) ->
+                add(Intent(Intent.ACTION_MAIN).setComponent(ComponentName(pkg, cls)).withExtras())
             }
-            if (compIntent.resolveActivity(pm) != null && context.tryStartActivity(compIntent)) {
-                return true
-            }
+            actions.forEach { add(Intent(it).withExtras()) }
         }
-
-        // 2. Deepest verified Android / Samsung One UI sub-screen action chain
-        for (act in actions) {
-            val intent = Intent(act).applyDeepLinkExtras()
-            if (intent.resolveActivity(pm) != null && context.tryStartActivity(intent)) {
-                return true
-            }
-        }
-
-        // 3. Last-resort fallback to main Settings
-        return context.tryStartActivity(
-            Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
     }
 }
+
+/**
+ * Where a [SystemSettingEntry] really leads on this device.
+ *
+ * @param intent null if nothing on the device opens it.
+ * @param exact false if only a parent screen could be found.
+ */
+data class SettingResolution(
+    val intent: Intent?,
+    val exact: Boolean,
+)
 
 object SystemSettingsIndex {
     val entries: List<SystemSettingEntry> = listOf(
@@ -74,7 +111,7 @@ object SystemSettingsIndex {
             category = "Connections",
             subtitle = "Connect & manage Wi-Fi networks",
             aliases = listOf("wifi", "wlan", "internet", "network"),
-            actions = listOf(Settings.ACTION_WIFI_SETTINGS),
+            actions = listOf(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS),
             iconRes = R.drawable.public_24px,
             quickPin = true,
         ),
@@ -115,11 +152,13 @@ object SystemSettingsIndex {
             id = "private_dns",
             title = "Private DNS",
             category = "Connections · More",
-            subtitle = "Auto-scrolls to Private DNS row",
+            subtitle = "Encrypted DNS provider",
             aliases = listOf("dns", "private dns", "adguard", "cloudflare", "nextdns"),
             actions = listOf(Settings.ACTION_WIRELESS_SETTINGS),
             highlightKey = "private_dns_settings",
+            within = "Network settings",
             iconRes = R.drawable.lock_24px,
+            toggle = SystemToggle.PrivateDns,
         ),
         SystemSettingEntry(
             id = "bluetooth",
@@ -284,6 +323,7 @@ object SystemSettingsIndex {
             highlightKey = "refresh_rate",
             iconRes = R.drawable.light_mode_24px,
             quickPin = true,
+            toggle = SystemToggle.HighRefreshRate,
         ),
         SystemSettingEntry(
             id = "dark_mode",
@@ -358,6 +398,7 @@ object SystemSettingsIndex {
             aliases = listOf("rotate", "auto rotate", "rotation", "landscape", "portrait"),
             actions = listOf("android.settings.AUTO_ROTATE_SETTINGS", Settings.ACTION_DISPLAY_SETTINGS),
             iconRes = R.drawable.light_mode_24px,
+            toggle = SystemToggle.AutoRotate,
         ),
         SystemSettingEntry(
             id = "display",
@@ -369,56 +410,62 @@ object SystemSettingsIndex {
             iconRes = R.drawable.light_mode_24px,
         ),
 
-        // ─── Developer Options (auto-scrolls & pulse-highlights exact row!) ────
+        // ─── Rows inside Developer options ────────────────────────────────────
         SystemSettingEntry(
             id = "wireless_debugging",
             title = "Wireless Debugging",
-            category = "Developer · Auto-scroll",
+            category = "Developer",
             subtitle = "ADB over Wi-Fi pairing & port",
             aliases = listOf("wd", "wireless debugging", "wireless adb", "adb wifi", "wifi adb", "pair adb"),
             actions = listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
             highlightKey = "toggle_adb_wireless",
+            within = "Developer options",
             iconRes = R.drawable.terminal_24px,
             quickPin = true,
+            toggle = SystemToggle.WirelessDebugging,
         ),
         SystemSettingEntry(
             id = "usb_debugging",
             title = "USB Debugging",
-            category = "Developer · Auto-scroll",
-            subtitle = "Scrolls directly to USB debugging toggle",
+            category = "Developer",
+            subtitle = "ADB over USB",
             aliases = listOf("adb", "usb debugging", "usb debug", "debug"),
             actions = listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
             highlightKey = "enable_adb",
+            within = "Developer options",
             iconRes = R.drawable.terminal_24px,
         ),
         SystemSettingEntry(
             id = "minimum_width",
             title = "Minimum Width (DPI)",
-            category = "Developer · Auto-scroll",
-            subtitle = "Scrolls directly to smallest width dp",
+            category = "Developer",
+            subtitle = "Smallest width in dp",
             aliases = listOf("dpi", "minimum width", "smallest width", "dp"),
             actions = listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
             highlightKey = "smallest_width",
+            within = "Developer options",
             iconRes = R.drawable.terminal_24px,
         ),
         SystemSettingEntry(
             id = "animation_scale",
             title = "Animation Scale",
-            category = "Developer · Auto-scroll",
+            category = "Developer",
             subtitle = "Window & transition animation speed (0.5x)",
             aliases = listOf("animation", "animation scale", "transition scale", "0.5x", "faster"),
             actions = listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
             highlightKey = "window_animation_scale",
+            within = "Developer options",
             iconRes = R.drawable.terminal_24px,
         ),
         SystemSettingEntry(
             id = "show_refresh_rate",
             title = "Show Refresh Rate Overlay",
-            category = "Developer · Auto-scroll",
+            category = "Developer",
             subtitle = "Live Hz FPS counter overlay",
             aliases = listOf("fps", "show refresh rate", "hz overlay"),
             actions = listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
             highlightKey = "show_refresh_rate",
+            within = "Developer options",
             iconRes = R.drawable.terminal_24px,
         ),
         SystemSettingEntry(
@@ -460,6 +507,7 @@ object SystemSettingsIndex {
             actions = listOf("android.settings.ZEN_MODE_SETTINGS", Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS),
             iconRes = R.drawable.notifications_24px,
             quickPin = true,
+            toggle = SystemToggle.DoNotDisturb,
         ),
         SystemSettingEntry(
             id = "notif_listener",
@@ -748,6 +796,43 @@ object SystemSettingsIndex {
             actions = listOf(Settings.ACTION_DEVICE_INFO_SETTINGS),
             iconRes = R.drawable.info_24px,
         ),
+        // ─── Switches with no screen of their own, or a better one ────────────
+        SystemSettingEntry(
+            id = "flashlight",
+            title = "Flashlight",
+            category = "Quick toggle",
+            subtitle = "Turn the torch on or off",
+            aliases = listOf("flashlight", "torch", "flash", "light", "lamp"),
+            actions = emptyList(),
+            iconRes = R.drawable.flashlight_on_24px,
+            quickPin = true,
+            toggle = SystemToggle.Flashlight,
+        ),
+        SystemSettingEntry(
+            id = "mute_ringer",
+            title = "Mute Ringer",
+            category = "Quick toggle",
+            subtitle = "Silence or restore the ringer",
+            aliases = listOf("mute", "unmute", "ringer", "silent", "vibrate", "ring", "sound off"),
+            actions = listOf(Settings.ACTION_SOUND_SETTINGS),
+            iconRes = R.drawable.volume_off_24px,
+            quickPin = true,
+            toggle = SystemToggle.RingerMute,
+        ),
+        SystemSettingEntry(
+            id = "always_on_display",
+            title = "Always On Display",
+            category = "Lock Screen",
+            subtitle = "Clock and notifications while the screen is off",
+            aliases = listOf("aod", "always on display", "always on", "ambient display"),
+            actions = listOf(
+                "com.samsung.settings.ALWAYS_ON_DISPLAY_SETTINGS",
+                "android.settings.LOCK_SCREEN_SETTINGS",
+                Settings.ACTION_DISPLAY_SETTINGS,
+            ),
+            iconRes = R.drawable.lock_24px,
+            toggle = SystemToggle.AlwaysOnDisplay,
+        ),
         SystemSettingEntry(
             id = "all_settings",
             title = "System Settings",
@@ -759,21 +844,102 @@ object SystemSettingsIndex {
         ),
     )
 
-    fun quickSettings(): List<SystemSettingEntry> = entries.filter { it.quickPin }
+    private val resolutions = ConcurrentHashMap<String, SettingResolution>()
 
-    fun search(query: String): List<SystemSettingEntry> {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) return quickSettings()
-        return entries
-            .mapNotNull { entry ->
-                val score = ResultScore.from(
-                    query = q,
-                    primaryFields = listOf(entry.title.lowercase()) + entry.aliases,
-                    secondaryFields = listOf(entry.category.lowercase(), entry.subtitle.lowercase()),
-                )
-                if (score.score >= 0.8f) entry to score.score else null
-            }
-            .sortedByDescending { it.second }
-            .map { it.first }
+    @Volatile
+    private var available: List<SystemSettingEntry>? = null
+
+    @Volatile
+    private var discovered: List<SystemSettingEntry>? = null
+
+    /**
+     * Finds what [entry] opens on this device. Resolved once per entry and remembered: the set of
+     * Settings screens does not change while the launcher is running.
+     */
+    fun resolve(context: Context, entry: SystemSettingEntry): SettingResolution {
+        // Pages of an app's settings are built per query, so remembering them would only leak.
+        if (entry.packageName != null) return resolveNow(context, entry)
+        return resolutions.getOrPut(entry.id) { resolveNow(context, entry) }
     }
+
+    private fun resolveNow(context: Context, entry: SystemSettingEntry): SettingResolution {
+        val pm = context.packageManager
+        val candidates = entry.candidateIntents()
+        val index = candidates.indexOfFirst { it.resolveActivity(pm) != null }
+        return SettingResolution(
+            intent = candidates.getOrNull(index),
+            exact = index == 0,
+        )
+    }
+
+    /** The entries that open or switch something on this device, the hand-written ones first. */
+    fun available(context: Context): List<SystemSettingEntry> {
+        available?.let { return it }
+        val appContext = context.applicationContext
+        val known = entries.filter { entry ->
+            val toggle = entry.toggle
+            resolve(appContext, entry).intent != null ||
+                    (toggle != null && SystemToggleEngine.status(appContext, toggle) != ToggleStatus.Unavailable)
+        }
+        return (known + discovered.orEmpty()).also { available = it }
+    }
+
+    /**
+     * Adds every screen the Settings app exports that is not already listed. Looks once, off the
+     * main thread. Returns true if anything was added.
+     */
+    suspend fun discover(context: Context): Boolean {
+        if (discovered != null) return false
+        val found = withContext(Dispatchers.IO) {
+            SettingsDiscovery.discover(context.applicationContext, entries)
+        }
+        discovered = found
+        available = null
+        return found.isNotEmpty()
+    }
+
+    /** The page of an app's settings that [match] asks for. */
+    fun appEntry(match: AppVerbMatch, rank: Int): SystemSettingEntry {
+        val verb = match.verb
+        return SystemSettingEntry(
+            id = "app:$rank:${match.app.packageName}:${verb.name}",
+            title = "${match.app.label} · ${verb.label}",
+            category = "App settings",
+            subtitle = match.app.packageName,
+            aliases = emptyList(),
+            actions = when (verb) {
+                AppSettingsVerb.Notifications -> listOf(
+                    Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                )
+
+                else -> listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            },
+            iconRes = when (verb) {
+                AppSettingsVerb.Notifications -> R.drawable.notifications_24px
+                AppSettingsVerb.Permissions -> R.drawable.lock_24px
+                AppSettingsVerb.Storage -> R.drawable.folder_24px
+                AppSettingsVerb.Battery -> R.drawable.battery_full_24px
+                AppSettingsVerb.Info -> R.drawable.info_24px
+            },
+            within = "App info".takeUnless { verb.opensExactPage },
+            packageName = match.app.packageName,
+        )
+    }
+
+    /**
+     * What to tell the user when [entry] does not open exactly what its title says, or null if it
+     * does.
+     */
+    fun destinationNote(context: Context, entry: SystemSettingEntry): String? {
+        return when {
+            entry.within != null -> "In ${entry.within}"
+            entry.actions.isEmpty() && entry.component == null -> null
+            !resolve(context, entry).exact -> "Opens the closest screen"
+            else -> null
+        }
+    }
+
+    fun quickSettings(context: Context): List<SystemSettingEntry> =
+        available(context).filter { it.quickPin }
 }

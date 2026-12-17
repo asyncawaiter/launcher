@@ -54,6 +54,8 @@ internal fun JotBoardHeader(
     nextAlert: JotTask?,
     completedCount: Int,
     showDone: Boolean,
+    showClock: Boolean = true,
+    onToggleShowClock: ((Boolean) -> Unit)? = null,
     onOpenClockApp: () -> Unit,
     onOpenNextAlert: () -> Unit,
     onToggleShowDone: () -> Unit,
@@ -130,6 +132,8 @@ internal fun JotBoardHeader(
             JotBoardMenu(
                 completedCount = completedCount,
                 showDone = showDone,
+                showClock = showClock,
+                onToggleShowClock = onToggleShowClock,
                 onToggleShowDone = onToggleShowDone,
                 onClearDone = onClearDone,
                 onOpenClockApp = onOpenClockApp,
@@ -173,9 +177,11 @@ private fun NextAlertPill(
 }
 
 @Composable
-private fun JotBoardMenu(
+internal fun JotBoardMenu(
     completedCount: Int,
     showDone: Boolean,
+    showClock: Boolean = false,
+    onToggleShowClock: ((Boolean) -> Unit)? = null,
     onToggleShowDone: () -> Unit,
     onClearDone: () -> Unit,
     onOpenClockApp: () -> Unit,
@@ -186,7 +192,7 @@ private fun JotBoardMenu(
         JotIconButton(
             icon = R.drawable.more_vert_24px,
             contentDescription = "Jot board options",
-            tint = JotColors.Ink.copy(alpha = 0.90f),
+            tint = JotColors.Ink.copy(alpha = 0.78f),
             onClick = { expanded = true },
         )
         DropdownMenu(
@@ -209,6 +215,15 @@ private fun JotBoardMenu(
                     },
                 )
             }
+            if (onToggleShowClock != null) {
+                DropdownMenuItem(
+                    text = { Text(if (showClock) "Hide clock" else "Show clock") },
+                    onClick = {
+                        expanded = false
+                        onToggleShowClock(!showClock)
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Open Clock & Alarms") },
                 onClick = {
@@ -217,7 +232,7 @@ private fun JotBoardMenu(
                 },
             )
             DropdownMenuItem(
-                text = { Text("Switch to Classic Clock") },
+                text = { Text("Hide JotBoard") },
                 onClick = {
                     expanded = false
                     onSwitchToClassicClock()

@@ -21,6 +21,8 @@ data class Notification(
     val extras: Bundle,
     val flags: Int = 0,
     val contentIntent: PendingIntent?,
+    /** Set when the notification can be answered with typed text. */
+    val replyAction: ReplyAction? = null,
 ) {
     constructor(
         sbn: StatusBarNotification,
@@ -38,6 +40,7 @@ data class Notification(
         extras = sbn.notification.extras,
         flags = sbn.notification.flags,
         contentIntent = sbn.notification.contentIntent,
+        replyAction = ReplyAction.from(sbn.notification),
     )
 
     constructor(
@@ -54,7 +57,9 @@ data class Notification(
         isClearable = notification.isClearable,
         smallIcon = notification.smallIcon,
         extras = notification.extras,
-        contentIntent = notification.contentIntent
+        flags = notification.flags,
+        contentIntent = notification.contentIntent,
+        replyAction = notification.replyAction,
     )
 
     val mediaSessionToken: MediaSession.Token?

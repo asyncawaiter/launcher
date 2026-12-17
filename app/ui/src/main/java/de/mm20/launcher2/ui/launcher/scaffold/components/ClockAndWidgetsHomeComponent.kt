@@ -86,6 +86,7 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
         val uiSettings: UiSettings = koinInject()
         val fillHeight by clockWidgetSettings.fillHeight.collectAsState(null)
         val showJotBoard by uiSettings.homeScreenJotBoard.collectAsState(true)
+        val showHomeClock by uiSettings.homeScreenClock.collectAsState(false)
 
         if (fillHeight == null) return
 
@@ -109,7 +110,7 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
         val useUnfoldedLayout = isUnfolded && foldableSettings.separateLayout
         val separateWidgets = useUnfoldedLayout && foldableSettings.unfoldedSeparateWidgets
         val widgetParentId = WidgetScreenTarget.Default.idForPosture(isUnfolded, separateWidgets).toString()
-        val useSplitHome = useUnfoldedLayout && foldableSettings.unfoldedSplitHomeLayout && !showJotBoard
+        val useSplitHome = useUnfoldedLayout && foldableSettings.unfoldedSplitHomeLayout && !showJotBoard && showHomeClock
         val copySourceId = if (separateWidgets) WidgetScreenTarget.Default.id.toString() else null
 
         if (useSplitHome) {
@@ -162,7 +163,7 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
                     .padding(top = topPadding)
                     .padding(insets),
             ) {
-                val effectiveFillHeight = fillHeight == true || showJotBoard
+                val effectiveFillHeight = (fillHeight == true && showHomeClock) || showJotBoard
                 val bottomPadding by animateDpAsState(
                     if (effectiveFillHeight && scrollState.value == 0) insets.calculateBottomPadding()
                     else 0.dp

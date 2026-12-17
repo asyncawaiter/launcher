@@ -86,8 +86,6 @@ import de.mm20.launcher2.ui.settings.feed.FeedIntegrationSettingsRoute
 import de.mm20.launcher2.ui.settings.feed.FeedIntegrationSettingsScreen
 import de.mm20.launcher2.ui.settings.filesearch.FileSearchSettingsRoute
 import de.mm20.launcher2.ui.settings.filesearch.FileSearchSettingsScreen
-import de.mm20.launcher2.ui.settings.filterbar.FilterBarSettingsRoute
-import de.mm20.launcher2.ui.settings.filterbar.FilterBarSettingsScreen
 import de.mm20.launcher2.ui.settings.foldable.FoldableSettingsRoute
 import de.mm20.launcher2.ui.settings.foldable.FoldableSettingsScreen
 import de.mm20.launcher2.ui.settings.gestures.GestureSettingsScreen
@@ -257,9 +255,6 @@ class SettingsActivity : BaseActivity() {
             }
             entry<TagsSettingsRoute> {
                 TagsSettingsScreen()
-            }
-            entry<FilterBarSettingsRoute> {
-                FilterBarSettingsScreen()
             }
             entry<WeatherIntegrationSettingsRoute> {
                 WeatherIntegrationSettingsScreen()

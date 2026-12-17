@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -103,6 +104,7 @@ fun ClockWidget(
     val color by viewModel.color.collectAsState()
     val alignment by viewModel.alignment.collectAsState()
     val showJotBoard by viewModel.showJotBoard.collectAsState()
+    val showHomeClock by viewModel.showHomeClock.collectAsState()
     val time = LocalTime.current
 
     val darkColors =
@@ -115,8 +117,10 @@ fun ClockWidget(
             MaterialTheme.colorScheme.primary.atTone(99)
         }
 
-    LaunchedEffect(time) {
-        viewModel.updateTime(time)
+    LaunchedEffect(time, showHomeClock, showJotBoard) {
+        if (showHomeClock && !showJotBoard) {
+            viewModel.updateTime(time)
+        }
     }
 
     val partProvider by remember { viewModel.getActivePart(context) }.collectAsStateWithLifecycle(
@@ -125,6 +129,7 @@ fun ClockWidget(
 
     AnimatedContent(editMode, label = "ClockWidget") {
         if (it) {
+            if (!showHomeClock) return@AnimatedContent
             var configure by remember { mutableStateOf(false) }
             Column {
                 Surface(
@@ -177,12 +182,18 @@ fun ClockWidget(
                             // height, also for the frame in which a settings change lands.
                             .then(if (fillScreenHeight) Modifier.weight(1f) else Modifier.height(480.dp))
                             .fillMaxWidth(),
+                        showClock = showHomeClock,
+                        onToggleShowClock = { viewModel.setShowHomeClock(it) },
                         onOpenClockApp = { viewModel.launchClockApp(context) },
                         onSwitchToClassicClock = { viewModel.setShowJotBoard(false) },
                         onScrollAtTopChanged = onScrollAtTopChanged,
                         onCaptureFocusChanged = { jotCaptureFocused = it },
                     )
-                } else {
+                } else if (!showHomeClock) {
+                    if (fillScreenHeight) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                } else if (fillScreenHeight || clockStyle !is ClockWidgetStyle.Empty || partProvider != null) {
                 Box(
                     modifier = Modifier
                         .then(if (fillScreenHeight) Modifier.weight(1f) else Modifier)
