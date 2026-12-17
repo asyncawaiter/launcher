@@ -251,7 +251,7 @@ fun SearchColumn(
     AnimatedContent(
         showFilters,
         modifier = modifier.padding(horizontal = 8.dp),
-        transitionSpec = { fadeIn(tween(90)) togetherWith fadeOut(tween(65)) },
+        transitionSpec = { fadeIn(tween(90)) togetherWith fadeOut(tween(70)) },
     ) {
         if (it) {
             BackHandler {

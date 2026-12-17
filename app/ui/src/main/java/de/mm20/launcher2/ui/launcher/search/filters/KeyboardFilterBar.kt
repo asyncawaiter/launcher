@@ -6,7 +6,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -175,8 +174,8 @@ fun KeyboardFilterBar(
             // Expandable Inline Granular Filter & Options Drawer
             AnimatedVisibility(
                 visible = showFilterDrawer,
-                enter = fadeIn(tween(80)) + expandVertically(tween(110, easing = FastOutSlowInEasing), expandFrom = Alignment.Bottom),
-                exit = fadeOut(tween(65)) + shrinkVertically(tween(85, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Bottom),
+                enter = fadeIn(tween(85)) + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(70)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
             ) {
                 InlineFilterMatrixDrawer(
                     filters = filters,
@@ -308,8 +307,8 @@ private fun UnfoldedCommandDeck(
             // Row 1 (auto-revealed when typing): Two semantic dispatch capsules (AI | Web & Apps)
             AnimatedVisibility(
                 visible = hasQuery,
-                enter = fadeIn(tween(80)) + expandVertically(tween(110, easing = FastOutSlowInEasing), expandFrom = Alignment.Bottom),
-                exit = fadeOut(tween(65)) + shrinkVertically(tween(85, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Bottom),
+                enter = fadeIn(tween(85)) + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(70)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -594,8 +593,8 @@ private fun CoverCommandDeck(
         // Row 1 (when typing): Generous 26dp optical-matched squircle Dispatch Row
         AnimatedVisibility(
             visible = hasQuery,
-            enter = fadeIn(tween(80)) + expandVertically(tween(110, easing = FastOutSlowInEasing), expandFrom = Alignment.Bottom),
-            exit = fadeOut(tween(65)) + shrinkVertically(tween(85, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Bottom),
+            enter = fadeIn(tween(85)) + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut(tween(70)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -970,7 +969,7 @@ private fun SourceToggleTile(
             isDark -> Color.White.copy(alpha = 0.055f)
             else -> MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        animationSpec = tween(80),
+        animationSpec = tween(140),
         label = "sourceBg",
     )
     val borderColor by animateColorAsState(
@@ -979,13 +978,13 @@ private fun SourceToggleTile(
             isDark -> Color.White.copy(alpha = 0.08f)
             else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
         },
-        animationSpec = tween(80),
+        animationSpec = tween(140),
         label = "sourceBorder",
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onSurface
         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
-        animationSpec = tween(80),
+        animationSpec = tween(140),
         label = "sourceFg",
     )
 
@@ -1040,23 +1039,23 @@ private fun UnfoldedScopeSegment(
             selected -> accent.copy(alpha = 0.16f)
             else -> Color.Transparent
         },
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "uScopeBg",
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) accent.copy(alpha = 0.52f) else Color.Transparent,
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "uScopeBorder",
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onSurface
         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f),
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "uScopeFg",
     )
     val iconTint by animateColorAsState(
         targetValue = if (selected) accent else contentColor,
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "uScopeIcon",
     )
 
@@ -1133,18 +1132,18 @@ private fun CoverScopeSegment(
             selected -> accent.copy(alpha = 0.16f)
             else -> Color.Transparent
         },
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "cScopeBg",
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) accent.copy(alpha = 0.50f) else Color.Transparent,
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "cScopeBorder",
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onSurface
         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f),
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "cScopeFg",
     )
 
@@ -1216,18 +1215,18 @@ private fun PowerTogglePill(
             active -> accentColor.copy(alpha = 0.15f)
             else -> Color.Transparent
         },
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "toggleBg",
     )
     val border by animateColorAsState(
         targetValue = if (active) accentColor.copy(alpha = 0.48f) else Color.Transparent,
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "toggleBorder",
     )
     val fg by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.onSurface
         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "toggleFg",
     )
 
@@ -1282,12 +1281,12 @@ private fun FilterDrawerToggleButton(
             expanded -> accent.copy(alpha = 0.18f)
             else -> Color.Transparent
         },
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "drawerBtnBg",
     )
     val border by animateColorAsState(
         targetValue = if (expanded) accent.copy(alpha = 0.55f) else Color.Transparent,
-        animationSpec = tween(80),
+        animationSpec = tween(150),
         label = "drawerBtnBorder",
     )
 

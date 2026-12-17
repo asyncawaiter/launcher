@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -95,7 +96,7 @@ fun <T>BottomSheet(
             val transition = rememberTransition(expandedState)
 
             val scrimColor by transition.animateColor(
-                transitionSpec = { MaterialTheme.motionScheme.fastEffectsSpec() },
+                transitionSpec = { tween(100) },
             ) { if (expanded(it)) BottomSheetDefaults.ScrimColor else Color.Transparent }
 
             Box(
@@ -134,8 +135,8 @@ fun <T>BottomSheet(
                 transition.AnimatedVisibility(
                     visible = { expanded(it) },
                     modifier = Modifier.align(Alignment.BottomCenter),
-                    enter = slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it },
-                    exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it },
+                    enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+                    exit = slideOutVertically { it },
                 ) {
                     Surface(
                         shadowElevation = 1.dp,

@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
@@ -131,13 +132,13 @@ fun <T> DismissableBottomSheet(
 
             }
 
-            val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-            val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+            val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
             val transition = rememberTransition(expandedState)
 
             val scrimColor by transition.animateColor(
-                transitionSpec = { MaterialTheme.motionScheme.fastEffectsSpec() },
+                transitionSpec = { tween(100) },
             ) { if (expanded(it)) BottomSheetDefaults.ScrimColor else Color.Transparent }
 
 

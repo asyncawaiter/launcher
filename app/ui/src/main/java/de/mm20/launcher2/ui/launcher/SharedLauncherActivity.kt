@@ -9,6 +9,8 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -216,7 +218,9 @@ abstract class SharedLauncherActivity(
                             )
                         }
 
-                        val animMotionSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                        val animMotionSpec = remember {
+                            tween<Float>(durationMillis = 120, easing = FastOutSlowInEasing)
+                        }
                         LaunchedEffect(null) {
                             enterHomeTransitionManager
                                 .currentTransition
@@ -438,11 +442,10 @@ abstract class SharedLauncherActivity(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        scaleX =
-                                            0.5f + enterTransitionProgress.value * 0.005f
-                                        scaleY =
-                                            0.5f + enterTransitionProgress.value * 0.005f
-                                        alpha = enterTransitionProgress.value * 0.01f
+                                        val p = (enterTransitionProgress.value * 0.01f).coerceIn(0f, 1f)
+                                        scaleX = 0.92f + p * 0.08f
+                                        scaleY = 0.92f + p * 0.08f
+                                        alpha = (p * 1.25f).coerceIn(0f, 1f)
                                     }
                             )
 

@@ -3,6 +3,7 @@ package de.mm20.launcher2.ui.launcher.scaffold.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -205,8 +206,8 @@ internal object ClockAndWidgetsHomeComponent : ScaffoldComponent() {
         AnimatedVisibility(
             editMode,
             modifier = Modifier.zIndex(10f),
-            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+            enter = fadeIn(tween(90)) + expandVertically(expandFrom = Alignment.Top),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(75)),
         ) {
             CenterAlignedTopAppBar(
                 title = { Text(stringResource(R.string.menu_edit_widgets)) },

@@ -216,13 +216,7 @@ fun ItemPopup(origin: IntRect, searchable: Searchable, onDismissRequest: () -> U
     val animationProgress = remember {
         Animatable(0f)
     }
-    val animationSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.95f,
-            stiffness = 3600f,
-            visibilityThreshold = 0.5f,
-        )
-    }
+    val animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
     LaunchedEffect(show.targetState) {
         if (!show.targetState) {

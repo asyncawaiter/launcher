@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -372,8 +373,8 @@ internal class WidgetsComponent(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = insets.calculateBottomPadding() + 8.dp)
                     .zIndex(5f),
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = fadeIn(tween(90)),
+                exit = fadeOut(tween(75)),
             ) {
                 WidgetPageIndicator(
                     pageCount = pageCount,
@@ -398,8 +399,8 @@ internal class WidgetsComponent(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .zIndex(10f),
-                enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                enter = fadeIn(tween(90)) + expandVertically(expandFrom = Alignment.Top),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(75)),
             ) {
                 CenterAlignedTopAppBar(
                     title = {

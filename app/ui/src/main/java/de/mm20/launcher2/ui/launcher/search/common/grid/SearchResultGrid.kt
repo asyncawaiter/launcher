@@ -1,6 +1,7 @@
 package de.mm20.launcher2.ui.launcher.search.common.grid
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -35,7 +36,7 @@ fun SearchResultGrid(
             .fillMaxWidth()
             .padding(4.dp),
         transitionSpec = {
-            fadeIn() togetherWith fadeOut()
+            fadeIn(tween(90)) togetherWith fadeOut(tween(70))
         },
         contentKey = { it.second }
     ) { (items, _) ->

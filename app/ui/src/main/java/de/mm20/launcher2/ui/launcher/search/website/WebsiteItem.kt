@@ -282,11 +282,11 @@ fun WebsiteItemGridPopup(
     AnimatedVisibility(
         show,
         enter = expandIn(
-            animationSpec = tween(125),
+            animationSpec = tween(300),
             expandFrom = Alignment.Center,
         ) { origin.size },
         exit = shrinkOut(
-            animationSpec = tween(105),
+            animationSpec = tween(300),
             shrinkTowards = Alignment.Center,
         ) { origin.size },
     ) {

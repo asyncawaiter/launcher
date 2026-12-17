@@ -129,8 +129,8 @@ fun LauncherSearchBar(
             leadingBadge = {
                 AnimatedVisibility(
                     visible = isSearchOpen && (activeScope != CommandScope.All || activeFilterChips.isNotEmpty()),
-                    enter = fadeIn(tween(80)) + expandHorizontally(tween(100)),
-                    exit = fadeOut(tween(65)) + shrinkHorizontally(tween(80)),
+                    enter = fadeIn(tween(80)) + expandHorizontally(),
+                    exit = fadeOut(tween(65)) + shrinkHorizontally(),
                 ) {
                     val chipShape = RoundedCornerShape(10.dp)
                     Row(
@@ -257,8 +257,8 @@ fun LauncherSearchBar(
             menu = {
                 AnimatedVisibility(
                     hiddenItemsButtonEnabled && isSearchOpen && hiddenItems.isNotEmpty(),
-                    enter = scaleIn(tween(75)),
-                    exit = scaleOut(tween(65))
+                    enter = scaleIn(tween(100)),
+                    exit = scaleOut(tween(100))
                 ) {
                     IconToggleButton(
                         checked = sheetManager.hiddenItemsSheetShown.value,
@@ -275,8 +275,8 @@ fun LauncherSearchBar(
                 }
                 AnimatedVisibility(
                     isSearchOpen && showStockFilterButton,
-                    enter = scaleIn(tween(75)),
-                    exit = scaleOut(tween(65))
+                    enter = scaleIn(tween(100)),
+                    exit = scaleOut(tween(100))
                 ) {
                     IconToggleButton(
                         checked = searchVM.showFilters.value,
@@ -296,8 +296,8 @@ fun LauncherSearchBar(
                             )
                             androidx.compose.animation.AnimatedVisibility(
                                 !searchVM.filters.value.allCategoriesEnabled,
-                                enter = scaleIn(tween(75)),
-                                exit = scaleOut(tween(65)),
+                                enter = scaleIn(tween(100)),
+                                exit = scaleOut(tween(100)),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .offset(-3.dp, -3.dp)

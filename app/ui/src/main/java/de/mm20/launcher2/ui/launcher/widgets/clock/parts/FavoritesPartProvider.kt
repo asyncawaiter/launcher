@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -316,8 +317,8 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
             // Compact floating toolbar above the dock when in live Rearrange mode
             AnimatedVisibility(
                 visible = isRearranging && dockApps.isNotEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = fadeIn(tween(90)),
+                exit = fadeOut(tween(75)),
             ) {
                 val selectedIndex = selectedRearrangeKey?.let { dockKeys.indexOf(it) }?.takeIf { it >= 0 }
                 Surface(
@@ -702,10 +703,7 @@ private fun DockAppIcon(
             swipeLiftY.value < -4f -> 1.06f
             else -> 1f
         },
-        animationSpec = spring(
-            dampingRatio = 0.9f,
-            stiffness = Spring.StiffnessHigh,
-        ),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "DockIconScale",
     )
 
@@ -741,8 +739,8 @@ private fun DockAppIcon(
                                 swipeLiftY.animateTo(
                                     0f,
                                     animationSpec = spring(
-                                        dampingRatio = 0.85f,
-                                        stiffness = Spring.StiffnessHigh,
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium,
                                     ),
                                 )
                             }
