@@ -267,11 +267,11 @@ fun ArticleItemGridPopup(
     AnimatedVisibility(
         show,
         enter = expandIn(
-            animationSpec = tween(300),
+            animationSpec = tween(125),
             expandFrom = Alignment.Center,
         ) { origin.size },
         exit = shrinkOut(
-            animationSpec = tween(300),
+            animationSpec = tween(105),
             shrinkTowards = Alignment.Center,
         ) { origin.size },
     ) {

@@ -702,7 +702,10 @@ private fun DockAppIcon(
             swipeLiftY.value < -4f -> 1.06f
             else -> 1f
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(
+            dampingRatio = 0.9f,
+            stiffness = Spring.StiffnessHigh,
+        ),
         label = "DockIconScale",
     )
 
@@ -738,8 +741,8 @@ private fun DockAppIcon(
                                 swipeLiftY.animateTo(
                                     0f,
                                     animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMedium,
+                                        dampingRatio = 0.85f,
+                                        stiffness = Spring.StiffnessHigh,
                                     ),
                                 )
                             }

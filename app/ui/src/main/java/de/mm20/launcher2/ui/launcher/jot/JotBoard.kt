@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import de.mm20.launcher2.ktx.tryStartActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -1072,8 +1074,8 @@ private fun QuickCaptureCard(
             // Progressive disclosure: quick time chips + 3-tier escalation selector
             AnimatedVisibility(
                 visible = controlsVisible,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
+                enter = fadeIn(tween(80)) + expandVertically(tween(115, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(65)) + shrinkVertically(tween(90, easing = FastOutSlowInEasing)),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Row 1: Quick time presets (no truncation, evenly weighted!)

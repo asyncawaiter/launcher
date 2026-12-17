@@ -1,6 +1,7 @@
 package de.mm20.launcher2.ui.component
 
 import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -83,15 +84,7 @@ fun SearchBar(
     val elevation by transition.animateDp(
         label = "elevation",
         transitionSpec = {
-            when {
-                initialState == SearchBarLevel.Resting -> tween(
-                    durationMillis = 200,
-                    delayMillis = 200
-                )
-
-                targetState == SearchBarLevel.Resting -> tween(durationMillis = 200)
-                else -> tween(durationMillis = 500)
-            }
+            tween(durationMillis = 120, easing = FastOutSlowInEasing)
         }
     ) {
         when {
@@ -101,18 +94,12 @@ fun SearchBar(
         }
     }
 
-    val backgroundOpacity by transition.animateFloat(label = "backgroundOpacity",
+    val backgroundOpacity by transition.animateFloat(
+        label = "backgroundOpacity",
         transitionSpec = {
-            when {
-                initialState == SearchBarLevel.Resting -> tween(durationMillis = 200)
-                targetState == SearchBarLevel.Resting -> tween(
-                    durationMillis = 200,
-                    delayMillis = 200
-                )
-
-                else -> tween(durationMillis = 200)
-            }
-        }) {
+            tween(durationMillis = 110, easing = FastOutSlowInEasing)
+        }
+    ) {
         when {
             it == SearchBarLevel.Active -> MaterialTheme.transparency.surface
             style != SearchBarStyle.Transparent -> 1f
@@ -121,18 +108,12 @@ fun SearchBar(
         }
     }
 
-    val contentColor by transition.animateColor(label = "textColor",
+    val contentColor by transition.animateColor(
+        label = "textColor",
         transitionSpec = {
-            when {
-                initialState == SearchBarLevel.Resting -> tween(durationMillis = 200)
-                targetState == SearchBarLevel.Resting -> tween(
-                    durationMillis = 200,
-                    delayMillis = 200
-                )
-
-                else -> tween(durationMillis = 500)
-            }
-        }) {
+            tween(durationMillis = 110, easing = FastOutSlowInEasing)
+        }
+    ) {
         when {
             style != SearchBarStyle.Transparent -> MaterialTheme.colorScheme.onSurface
             it == SearchBarLevel.Resting -> if (darkColors) Color(0, 0, 0, 180) else Color.White
@@ -140,7 +121,10 @@ fun SearchBar(
         }
     }
 
-    val opacity by transition.animateFloat(label = "opacity") {
+    val opacity by transition.animateFloat(
+        label = "opacity",
+        transitionSpec = { tween(durationMillis = 90) }
+    ) {
         if (style == SearchBarStyle.Hidden && it == SearchBarLevel.Resting) 0f
         else 1f
     }

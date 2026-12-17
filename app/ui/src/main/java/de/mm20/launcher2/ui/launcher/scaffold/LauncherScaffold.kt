@@ -11,6 +11,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -254,6 +256,17 @@ private operator fun ScaffoldConfiguration.get(gesture: Gesture): ScaffoldGestur
     }
 }
 
+private val SnappyPageSpring: AnimationSpec<Offset3D> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 3200f,
+    visibilityThreshold = Offset3D(2f, 2f, 0.005f),
+)
+
+private val SnappyDpSpring: AnimationSpec<Dp> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 3200f,
+)
+
 enum class Gesture(val orientation: Orientation?) {
     SwipeUp(Orientation.Vertical),
     SwipeDown(Orientation.Vertical),
@@ -483,7 +496,7 @@ internal class LauncherScaffoldState(
     private suspend fun animateOffset3DTo(
         target: Offset3D,
         initialVelocity: Offset3D = Offset3D.Zero,
-        animationSpec: AnimationSpec<Offset3D> = spring(),
+        animationSpec: AnimationSpec<Offset3D> = SnappyPageSpring,
     ) {
         offsetAnimatable.snapTo(currentOffset3D)
         offsetAnimatable.animateTo(
@@ -554,7 +567,7 @@ internal class LauncherScaffoldState(
                     coroutineScope.launch {
                         unstickTimer.snapTo(0f)
                         withContext(FixedDurationScale) {
-                            unstickTimer.animateTo(1f, tween(300))
+                            unstickTimer.animateTo(1f, tween(170))
                         }
                         onHapticFeedback(HapticFeedbackType.LongPress)
                     }
@@ -789,7 +802,7 @@ internal class LauncherScaffoldState(
         if (gesture.orientation == null) {
             animateOffset3DTo(
                 currentOffset3D.copy(z = 1f),
-                animationSpec = tween(100),
+                animationSpec = tween(75, easing = FastOutSlowInEasing),
             )
         } else {
             val targetOffset = if (anim == ScaffoldAnimation.Rubberband) {
@@ -826,12 +839,12 @@ internal class LauncherScaffoldState(
             if (gesture.orientation == null) {
                 animateOffset3DTo(
                     Offset3D.Zero,
-                    animationSpec = tween(100),
+                    animationSpec = tween(75, easing = FastOutSlowInEasing),
                 )
             } else {
                 animateOffset3DTo(
                     Offset3D.Zero,
-                    animationSpec = if (fast) tween(150) else spring(),
+                    animationSpec = if (fast) tween(90, easing = FastOutSlowInEasing) else SnappyPageSpring,
                 )
             }
         }
@@ -852,7 +865,7 @@ internal class LauncherScaffoldState(
         transitionToPage(ScaffoldPage.Secondary, component) {
             animateOffset3DTo(
                 Offset3D(z = 1f),
-                animationSpec = tween(350),
+                animationSpec = tween(145, easing = FastOutSlowInEasing),
             )
             isSettledOnSecondaryPage = true
         }
@@ -932,9 +945,15 @@ internal class LauncherScaffoldState(
                     else -> Offset.Zero
                 }
 
-                animateOffset3DTo(currentOffset3D.copy(x = targetOffset.x, y = targetOffset.y))
+                animateOffset3DTo(
+                    currentOffset3D.copy(x = targetOffset.x, y = targetOffset.y),
+                    animationSpec = tween(75, easing = FastOutSlowInEasing),
+                )
                 isSettledOnSecondaryPage = true
-                animateOffset3DTo(currentOffset3D.copy(x = 0f, y = 0f))
+                animateOffset3DTo(
+                    currentOffset3D.copy(x = 0f, y = 0f),
+                    animationSpec = tween(100, easing = FastOutSlowInEasing),
+                )
             } else {
                 val targetOffset = when (gesture) {
                     Gesture.SwipeLeft -> Offset(-size.width, 0f)
@@ -981,7 +1000,7 @@ internal class LauncherScaffoldState(
             searchBarAnimatable.snapTo(currentSearchBarOffset)
             searchBarAnimatable.animateTo(
                 if (config.searchBarPosition == SearchBarPosition.Bottom) maxSearchBarOffset else -maxSearchBarOffset,
-                tween(500)
+                tween(150, easing = FastOutSlowInEasing)
             ) {
                 if (isSettledOnSecondaryPage) {
                     secondaryPageSearchBarOffset = this.value
@@ -1004,7 +1023,7 @@ internal class LauncherScaffoldState(
         searchBarAnimatable.snapTo(currentSearchBarOffset)
         searchBarAnimatable.animateTo(
             0f,
-            tween(500)
+            tween(150, easing = FastOutSlowInEasing)
         ) {
             if (isSettledOnSecondaryPage) {
                 secondaryPageSearchBarOffset = this.value
@@ -1052,8 +1071,8 @@ internal fun LauncherScaffold(
         val heightPx = height.toPixels()
 
         val touchSlop = LocalViewConfiguration.current.touchSlop
-        val minFlingVelocity = 125.dp.toPixels()
-        val rubberbandThreshold = 64.dp.toPixels()
+        val minFlingVelocity = 95.dp.toPixels()
+        val rubberbandThreshold = 50.dp.toPixels()
         val maxSearchBarOffset = (
                 if (config.searchBarPosition == SearchBarPosition.Top) systemBarInsets.getTop(
                     density
@@ -1122,9 +1141,10 @@ internal fun LauncherScaffold(
         val effectiveSearchActions = if (filterBar) emptyList() else searchActions
         val baseSearchBarHeight = if (isUnfolded) 72.dp else 68.dp
         val searchBarHeight by animateDpAsState(
-            if (state.isSearchBarHidden) 0.dp
+            targetValue = if (state.isSearchBarHidden) 0.dp
             else if (effectiveSearchActions.isEmpty()) baseSearchBarHeight
-            else baseSearchBarHeight + 48.dp
+            else baseSearchBarHeight + 48.dp,
+            animationSpec = SnappyDpSpring,
         )
 
         val activeScope by searchVM.activeScope
@@ -1158,7 +1178,10 @@ internal fun LauncherScaffold(
             fallbackDeckHeight
         }
 
-        val filterBarHeight by animateDpAsState(if (isFilterBarVisible) deckProgress * deckTargetHeight else 0.dp)
+        val filterBarHeight by animateDpAsState(
+            targetValue = if (isFilterBarVisible) deckProgress * deckTargetHeight else 0.dp,
+            animationSpec = SnappyDpSpring,
+        )
 
         LaunchedEffect(state) {
             config.homeComponent.onPreActivate(state)
@@ -1605,8 +1628,8 @@ internal fun LauncherScaffold(
 
         AnimatedVisibility(
             state.statusBarScrim,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(90)),
+            exit = fadeOut(tween(80)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
@@ -1629,8 +1652,8 @@ internal fun LauncherScaffold(
         }
         AnimatedVisibility(
             state.navBarScrim,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(90)),
+            exit = fadeOut(tween(80)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()

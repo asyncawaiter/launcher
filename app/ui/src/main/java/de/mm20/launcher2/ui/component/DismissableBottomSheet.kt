@@ -131,13 +131,13 @@ fun <T> DismissableBottomSheet(
 
             }
 
-            val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-            val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+            val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
             val transition = rememberTransition(expandedState)
 
             val scrimColor by transition.animateColor(
-                transitionSpec = { MaterialTheme.motionScheme.slowEffectsSpec() },
+                transitionSpec = { MaterialTheme.motionScheme.fastEffectsSpec() },
             ) { if (expanded(it)) BottomSheetDefaults.ScrimColor else Color.Transparent }
 
 

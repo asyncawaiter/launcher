@@ -3,6 +3,10 @@ package de.mm20.launcher2.ui.launcher.search
 import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -247,6 +251,7 @@ fun SearchColumn(
     AnimatedContent(
         showFilters,
         modifier = modifier.padding(horizontal = 8.dp),
+        transitionSpec = { fadeIn(tween(90)) togetherWith fadeOut(tween(65)) },
     ) {
         if (it) {
             BackHandler {

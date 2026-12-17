@@ -216,7 +216,7 @@ abstract class SharedLauncherActivity(
                             )
                         }
 
-                        val animMotionSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+                        val animMotionSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
                         LaunchedEffect(null) {
                             enterHomeTransitionManager
                                 .currentTransition

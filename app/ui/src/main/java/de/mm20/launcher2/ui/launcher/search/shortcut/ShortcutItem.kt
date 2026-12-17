@@ -359,11 +359,11 @@ fun ShortcutItemGridPopup(
     AnimatedVisibility(
         show,
         enter = expandIn(
-            animationSpec = tween(300),
+            animationSpec = tween(125),
             expandFrom = Alignment.TopEnd,
         ) { origin.size },
         exit = shrinkOut(
-            animationSpec = tween(300),
+            animationSpec = tween(105),
             shrinkTowards = Alignment.TopEnd,
         ) { origin.size },
     ) {

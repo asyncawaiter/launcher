@@ -95,7 +95,7 @@ fun <T>BottomSheet(
             val transition = rememberTransition(expandedState)
 
             val scrimColor by transition.animateColor(
-                transitionSpec = { MaterialTheme.motionScheme.slowEffectsSpec() },
+                transitionSpec = { MaterialTheme.motionScheme.fastEffectsSpec() },
             ) { if (expanded(it)) BottomSheetDefaults.ScrimColor else Color.Transparent }
 
             Box(
@@ -134,8 +134,8 @@ fun <T>BottomSheet(
                 transition.AnimatedVisibility(
                     visible = { expanded(it) },
                     modifier = Modifier.align(Alignment.BottomCenter),
-                    enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-                    exit = slideOutVertically { it },
+                    enter = slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it },
+                    exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it },
                 ) {
                     Surface(
                         shadowElevation = 1.dp,

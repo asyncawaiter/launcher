@@ -1,9 +1,13 @@
 package de.mm20.launcher2.ui.theme
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -53,6 +57,28 @@ fun WidgetThemeOverride(
 }
 
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val SnappyMotionScheme = object : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.92f, stiffness = 2400f)
+
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.95f, stiffness = 4200f)
+
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.92f, stiffness = 1400f)
+
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 1.0f, stiffness = 3600f)
+
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 1.0f, stiffness = 6000f)
+
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 1.0f, stiffness = 2200f)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LauncherTheme(
     content: @Composable () -> Unit
@@ -112,6 +138,7 @@ fun LauncherTheme(
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
+            motionScheme = SnappyMotionScheme,
             typography = typography,
             shapes = shapes,
             content = content
