@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
@@ -34,12 +34,35 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.ui.launcher.scaffold.LauncherScaffoldState
 import de.mm20.launcher2.ui.launcher.search.SearchColumn
 import de.mm20.launcher2.ui.launcher.search.SearchVM
+import de.mm20.launcher2.ui.launcher.search.isSearchSplit
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
+/**
+ * The page of Search.
+ *
+ * On one column, the results are laid out from the bottom up while something is typed: the best
+ * result rests right above the command deck and the others stack upward from it. With nothing
+ * typed, and on the unfolded screen beside the inspector, they run from the top down as ever.
+ *
+ * What a swipe does follows from where the results are, in either layout:
+ *
+ * - While there are results further up, a swipe down brings them into view, and that is all it
+ *   does. Once the list has moved in a gesture, that gesture never closes Search, however far it
+ *   goes and however hard it is flung.
+ * - When there is nothing further up, because the results fit or because the list is at its top,
+ *   a swipe down has nothing to scroll, and closes Search.
+ * - A swipe up never closes Search.
+ * - A swipe down on the command deck always closes Search, wherever the list is.
+ * - Opening Search, typing and clearing the query all put the list back at its resting edge:
+ *   the best result above the deck while typing, the top of the page otherwise.
+ *
+ * @param reverse lays the results out from the bottom up whatever is typed. It was for a search
+ * bar at the bottom of the screen, and is kept for that.
+ */
 internal class SearchComponent(
     private val reverse: Boolean = false,
     private val openKeyboard: Boolean = true,
@@ -49,7 +72,11 @@ internal class SearchComponent(
 
     override val isAtBottom: MutableState<Boolean?> = mutableStateOf(true)
 
-    override val reverseScrolling: Boolean = reverse
+    /** Whether the results are laid out from the bottom up right now. */
+    private var reversed: Boolean by mutableStateOf(reverse)
+
+    override val reverseScrolling: Boolean
+        get() = reversed
 
     override val hasIme: Boolean = true
 
@@ -76,16 +103,20 @@ internal class SearchComponent(
             if (isActive) searchVM.refreshSources()
         }
 
-        SideEffect(searchVM.searchQuery.value, searchVM.scope.value) {
+        // Item 0 is the resting edge either way: the top of the page, or the row above the deck.
+        // The layout flips when the first character is typed and when the last one is cleared,
+        // which changes the query too, and when the screen is folded or unfolded mid-query.
+        SideEffect(searchVM.searchQuery.value, searchVM.scope.value, reversed) {
             if (state.currentProgress > 0f && state.currentProgress < 1f) return@SideEffect
             lazyListState.requestScrollToItem(0, 0)
         }
 
-        SideEffect(lazyListState.canScrollForward, lazyListState.canScrollBackward) {
-            isAtBottom.value =
-                !lazyListState.canScrollForward && !reverse || !lazyListState.canScrollBackward && reverse
-            isAtTop.value =
-                !lazyListState.canScrollForward && reverse || !lazyListState.canScrollBackward && !reverse
+        // "Forward" is towards the end of the list, which is down the screen in a list that runs
+        // down and up the screen in one that runs up. The top is where a swipe down has nothing
+        // left to bring into view: that, and only that, is where it may close Search.
+        SideEffect(lazyListState.canScrollForward, lazyListState.canScrollBackward, reversed) {
+            isAtBottom.value = if (reversed) !lazyListState.canScrollBackward else !lazyListState.canScrollForward
+            isAtTop.value = if (reversed) !lazyListState.canScrollForward else !lazyListState.canScrollBackward
         }
 
 
@@ -196,7 +227,7 @@ internal class SearchComponent(
         // The page behind the results: the deck's own obsidian over the launcher's background,
         // so the cards sit on one even tone instead of a wallpaper-tinted haze. It is part of
         // the page, and fades and moves with it.
-        Box(
+        BoxWithConstraints(
             modifier = modifier.background(deckColors().scrim).draggable(
                 state = rememberDraggableState { delta ->
                     if (!state.isSettledOnSecondaryPage || isAtTop.value != true) return@rememberDraggableState
@@ -222,6 +253,11 @@ internal class SearchComponent(
             ),
             contentAlignment = Alignment.Center
         ) {
+            // One column grows upward from the deck while something is typed. Beside the
+            // inspector, and with nothing typed, the page reads from the top.
+            val split = isSearchSplit(isUnfolded, minOf(maxWidth, contentMaxWidth))
+            val bottomUp = reverse || (!split && searchVM.searchQuery.value.isNotBlank())
+            SideEffect { reversed = bottomUp }
 
             SearchColumn(
                 modifier = Modifier
@@ -230,7 +266,7 @@ internal class SearchComponent(
                     .fillMaxHeight(),
                 paddingValues = insets,
                 state = lazyListState,
-                reverse = reverse,
+                reverse = bottomUp,
                 userScrollEnabled = !state.isDragged,
                 onHideKeyboard = {
                     state.isSearchBarFocused = false

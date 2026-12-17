@@ -37,8 +37,9 @@ import de.mm20.launcher2.ui.theme.transparency.LocalTransparencyScheme
  *
  * In the dark it is neutral obsidian and white, with no trace of the theme's own tint:
  *
- * [scrim] (the page) → [background] (the header) → [card] (smoked glass with a [cardRim]) →
- * [tile], [field] and [dock] (what sits on a card or in the header).
+ * [scrim] (the page) → [background] (behind the status bar) and [deck] (the command deck, which is
+ * solid) → [card] (smoked glass with a [cardRim]) → [tile], [field] and [dock] (what sits on a
+ * card or in the deck).
  *
  * What is picked or active is white glass: [accentTile] with an [accentBorder] and [accent]
  * content on it. The one action a card is there for is a solid [cta] pill. Colour is kept for
@@ -53,7 +54,12 @@ internal data class DeckColors(
     /** Washed over the launcher's own page background, so the wallpaper stops tinting Search. */
     val scrim: Color,
     val background: Color,
-    /** The hairline that finishes the header's bottom edge. */
+    /**
+     * The sheet of the command deck. It has no transparency at all: results scroll away under it,
+     * and nothing of them shows through the lenses, the launch keys or the field.
+     */
+    val deck: Color,
+    /** The hairline that finishes the deck's top edge. */
     val headerEdge: Color,
     /** Every card of results, and the pane beside them on the unfolded screen. */
     val card: Color,
@@ -100,6 +106,7 @@ private val ObsidianDeck = DeckColors(
     isDark = true,
     scrim = Color(0xCC07090E),
     background = Color(0xF20A0C12),
+    deck = Color(0xFF0A0C12),
     headerEdge = Color.White.copy(alpha = 0.06f),
     card = Color(0xD612151C),
     cardRim = Color.White.copy(alpha = 0.085f),
@@ -133,6 +140,8 @@ private fun lightDeck(scheme: ColorScheme) = DeckColors(
     isDark = false,
     scrim = Color.Transparent,
     background = scheme.surfaceContainerLow,
+    // Mixed over the page colour, so it stays solid even if a theme gives the role some alpha.
+    deck = scheme.surfaceContainerLow.compositeOver(scheme.surface).copy(alpha = 1f),
     headerEdge = scheme.outlineVariant.copy(alpha = 0.45f),
     card = scheme.surface,
     cardRim = scheme.outlineVariant.copy(alpha = 0.50f),

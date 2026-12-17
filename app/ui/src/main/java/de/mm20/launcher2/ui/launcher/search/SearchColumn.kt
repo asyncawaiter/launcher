@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -79,7 +81,12 @@ import de.mm20.launcher2.ui.launcher.search.now.NowStack
 import de.mm20.launcher2.ui.launcher.search.people.RecentCallsCard
 import de.mm20.launcher2.ui.launcher.search.results.AlertResults
 import de.mm20.launcher2.ui.launcher.search.results.CardRows
+import de.mm20.launcher2.ui.launcher.search.results.CommandRow
 import de.mm20.launcher2.ui.launcher.search.results.CompactResults
+import de.mm20.launcher2.ui.launcher.search.results.FileRowResults
+import de.mm20.launcher2.ui.launcher.search.results.HeroCard
+import de.mm20.launcher2.ui.launcher.search.results.LocalSearchQuery
+import de.mm20.launcher2.ui.launcher.search.results.MoreChips
 import de.mm20.launcher2.ui.launcher.search.results.OptInChip
 import de.mm20.launcher2.ui.launcher.search.results.SearchOptIn
 import de.mm20.launcher2.ui.launcher.search.results.SettingResults
@@ -100,6 +107,9 @@ private const val RowsInAll = 4
 /** How many rows of matching apps All shows before "show all". */
 private const val AppRowsInAll = 2
 
+/** Up to this many matching apps, All lists them as rows instead of a grid. */
+private const val AppsAsRows = 2
+
 /** Columns of the compact app grid in All: cover screen, unfolded beside the inspector, unfolded alone. */
 private const val CoverAppColumns = 5
 private const val SplitAppColumns = 6
@@ -111,6 +121,13 @@ private const val RecentFilesInLens = 20
 /** The narrowest Search that still has room for a list and a pane side by side. */
 private val SplitMinWidth = 680.dp
 
+/**
+ * True if a Search [width] wide is laid out as a list beside a pane. That takes the unfolded
+ * screen and [SplitMinWidth]; anything else is one column, which is laid out from the bottom up
+ * while something is typed.
+ */
+internal fun isSearchSplit(isUnfolded: Boolean, width: Dp): Boolean = isUnfolded && width >= SplitMinWidth
+
 /** The share of a split Search that the list takes. The pane takes the rest. */
 private const val ListShare = 0.52f
 
@@ -119,13 +136,16 @@ private const val MinSplitColumns = 4
 
 /**
  * The results of Search. The list is laid out from the bottom up when [reverse] is set, so the
- * first thing emitted here is the thing nearest the search field and the thumb.
+ * first thing emitted here is the thing nearest the search field and the thumb: the best result
+ * sits right above the command deck, and the rest stack upward from it. A label is always above
+ * the card it names, whichever way the list runs.
  *
  * With nothing typed it shows what is useful now: in All, the Now stack, the recent files and
  * quick access to the favourites and tags; in a lens, that lens's own browse view. Every app is a
  * swipe away in the app drawer, or one tap away in the Apps lens, and is not listed in All. With a
- * query, All shows the top hits from every source followed by one section per source, best source
- * first; a lens shows only its own sections.
+ * query, All shows the results the query names (the first of them as a hero card, when it is
+ * plainly the one that was meant), then at most two sources as cards of their own, and everything
+ * else as a count on its lens. A lens shows only its own sections.
  *
  * Unfolded, and given [SplitMinWidth], Search is two steady panes: the list on the left and, on
  * the right, the dashboard before anything is typed and the inspector for one result after. In
@@ -144,7 +164,7 @@ fun SearchColumn(
     val isUnfolded = LocalIsUnfolded.current
     val grid = LocalGridSettings.current
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val split = isUnfolded && maxWidth >= SplitMinWidth
+        val split = isSearchSplit(isUnfolded, maxWidth)
         val listGrid = if (split) {
             grid.copy(columnCount = (grid.columnCount * ListShare).roundToInt().coerceAtLeast(MinSplitColumns))
         } else {
@@ -213,6 +233,12 @@ private fun SearchPanes(
 
     val topHits = viewModel.topHits
     val sectionOrder by viewModel.sectionOrder
+    val moreChips by viewModel.moreChips
+    val fallback by viewModel.fallback
+    val fileRows by viewModel.fileRows
+    val hiddenInAll by viewModel.hiddenInAll
+    // The hero card belongs to one column. Beside the inspector, the inspector is the card.
+    SideEffect { viewModel.setSingleColumn(!split) }
     val enterTarget by viewModel.enterTarget
     val enterId = enterTarget?.id
     val enterItem = (enterTarget as? SearchHit.Item)?.searchable
@@ -266,6 +292,10 @@ private fun SearchPanes(
     var selectedWebsiteIndex: Int by remember(query, lens) { mutableIntStateOf(-1) }
     // The one compact row, among the top hits or in a section of All, whose details are open.
     var expandedHit: String? by remember(query, lens) { mutableStateOf(null) }
+    // The bursts of the Files lens whose files are listed.
+    var openBursts: Set<String> by remember(query, lens) { mutableStateOf(emptySet()) }
+    // Drawn as a card of its own until its details are opened, which the row does in place.
+    val hero: SearchHit? = viewModel.hero.value?.takeIf { !split && isAll && it.id != expandedHit }
 
     LaunchedEffect(profiles) {
         var previousState: Profile.State? = null
@@ -287,11 +317,13 @@ private fun SearchPanes(
         }
     }
 
-    // In All, a result shown among the top hits is not repeated in its own section.
+    // In All, a result shown among the top hits is not repeated in its own section, and neither
+    // is one that was folded into another row or that belongs to its own lens alone.
     val topKeys = if (isAll) topHits.mapNotNullTo(HashSet()) { (it as? SearchHit.Item)?.searchable?.key } else emptySet()
     val topIds = if (isAll) topHits.mapTo(HashSet()) { it.id } else emptySet()
+    val hiddenKeys = if (isAll) hiddenInAll else emptySet()
     fun <T : SavableSearchable> List<T>.belowTopHits(): List<T> =
-        if (topKeys.isEmpty()) this else filterNot { it.key in topKeys }
+        if (topKeys.isEmpty() && hiddenKeys.isEmpty()) this else filterNot { it.key in topKeys || it.key in hiddenKeys }
 
     val apps = viewModel.appResults.belowTopHits()
     val shortcuts = viewModel.appShortcutResults.belowTopHits()
@@ -337,510 +369,562 @@ private fun SearchPanes(
     }
 
     val list: @Composable (Modifier) -> Unit = { listModifier ->
-        LazyColumn(
-            modifier = listModifier
-                .padding(horizontal = 8.dp)
-                .fillMaxSize(),
-            state = state,
-            userScrollEnabled = userScrollEnabled,
-            contentPadding = paddingValues,
-            reverseLayout = reverse,
-        ) {
-            val quickAccess = {
-                if (!hideFavs && favoritesEnabled) {
-                    SearchFavorites(
-                        favorites = favorites,
-                        selectedTag = selectedTag,
-                        pinnedTags = pinnedTags,
-                        onSelectTag = { favoritesVM.selectTag(it) },
-                        reverse = reverse,
-                        editButton = favoritesEditButton,
-                        showFavoritesTab = showFavoritesTab,
-                    )
-                } else {
-                    // Empty item to maintain scroll position
-                    item(key = "favorites") {}
-                }
-            }
-            val nowStack = {
-                NowStack(
-                    otps = viewModel.nowOtps,
-                    meeting = viewModel.nowMeeting.value,
-                    jots = viewModel.nowJots,
-                    reverse = reverse,
-                    viewModel = viewModel,
-                )
-            }
-
-            when {
-                // Unfolded, All with nothing typed is half of a two-pane page. This half is for
-                // acting: quick access, then what is next. The clipboard, the recent files and
-                // the last searches are in the dashboard beside it, and are not shown twice.
-                isSearchEmpty && isAll && split -> {
-                    quickAccess()
-                    nowStack()
-                    val nothingNext = viewModel.nowOtps.isEmpty() && viewModel.nowMeeting.value == null &&
-                            viewModel.nowJots.isEmpty()
-                    // Without it the half under the quick access card would be bare.
-                    if (nothingNext) QuietLine(key = "now-empty", text = R.string.search_now_empty)
-                }
-
-                // On the cover screen it is one column, most pressing first: paste and the last
-                // searches (which used to sit above the keyboard), what needs attention, what was
-                // just made, and then quick access.
-                isSearchEmpty && isAll -> {
-                    DeckIdleChipsItem(onInsert = { viewModel.search(it) })
-                    nowStack()
-                    RecentFilesStripCard(files = viewModel.recentMediaFiles)
-                    quickAccess()
-                }
-
-                else -> quickAccess()
-            }
-
-            if (isSearchEmpty) {
-                when (lens) {
-                    // Every app lives in the app drawer. All is for searching, not for browsing.
-                    SearchLens.All -> Unit
-
-                    SearchLens.Apps -> {
-                        val visibleProfiles = profiles.filter { profileStates[it.type]?.hidden == false }
-                        val selectedProfile = visibleProfiles.getOrNull(selectedAppProfileIndex)
-                        AppResults(
-                            apps = when ((selectedProfile ?: visibleProfiles.firstOrNull())?.type) {
-                                Profile.Type.Private -> viewModel.privateSpaceAppResults
-                                Profile.Type.Work -> viewModel.workAppResults
-                                else -> apps
-                            },
-                            profiles = if (visibleProfiles.size > 1) visibleProfiles else emptyList(),
-                            profileStates = profileStates,
-                            selectedProfile = selectedProfile,
-                            onProfileSelected = {
-                                selectedAppProfileIndex = visibleProfiles.indexOf(it)
-                                onHideKeyboard()
-                            },
-                            onProfileLockChange = { profile, locked -> viewModel.setProfileLock(profile, locked) },
-                            showProfileLockControls = hasProfilesPermission,
-                            columns = columns,
+        CompositionLocalProvider(LocalSearchQuery provides query) {
+            LazyColumn(
+                modifier = listModifier
+                    .padding(horizontal = 8.dp)
+                    .fillMaxSize(),
+                state = state,
+                userScrollEnabled = userScrollEnabled,
+                contentPadding = paddingValues,
+                reverseLayout = reverse,
+            ) {
+                val quickAccess = {
+                    if (!hideFavs && favoritesEnabled) {
+                        SearchFavorites(
+                            favorites = favorites,
+                            selectedTag = selectedTag,
+                            pinnedTags = pinnedTags,
+                            onSelectTag = { favoritesVM.selectTag(it) },
                             reverse = reverse,
-                            showList = showList,
-                            selectedIndex = selectedAppIndex,
-                            onSelect = { selectedAppIndex = it },
+                            editButton = favoritesEditButton,
+                            showFavoritesTab = showFavoritesTab,
                         )
+                    } else {
+                        // Empty item to maintain scroll position
+                        item(key = "favorites") {}
+                    }
+                }
+                val nowStack = {
+                    NowStack(
+                        otps = viewModel.nowOtps,
+                        meeting = viewModel.nowMeeting.value,
+                        jots = viewModel.nowJots,
+                        reverse = reverse,
+                        viewModel = viewModel,
+                    )
+                }
+
+                when {
+                    // Unfolded, All with nothing typed is half of a two-pane page. This half is for
+                    // acting: quick access, then what is next. The clipboard, the recent files and
+                    // the last searches are in the dashboard beside it, and are not shown twice.
+                    isSearchEmpty && isAll && split -> {
+                        quickAccess()
+                        nowStack()
+                        val nothingNext = viewModel.nowOtps.isEmpty() && viewModel.nowMeeting.value == null &&
+                                viewModel.nowJots.isEmpty()
+                        // Without it the half under the quick access card would be bare.
+                        if (nothingNext) QuietLine(key = "now-empty", text = R.string.search_now_empty)
                     }
 
-                    SearchLens.People -> {
-                        if (!callLogAccess && !callsOfferDismissed) {
-                            OptInChip(
-                                key = "calls",
-                                icon = R.drawable.call_24px,
-                                text = context.getString(R.string.search_opt_in_calls),
-                                onAllow = { SearchOptIn.CallLog.request(context, optInAttempts++) },
-                                onDismiss = {
-                                    SearchOptIn.CallLog.dismiss(context)
-                                    callsOfferDismissed = true
+                    // On the cover screen it is one column, most pressing first: paste and the last
+                    // searches (which used to sit above the keyboard), what needs attention, what was
+                    // just made, and then quick access.
+                    isSearchEmpty && isAll -> {
+                        DeckIdleChipsItem(onInsert = { viewModel.search(it) })
+                        nowStack()
+                        RecentFilesStripCard(files = viewModel.recentMediaFiles)
+                        quickAccess()
+                    }
+
+                    else -> quickAccess()
+                }
+
+                if (isSearchEmpty) {
+                    when (lens) {
+                        // Every app lives in the app drawer. All is for searching, not for browsing.
+                        SearchLens.All -> Unit
+
+                        SearchLens.Apps -> {
+                            val visibleProfiles = profiles.filter { profileStates[it.type]?.hidden == false }
+                            val selectedProfile = visibleProfiles.getOrNull(selectedAppProfileIndex)
+                            AppResults(
+                                apps = when ((selectedProfile ?: visibleProfiles.firstOrNull())?.type) {
+                                    Profile.Type.Private -> viewModel.privateSpaceAppResults
+                                    Profile.Type.Work -> viewModel.workAppResults
+                                    else -> apps
                                 },
+                                profiles = if (visibleProfiles.size > 1) visibleProfiles else emptyList(),
+                                profileStates = profileStates,
+                                selectedProfile = selectedProfile,
+                                onProfileSelected = {
+                                    selectedAppProfileIndex = visibleProfiles.indexOf(it)
+                                    onHideKeyboard()
+                                },
+                                onProfileLockChange = { profile, locked -> viewModel.setProfileLock(profile, locked) },
+                                showProfileLockControls = hasProfilesPermission,
+                                columns = columns,
+                                reverse = reverse,
+                                showList = showList,
+                                selectedIndex = selectedAppIndex,
+                                onSelect = { selectedAppIndex = it },
                             )
                         }
-                        RecentCallsCard(calls = viewModel.recentCalls)
-                        if (missingContactsPermission) {
-                            ContactResults(
-                                contacts = emptyList(),
-                                missingPermission = true,
-                                onPermissionRequest = { viewModel.requestContactsPermission(context as AppCompatActivity) },
-                                onPermissionRequestRejected = { viewModel.disableContactsSearch() },
+
+                        SearchLens.People -> {
+                            if (!callLogAccess && !callsOfferDismissed) {
+                                OptInChip(
+                                    key = "calls",
+                                    icon = R.drawable.call_24px,
+                                    text = context.getString(R.string.search_opt_in_calls),
+                                    onAllow = { SearchOptIn.CallLog.request(context, optInAttempts++) },
+                                    onDismiss = {
+                                        SearchOptIn.CallLog.dismiss(context)
+                                        callsOfferDismissed = true
+                                    },
+                                )
+                            }
+                            RecentCallsCard(calls = viewModel.recentCalls)
+                            if (missingContactsPermission) {
+                                ContactResults(
+                                    contacts = emptyList(),
+                                    missingPermission = true,
+                                    onPermissionRequest = { viewModel.requestContactsPermission(context as AppCompatActivity) },
+                                    onPermissionRequestRejected = { viewModel.disableContactsSearch() },
+                                    reverse = reverse,
+                                    selectedIndex = -1,
+                                    onSelect = {},
+                                    highlightedItem = null,
+                                    truncate = false,
+                                    onShowAll = {},
+                                )
+                            } else {
+                                QuickContactsCard(
+                                    contacts = viewModel.quickContacts,
+                                    showEmptyState = viewModel.recentCalls.isEmpty(),
+                                )
+                            }
+                        }
+
+                        SearchLens.Events -> {
+                            CalendarResults(
+                                events = viewModel.upcomingCalendarEvents,
+                                missingPermission = missingCalendarPermission,
+                                onPermissionRequest = { viewModel.requestCalendarPermission(context as AppCompatActivity) },
+                                onPermissionRequestRejected = { viewModel.disableCalendarSearch() },
                                 reverse = reverse,
-                                selectedIndex = -1,
-                                onSelect = {},
+                                selectedIndex = shownIndex(selectedCalendarIndex),
+                                onSelect = selector(viewModel.upcomingCalendarEvents, ResultKind.Event) { selectedCalendarIndex = it },
                                 highlightedItem = null,
                                 truncate = false,
                                 onShowAll = {},
                             )
-                        } else {
-                            QuickContactsCard(
-                                contacts = viewModel.quickContacts,
-                                showEmptyState = viewModel.recentCalls.isEmpty(),
+                            if (viewModel.upcomingCalendarEvents.isEmpty() && !missingCalendarPermission) {
+                                EmptyLens(R.string.search_events_empty)
+                            }
+                        }
+
+                        SearchLens.Files -> RecentFilesCard(
+                            files = viewModel.recentMediaFiles.take(RecentFilesInLens),
+                            showEmptyState = true,
+                        )
+
+                        SearchLens.Jots -> {
+                            JotResults(
+                                jots = jots,
+                                enterId = null,
+                                reverse = reverse,
+                                viewModel = viewModel,
+                                onInspect = inspect?.let { { task -> it(SearchHit.Jot(task)) } },
+                            )
+                            if (jots.isEmpty()) EmptyLens(R.string.search_jots_empty)
+                        }
+
+                        SearchLens.Alerts -> {
+                            if (!smsAccess && !smsOfferDismissed) {
+                                OptInChip(
+                                    key = "sms",
+                                    icon = R.drawable.sms_24px,
+                                    text = context.getString(R.string.search_opt_in_sms),
+                                    onAllow = { SearchOptIn.SmsCodes.request(context, optInAttempts++) },
+                                    onDismiss = {
+                                        SearchOptIn.SmsCodes.dismiss(context)
+                                        smsOfferDismissed = true
+                                    },
+                                )
+                            }
+                            // What is on screen now, then what was dismissed in the last two days.
+                            val (earlier, active) = alerts.partition { it.source == AlertSource.Recent }
+                            AlertResults(
+                                alerts = active,
+                                enterId = null,
+                                reverse = reverse,
+                                viewModel = viewModel,
+                                onInspect = inspect,
+                                bodyLines = 2,
+                            )
+                            if (earlier.isNotEmpty()) {
+                                // The label belongs above its card, whichever way the list is laid out.
+                                if (!reverse) SectionLabel(R.string.search_alerts_recent, reverse)
+                                AlertResults(
+                                    alerts = earlier,
+                                    enterId = null,
+                                    reverse = reverse,
+                                    viewModel = viewModel,
+                                    onInspect = inspect,
+                                    key = "alert-recent",
+                                    bodyLines = 2,
+                                )
+                                if (reverse) SectionLabel(R.string.search_alerts_recent, reverse)
+                            }
+                            if (alerts.isEmpty()) EmptyLens(R.string.search_alerts_empty)
+                        }
+
+                        SearchLens.System -> SettingResults(
+                            settings = viewModel.quickSettings(),
+                            enterId = null,
+                            reverse = reverse,
+                            viewModel = viewModel,
+                            onInspect = inspect,
+                        )
+
+                        SearchLens.Web -> Unit
+                    }
+                } else if (isAll) {
+                    // Answers computed from the query itself take the hero's place, nearest the field.
+                    UnitConverterResults(
+                        converters = viewModel.unitConverterResults,
+                        reverse = reverse,
+                        truncate = expandedCategory != SearchCategory.UnitConverter,
+                        onShowAll = { viewModel.expandCategory(SearchCategory.UnitConverter) },
+                    )
+                    CalculatorResults(viewModel.calculatorResults, reverse = reverse)
+                    TimezoneResultCard(result = timezoneResult)
+                    DateMathResultCard(result = dateMathResult)
+
+                    // Emitted best first either way: at the top of a list that runs down, and right
+                    // above the deck in one that runs up. Only the label changes sides.
+                    val rows = if (hero != null) topHits.filter { it.id != hero.id } else topHits
+                    if (topHits.isNotEmpty() && !reverse) SectionLabel(R.string.search_section_top_hits, reverse)
+                    if (hero != null) {
+                        HeroCard(
+                            hit = hero,
+                            highlight = hero.id == enterId,
+                            reverse = reverse,
+                            viewModel = viewModel,
+                            onDetails = { expandedHit = hero.id },
+                        )
+                    }
+                    TopHits(
+                        hits = rows,
+                        enterId = enterId,
+                        reverse = reverse,
+                        expandedId = expandedHit,
+                        onExpand = { expandedHit = it },
+                        viewModel = viewModel,
+                        onInspect = inspect,
+                    )
+                    // An app that leads without being the hero still offers its shortcuts. Unfolded,
+                    // the inspector lists them.
+                    if (!split && hero == null) TopAppInlineShortcuts(topApp = enterItem as? Application)
+                    if (topHits.isNotEmpty() && reverse) SectionLabel(R.string.search_section_top_hits, reverse)
+
+                    // Nothing here is what the query names. It is not dressed up as a top hit: one
+                    // plain row offers to take the query elsewhere, and Enter runs it.
+                    fallback?.let { elsewhere ->
+                        CardRows(key = "fallback", ids = listOf(elsewhere.id), reverse = reverse) {
+                            CommandRow(
+                                command = elsewhere.command,
+                                highlight = elsewhere.id == enterId,
+                                onClick = { viewModel.launch(context, elsewhere) },
                             )
                         }
                     }
+                }
 
-                    SearchLens.Events -> {
-                        CalendarResults(
-                            events = viewModel.upcomingCalendarEvents,
+                for (kind in sections) {
+                    val label: Int? = if (isAll) {
+                        when (kind) {
+                            ResultKind.App -> R.string.search_lens_apps.takeIf { apps.isNotEmpty() }
+                            ResultKind.Shortcut -> R.string.search_section_shortcuts.takeIf { shortcuts.isNotEmpty() }
+                            ResultKind.Contact -> R.string.search_lens_people.takeIf { contacts.isNotEmpty() }
+                            ResultKind.Event -> R.string.search_lens_events.takeIf { events.isNotEmpty() }
+                            ResultKind.File -> R.string.search_lens_files.takeIf { files.isNotEmpty() }
+                            ResultKind.Jot -> R.string.search_lens_jots.takeIf { jots.isNotEmpty() }
+                            ResultKind.Alert -> R.string.search_lens_alerts.takeIf { alerts.isNotEmpty() }
+                            ResultKind.Setting -> R.string.search_lens_system.takeIf { settings.isNotEmpty() }
+                            ResultKind.Web -> R.string.search_lens_web.takeIf {
+                                locations.isNotEmpty() || articles.isNotEmpty() || websites.isNotEmpty()
+                            }
+
+                            ResultKind.Command, ResultKind.Tool, ResultKind.JotCapture -> null
+                        }
+                    } else {
+                        null
+                    }
+                    // The label reads above its card: before it in a list that runs down, after it
+                    // in one that runs up.
+                    if (label != null && !reverse) SectionLabel(label, reverse)
+                    when (kind) {
+                        // In All the matching apps are a tight grid under the top hits, or compact
+                        // rows for someone who keeps apps as a list. The Apps lens draws them full size.
+                        // One or two apps are rows as well: a grid of one icon is a hole in the page.
+                        ResultKind.App -> if (isAll && (showList || apps.size <= AppsAsRows)) {
+                            CompactResults(
+                                key = "apps",
+                                kind = ResultKind.App,
+                                items = apps,
+                                enterId = enterId,
+                                reverse = reverse,
+                                expandedId = expandedHit,
+                                onExpand = { expandedHit = it },
+                                viewModel = viewModel,
+                                limit = if (expandedCategory != SearchCategory.Apps) RowsInAll else Int.MAX_VALUE,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Apps) },
+                                onInspect = inspect,
+                            )
+                        } else if (isAll) {
+                            CompactAppGrid(
+                                apps = apps,
+                                columns = when {
+                                    split -> SplitAppColumns
+                                    isUnfolded -> UnfoldedAppColumns
+                                    else -> CoverAppColumns
+                                },
+                                reverse = reverse,
+                                highlightedItem = enterItem as? Application,
+                                maxRows = if (expandedCategory != SearchCategory.Apps) AppRowsInAll else Int.MAX_VALUE,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Apps) },
+                            )
+                        } else {
+                            AppResults(
+                                apps = apps,
+                                highlightedItem = enterItem as? Application,
+                                columns = columns,
+                                reverse = reverse,
+                                showList = showList,
+                                selectedIndex = if (showList) shownIndex(selectedAppIndex) else selectedAppIndex,
+                                onSelect = if (showList) {
+                                    selector(apps, ResultKind.App) { selectedAppIndex = it }
+                                } else {
+                                    { selectedAppIndex = it }
+                                },
+                            )
+                            if (!split) TopAppInlineShortcuts(topApp = apps.firstOrNull())
+                        }
+
+                        // A source that still needs its permission keeps its own card, which asks for it.
+                        ResultKind.Shortcut -> if (isAll && !missingShortcutsPermission) {
+                            CompactResults(
+                                key = "shortcut",
+                                kind = ResultKind.Shortcut,
+                                items = shortcuts,
+                                enterId = enterId,
+                                reverse = reverse,
+                                expandedId = expandedHit,
+                                onExpand = { expandedHit = it },
+                                viewModel = viewModel,
+                                limit = if (expandedCategory != SearchCategory.Shortcuts) RowsInAll else Int.MAX_VALUE,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Shortcuts) },
+                                onInspect = inspect,
+                            )
+                        } else ShortcutResults(
+                            shortcuts = shortcuts,
+                            missingPermission = missingShortcutsPermission,
+                            onPermissionRequest = { viewModel.requestAppShortcutPermission(context as AppCompatActivity) },
+                            onPermissionRequestRejected = { viewModel.disableAppShortcutSearch() },
+                            reverse = reverse,
+                            selectedIndex = shownIndex(selectedShortcutIndex),
+                            onSelect = selector(shortcuts, ResultKind.Shortcut) { selectedShortcutIndex = it },
+                            highlightedItem = enterItem as? AppShortcut,
+                            truncate = isAll && expandedCategory != SearchCategory.Shortcuts,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Shortcuts) },
+                        )
+
+                        ResultKind.Contact -> if (isAll && !missingContactsPermission) {
+                            CompactResults(
+                                key = "contact",
+                                kind = ResultKind.Contact,
+                                items = contacts,
+                                enterId = enterId,
+                                reverse = reverse,
+                                expandedId = expandedHit,
+                                onExpand = { expandedHit = it },
+                                viewModel = viewModel,
+                                limit = if (expandedCategory != SearchCategory.Contacts) RowsInAll else Int.MAX_VALUE,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Contacts) },
+                                onInspect = inspect,
+                            )
+                        } else {
+                            ContactResults(
+                                contacts = contacts,
+                                missingPermission = missingContactsPermission,
+                                onPermissionRequest = { viewModel.requestContactsPermission(context as AppCompatActivity) },
+                                onPermissionRequestRejected = { viewModel.disableContactsSearch() },
+                                reverse = reverse,
+                                selectedIndex = shownIndex(selectedContactIndex),
+                                onSelect = selector(contacts, ResultKind.Contact) { selectedContactIndex = it },
+                                highlightedItem = enterItem as? Contact,
+                                truncate = isAll && expandedCategory != SearchCategory.Contacts,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Contacts) },
+                            )
+                            // Callers whose number or name matches, saved as contacts or not.
+                            if (!isAll) RecentCallsCard(calls = viewModel.recentCalls)
+                        }
+
+                        ResultKind.Event -> if (isAll && !missingCalendarPermission) {
+                            CompactResults(
+                                key = "calendar",
+                                kind = ResultKind.Event,
+                                items = events,
+                                enterId = enterId,
+                                reverse = reverse,
+                                expandedId = expandedHit,
+                                onExpand = { expandedHit = it },
+                                viewModel = viewModel,
+                                limit = if (expandedCategory != SearchCategory.Calendar) RowsInAll else Int.MAX_VALUE,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Calendar) },
+                                onInspect = inspect,
+                            )
+                        } else CalendarResults(
+                            events = events,
                             missingPermission = missingCalendarPermission,
                             onPermissionRequest = { viewModel.requestCalendarPermission(context as AppCompatActivity) },
                             onPermissionRequestRejected = { viewModel.disableCalendarSearch() },
                             reverse = reverse,
                             selectedIndex = shownIndex(selectedCalendarIndex),
-                            onSelect = selector(viewModel.upcomingCalendarEvents, ResultKind.Event) { selectedCalendarIndex = it },
-                            highlightedItem = null,
-                            truncate = false,
-                            onShowAll = {},
+                            onSelect = selector(events, ResultKind.Event) { selectedCalendarIndex = it },
+                            highlightedItem = enterItem as? CalendarEvent,
+                            truncate = isAll && expandedCategory != SearchCategory.Calendar,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Calendar) },
                         )
-                        if (viewModel.upcomingCalendarEvents.isEmpty() && !missingCalendarPermission) {
-                            EmptyLens(R.string.search_events_empty)
-                        }
-                    }
 
-                    SearchLens.Files -> RecentFilesCard(
-                        files = viewModel.recentMediaFiles.take(RecentFilesInLens),
-                        showEmptyState = true,
-                    )
-
-                    SearchLens.Jots -> {
-                        JotResults(
-                            jots = jots,
-                            enterId = null,
-                            reverse = reverse,
-                            viewModel = viewModel,
-                            onInspect = inspect?.let { { task -> it(SearchHit.Jot(task)) } },
-                        )
-                        if (jots.isEmpty()) EmptyLens(R.string.search_jots_empty)
-                    }
-
-                    SearchLens.Alerts -> {
-                        if (!smsAccess && !smsOfferDismissed) {
-                            OptInChip(
-                                key = "sms",
-                                icon = R.drawable.sms_24px,
-                                text = context.getString(R.string.search_opt_in_sms),
-                                onAllow = { SearchOptIn.SmsCodes.request(context, optInAttempts++) },
-                                onDismiss = {
-                                    SearchOptIn.SmsCodes.dismiss(context)
-                                    smsOfferDismissed = true
-                                },
-                            )
-                        }
-                        // What is on screen now, then what was dismissed in the last two days.
-                        val (earlier, active) = alerts.partition { it.source == AlertSource.Recent }
-                        AlertResults(
-                            alerts = active,
-                            enterId = null,
-                            reverse = reverse,
-                            viewModel = viewModel,
-                            onInspect = inspect,
-                            bodyLines = 2,
-                        )
-                        if (earlier.isNotEmpty()) {
-                            // The label belongs above its card, whichever way the list is laid out.
-                            if (!reverse) SectionLabel(R.string.search_alerts_recent)
-                            AlertResults(
-                                alerts = earlier,
-                                enterId = null,
+                        ResultKind.File -> if (isAll && !missingFilesPermission) {
+                            CompactResults(
+                                key = "file",
+                                kind = ResultKind.File,
+                                items = files,
+                                enterId = enterId,
                                 reverse = reverse,
+                                expandedId = expandedHit,
+                                onExpand = { expandedHit = it },
+                                viewModel = viewModel,
+                                limit = if (expandedCategory != SearchCategory.Files) RowsInAll else Int.MAX_VALUE,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Files) },
+                                onInspect = inspect,
+                            )
+                        } else if (!missingFilesPermission && fileRows.isNotEmpty()) {
+                            // The Files lens: every match, with a day's burst of photos as one row.
+                            FileRowResults(
+                                rows = fileRows,
+                                enterId = enterId,
+                                reverse = reverse,
+                                openBursts = openBursts,
+                                onToggleBurst = { openBursts = if (it in openBursts) openBursts - it else openBursts + it },
+                                expandedId = expandedHit,
+                                onExpand = { expandedHit = it },
                                 viewModel = viewModel,
                                 onInspect = inspect,
-                                key = "alert-recent",
-                                bodyLines = 2,
                             )
-                            if (reverse) SectionLabel(R.string.search_alerts_recent)
-                        }
-                        if (alerts.isEmpty()) EmptyLens(R.string.search_alerts_empty)
-                    }
-
-                    SearchLens.System -> SettingResults(
-                        settings = viewModel.quickSettings(),
-                        enterId = null,
-                        reverse = reverse,
-                        viewModel = viewModel,
-                        onInspect = inspect,
-                    )
-
-                    SearchLens.Web -> Unit
-                }
-            } else if (isAll) {
-                // Answers computed from the query itself sit nearest the field, above the top hits.
-                UnitConverterResults(
-                    converters = viewModel.unitConverterResults,
-                    reverse = reverse,
-                    truncate = expandedCategory != SearchCategory.UnitConverter,
-                    onShowAll = { viewModel.expandCategory(SearchCategory.UnitConverter) },
-                )
-                CalculatorResults(viewModel.calculatorResults, reverse = reverse)
-                TimezoneResultCard(result = timezoneResult)
-                DateMathResultCard(result = dateMathResult)
-
-                if (topHits.isNotEmpty()) SectionLabel(R.string.search_section_top_hits)
-                TopHits(
-                    hits = topHits,
-                    enterId = enterId,
-                    reverse = reverse,
-                    expandedId = expandedHit,
-                    onExpand = { expandedHit = it },
-                    viewModel = viewModel,
-                    onInspect = inspect,
-                )
-                // Unfolded, the inspector lists the app's shortcuts.
-                if (!split) TopAppInlineShortcuts(topApp = enterItem as? Application)
-            }
-
-            for (kind in sections) {
-                if (isAll) {
-                    val label = when (kind) {
-                        ResultKind.App -> R.string.search_lens_apps.takeIf { apps.isNotEmpty() }
-                        ResultKind.Shortcut -> R.string.search_section_shortcuts.takeIf { shortcuts.isNotEmpty() }
-                        ResultKind.Contact -> R.string.search_lens_people.takeIf { contacts.isNotEmpty() }
-                        ResultKind.Event -> R.string.search_lens_events.takeIf { events.isNotEmpty() }
-                        ResultKind.File -> R.string.search_lens_files.takeIf { files.isNotEmpty() }
-                        ResultKind.Jot -> R.string.search_lens_jots.takeIf { jots.isNotEmpty() }
-                        ResultKind.Alert -> R.string.search_lens_alerts.takeIf { alerts.isNotEmpty() }
-                        ResultKind.Setting -> R.string.search_lens_system.takeIf { settings.isNotEmpty() }
-                        ResultKind.Web -> R.string.search_lens_web.takeIf {
-                            locations.isNotEmpty() || articles.isNotEmpty() || websites.isNotEmpty()
-                        }
-
-                        ResultKind.Command, ResultKind.Tool, ResultKind.JotCapture -> null
-                    }
-                    if (label != null) SectionLabel(label)
-                }
-                when (kind) {
-                    // In All the matching apps are a tight grid under the top hits, or compact
-                    // rows for someone who keeps apps as a list. The Apps lens draws them full size.
-                    ResultKind.App -> if (isAll && showList) {
-                        CompactResults(
-                            key = "apps",
-                            kind = ResultKind.App,
-                            items = apps,
-                            enterId = enterId,
+                        } else FileResults(
+                            files = files,
+                            missingPermission = missingFilesPermission,
+                            onPermissionRequest = { viewModel.requestFilesPermission(context as AppCompatActivity) },
+                            onPermissionRequestRejected = { viewModel.disableFilesSearch() },
                             reverse = reverse,
-                            expandedId = expandedHit,
-                            onExpand = { expandedHit = it },
-                            viewModel = viewModel,
-                            limit = if (expandedCategory != SearchCategory.Apps) RowsInAll else Int.MAX_VALUE,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Apps) },
-                            onInspect = inspect,
-                        )
-                    } else if (isAll) {
-                        CompactAppGrid(
-                            apps = apps,
-                            columns = when {
-                                split -> SplitAppColumns
-                                isUnfolded -> UnfoldedAppColumns
-                                else -> CoverAppColumns
-                            },
-                            reverse = reverse,
-                            highlightedItem = enterItem as? Application,
-                            maxRows = if (expandedCategory != SearchCategory.Apps) AppRowsInAll else Int.MAX_VALUE,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Apps) },
-                        )
-                    } else {
-                        AppResults(
-                            apps = apps,
-                            highlightedItem = enterItem as? Application,
-                            columns = columns,
-                            reverse = reverse,
-                            showList = showList,
-                            selectedIndex = if (showList) shownIndex(selectedAppIndex) else selectedAppIndex,
-                            onSelect = if (showList) {
-                                selector(apps, ResultKind.App) { selectedAppIndex = it }
-                            } else {
-                                { selectedAppIndex = it }
-                            },
-                        )
-                        if (!split) TopAppInlineShortcuts(topApp = apps.firstOrNull())
-                    }
-
-                    // A source that still needs its permission keeps its own card, which asks for it.
-                    ResultKind.Shortcut -> if (isAll && !missingShortcutsPermission) {
-                        CompactResults(
-                            key = "shortcut",
-                            kind = ResultKind.Shortcut,
-                            items = shortcuts,
-                            enterId = enterId,
-                            reverse = reverse,
-                            expandedId = expandedHit,
-                            onExpand = { expandedHit = it },
-                            viewModel = viewModel,
-                            limit = if (expandedCategory != SearchCategory.Shortcuts) RowsInAll else Int.MAX_VALUE,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Shortcuts) },
-                            onInspect = inspect,
-                        )
-                    } else ShortcutResults(
-                        shortcuts = shortcuts,
-                        missingPermission = missingShortcutsPermission,
-                        onPermissionRequest = { viewModel.requestAppShortcutPermission(context as AppCompatActivity) },
-                        onPermissionRequestRejected = { viewModel.disableAppShortcutSearch() },
-                        reverse = reverse,
-                        selectedIndex = shownIndex(selectedShortcutIndex),
-                        onSelect = selector(shortcuts, ResultKind.Shortcut) { selectedShortcutIndex = it },
-                        highlightedItem = enterItem as? AppShortcut,
-                        truncate = isAll && expandedCategory != SearchCategory.Shortcuts,
-                        onShowAll = { viewModel.expandCategory(SearchCategory.Shortcuts) },
-                    )
-
-                    ResultKind.Contact -> if (isAll && !missingContactsPermission) {
-                        CompactResults(
-                            key = "contact",
-                            kind = ResultKind.Contact,
-                            items = contacts,
-                            enterId = enterId,
-                            reverse = reverse,
-                            expandedId = expandedHit,
-                            onExpand = { expandedHit = it },
-                            viewModel = viewModel,
-                            limit = if (expandedCategory != SearchCategory.Contacts) RowsInAll else Int.MAX_VALUE,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Contacts) },
-                            onInspect = inspect,
-                        )
-                    } else {
-                        ContactResults(
-                            contacts = contacts,
-                            missingPermission = missingContactsPermission,
-                            onPermissionRequest = { viewModel.requestContactsPermission(context as AppCompatActivity) },
-                            onPermissionRequestRejected = { viewModel.disableContactsSearch() },
-                            reverse = reverse,
-                            selectedIndex = shownIndex(selectedContactIndex),
-                            onSelect = selector(contacts, ResultKind.Contact) { selectedContactIndex = it },
-                            highlightedItem = enterItem as? Contact,
-                            truncate = isAll && expandedCategory != SearchCategory.Contacts,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Contacts) },
-                        )
-                        // Callers whose number or name matches, saved as contacts or not.
-                        if (!isAll) RecentCallsCard(calls = viewModel.recentCalls)
-                    }
-
-                    ResultKind.Event -> if (isAll && !missingCalendarPermission) {
-                        CompactResults(
-                            key = "calendar",
-                            kind = ResultKind.Event,
-                            items = events,
-                            enterId = enterId,
-                            reverse = reverse,
-                            expandedId = expandedHit,
-                            onExpand = { expandedHit = it },
-                            viewModel = viewModel,
-                            limit = if (expandedCategory != SearchCategory.Calendar) RowsInAll else Int.MAX_VALUE,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Calendar) },
-                            onInspect = inspect,
-                        )
-                    } else CalendarResults(
-                        events = events,
-                        missingPermission = missingCalendarPermission,
-                        onPermissionRequest = { viewModel.requestCalendarPermission(context as AppCompatActivity) },
-                        onPermissionRequestRejected = { viewModel.disableCalendarSearch() },
-                        reverse = reverse,
-                        selectedIndex = shownIndex(selectedCalendarIndex),
-                        onSelect = selector(events, ResultKind.Event) { selectedCalendarIndex = it },
-                        highlightedItem = enterItem as? CalendarEvent,
-                        truncate = isAll && expandedCategory != SearchCategory.Calendar,
-                        onShowAll = { viewModel.expandCategory(SearchCategory.Calendar) },
-                    )
-
-                    ResultKind.File -> if (isAll && !missingFilesPermission) {
-                        CompactResults(
-                            key = "file",
-                            kind = ResultKind.File,
-                            items = files,
-                            enterId = enterId,
-                            reverse = reverse,
-                            expandedId = expandedHit,
-                            onExpand = { expandedHit = it },
-                            viewModel = viewModel,
-                            limit = if (expandedCategory != SearchCategory.Files) RowsInAll else Int.MAX_VALUE,
+                            selectedIndex = shownIndex(selectedFileIndex),
+                            onSelect = selector(files, ResultKind.File) { selectedFileIndex = it },
+                            highlightedItem = enterItem as? File,
+                            truncate = isAll && expandedCategory != SearchCategory.Files,
                             onShowAll = { viewModel.expandCategory(SearchCategory.Files) },
-                            onInspect = inspect,
                         )
-                    } else FileResults(
-                        files = files,
-                        missingPermission = missingFilesPermission,
-                        onPermissionRequest = { viewModel.requestFilesPermission(context as AppCompatActivity) },
-                        onPermissionRequestRejected = { viewModel.disableFilesSearch() },
-                        reverse = reverse,
-                        selectedIndex = shownIndex(selectedFileIndex),
-                        onSelect = selector(files, ResultKind.File) { selectedFileIndex = it },
-                        highlightedItem = enterItem as? File,
-                        truncate = isAll && expandedCategory != SearchCategory.Files,
-                        onShowAll = { viewModel.expandCategory(SearchCategory.Files) },
-                    )
 
-                    ResultKind.Jot -> JotResults(
-                        jots = jots,
-                        enterId = enterId,
-                        reverse = reverse,
-                        viewModel = viewModel,
-                        limit = if (isAll && expandedCategory != SearchCategory.Jots) RowsInAll else Int.MAX_VALUE,
-                        onShowAll = { viewModel.expandCategory(SearchCategory.Jots) },
-                        onInspect = inspect?.let { { task -> it(SearchHit.Jot(task)) } },
-                    )
-
-                    ResultKind.JotCapture -> jotCapture?.let { capture ->
-                        CardRows(key = "save-jot", ids = listOf(SearchHit.SaveJotId), reverse = reverse) {
-                            SaveJotRow(
-                                capture = capture,
-                                highlight = enterId == SearchHit.SaveJotId,
-                                onSave = { viewModel.saveJot(capture) },
-                            )
-                        }
-                    }
-
-                    ResultKind.Alert -> AlertResults(
-                        alerts = alerts,
-                        enterId = enterId,
-                        reverse = reverse,
-                        viewModel = viewModel,
-                        limit = if (isAll && expandedCategory != SearchCategory.Alerts) RowsInAll else Int.MAX_VALUE,
-                        onShowAll = { viewModel.expandCategory(SearchCategory.Alerts) },
-                        onInspect = inspect,
-                        bodyLines = if (isAll) 1 else 2,
-                    )
-
-                    ResultKind.Setting -> SettingResults(
-                        settings = settings,
-                        enterId = enterId,
-                        reverse = reverse,
-                        viewModel = viewModel,
-                        limit = if (isAll && expandedCategory != SearchCategory.Settings) RowsInAll else Int.MAX_VALUE,
-                        onShowAll = { viewModel.expandCategory(SearchCategory.Settings) },
-                        onInspect = inspect,
-                    )
-
-                    // Places, articles and websites share one card in All, one row each. The Web
-                    // lens gives each its own card with the summary, map or preview.
-                    ResultKind.Web -> if (isAll && !missingLocationPermission) {
-                        CompactResults(
-                            key = "web",
-                            kind = ResultKind.Web,
-                            items = locations + articles + websites,
+                        ResultKind.Jot -> JotResults(
+                            jots = jots,
                             enterId = enterId,
                             reverse = reverse,
-                            expandedId = expandedHit,
-                            onExpand = { expandedHit = it },
                             viewModel = viewModel,
-                            limit = if (expandedCategory != SearchCategory.Location) RowsInAll else Int.MAX_VALUE,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Location) },
+                            limit = if (isAll && expandedCategory != SearchCategory.Jots) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Jots) },
+                            onInspect = inspect?.let { { task -> it(SearchHit.Jot(task)) } },
+                        )
+
+                        ResultKind.JotCapture -> jotCapture?.let { capture ->
+                            CardRows(key = "save-jot", ids = listOf(SearchHit.SaveJotId), reverse = reverse) {
+                                SaveJotRow(
+                                    capture = capture,
+                                    highlight = enterId == SearchHit.SaveJotId,
+                                    onSave = { viewModel.saveJot(capture) },
+                                )
+                            }
+                        }
+
+                        ResultKind.Alert -> AlertResults(
+                            alerts = alerts,
+                            enterId = enterId,
+                            reverse = reverse,
+                            viewModel = viewModel,
+                            limit = if (isAll && expandedCategory != SearchCategory.Alerts) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Alerts) },
+                            onInspect = inspect,
+                            bodyLines = if (isAll) 1 else 2,
+                        )
+
+                        ResultKind.Setting -> SettingResults(
+                            settings = settings,
+                            enterId = enterId,
+                            reverse = reverse,
+                            viewModel = viewModel,
+                            limit = if (isAll && expandedCategory != SearchCategory.Settings) RowsInAll else Int.MAX_VALUE,
+                            onShowAll = { viewModel.expandCategory(SearchCategory.Settings) },
                             onInspect = inspect,
                         )
-                    } else {
-                        LocationResults(
-                            locations = locations,
-                            missingPermission = missingLocationPermission,
-                            onPermissionRequest = { viewModel.requestLocationPermission(context as AppCompatActivity) },
-                            onPermissionRequestRejected = { viewModel.disableLocationSearch() },
-                            reverse = reverse,
-                            selectedIndex = shownIndex(selectedLocationIndex),
-                            onSelect = selector(locations, ResultKind.Web) { selectedLocationIndex = it },
-                            highlightedItem = enterItem as? Location,
-                            truncate = isAll && expandedCategory != SearchCategory.Location,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Location) },
-                        )
-                        ArticleResults(
-                            articles = articles,
-                            selectedIndex = shownIndex(selectedArticleIndex),
-                            onSelect = selector(articles, ResultKind.Web) { selectedArticleIndex = it },
-                            highlightedItem = enterItem as? Article,
-                            reverse = reverse,
-                        )
-                        WebsiteResults(
-                            websites = websites,
-                            selectedIndex = shownIndex(selectedWebsiteIndex),
-                            onSelect = selector(websites, ResultKind.Web) { selectedWebsiteIndex = it },
-                            highlightedItem = enterItem as? Website,
-                            reverse = reverse,
-                        )
-                    }
 
-                    // Shown among the top hits only.
-                    ResultKind.Command, ResultKind.Tool -> Unit
+                        // Places, articles and websites share one card in All, one row each. The Web
+                        // lens gives each its own card with the summary, map or preview.
+                        ResultKind.Web -> if (isAll && !missingLocationPermission) {
+                            CompactResults(
+                                key = "web",
+                                kind = ResultKind.Web,
+                                items = locations + articles + websites,
+                                enterId = enterId,
+                                reverse = reverse,
+                                expandedId = expandedHit,
+                                onExpand = { expandedHit = it },
+                                viewModel = viewModel,
+                                limit = if (expandedCategory != SearchCategory.Location) RowsInAll else Int.MAX_VALUE,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Location) },
+                                onInspect = inspect,
+                            )
+                        } else {
+                            LocationResults(
+                                locations = locations,
+                                missingPermission = missingLocationPermission,
+                                onPermissionRequest = { viewModel.requestLocationPermission(context as AppCompatActivity) },
+                                onPermissionRequestRejected = { viewModel.disableLocationSearch() },
+                                reverse = reverse,
+                                selectedIndex = shownIndex(selectedLocationIndex),
+                                onSelect = selector(locations, ResultKind.Web) { selectedLocationIndex = it },
+                                highlightedItem = enterItem as? Location,
+                                truncate = isAll && expandedCategory != SearchCategory.Location,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Location) },
+                            )
+                            ArticleResults(
+                                articles = articles,
+                                selectedIndex = shownIndex(selectedArticleIndex),
+                                onSelect = selector(articles, ResultKind.Web) { selectedArticleIndex = it },
+                                highlightedItem = enterItem as? Article,
+                                reverse = reverse,
+                            )
+                            WebsiteResults(
+                                websites = websites,
+                                selectedIndex = shownIndex(selectedWebsiteIndex),
+                                onSelect = selector(websites, ResultKind.Web) { selectedWebsiteIndex = it },
+                                highlightedItem = enterItem as? Website,
+                                reverse = reverse,
+                            )
+                        }
+
+                        // Shown among the top hits only.
+                        ResultKind.Command, ResultKind.Tool -> Unit
+                    }
+                    if (label != null && reverse) SectionLabel(label, reverse)
+                }
+
+                // What All found and did not list, farthest from the field: a count per lens.
+                if (isAll && !isSearchEmpty) {
+                    MoreChips(chips = moreChips, reverse = reverse, onSelect = { viewModel.selectLens(it) })
                 }
             }
         }
@@ -900,12 +984,22 @@ private fun SearchPanes(
     )
 }
 
-/** A quiet eyebrow above a card: small, upper case and muted, so it labels without competing. */
-private fun LazyListScope.SectionLabel(@StringRes text: Int) {
+/**
+ * A quiet eyebrow above a card: small, upper case and muted, so it labels without competing.
+ *
+ * It is spaced to belong to the card under it. In a list that runs up, that card brings its own
+ * 8dp above itself, and the card over the label brings none.
+ */
+private fun LazyListScope.SectionLabel(@StringRes text: Int, reverse: Boolean) {
     item(key = "section-label-$text", contentType = "section-label") {
         Text(
             text = stringResource(text).uppercase(),
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+            modifier = Modifier.padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = if (reverse) 14.dp else 10.dp,
+                bottom = if (reverse) 0.dp else 4.dp,
+            ),
             style = DeckEyebrowStyle,
             color = deckColors().contentFaint,
             maxLines = 1,

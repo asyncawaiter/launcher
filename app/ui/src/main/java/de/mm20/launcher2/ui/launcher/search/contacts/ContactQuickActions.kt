@@ -64,6 +64,25 @@ private fun Contact.whatsAppAction(context: Context, suffix: String): CustomCont
 private fun CustomContactAction.intent(): Intent =
     Intent(Intent.ACTION_VIEW).setPackage(packageName).setDataAndType(uri, mimeType)
 
+/** True if WhatsApp is installed and has a chat to open for this contact or for [phone]. */
+internal fun Contact.hasWhatsAppChat(context: Context, phone: String?): Boolean {
+    if (context.packageManager.getApplicationIconOrNull(WhatsAppPackage) == null) return false
+    return whatsAppAction(context, WhatsAppChat) != null ||
+            phone.orEmpty().count { it.isDigit() } >= MinWhatsAppDigits
+}
+
+/**
+ * Opens the WhatsApp chat with this contact: the one WhatsApp itself put on the contact, or
+ * failing that the chat for [phone]. Returns false if there was nothing to open.
+ */
+internal fun Contact.openWhatsAppChat(context: Context, phone: String?): Boolean {
+    val chat = whatsAppAction(context, WhatsAppChat)
+    if (chat != null && context.tryStartActivity(chat.intent())) return true
+    val digits = phone.orEmpty().filter { it.isDigit() }
+    return digits.length >= MinWhatsAppDigits &&
+            context.tryStartActivity(Intent(Intent.ACTION_VIEW, "https://wa.me/$digits".toUri()))
+}
+
 @Composable
 internal fun ContactCallButton(
     phone: String,

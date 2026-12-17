@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.UserManager
 import android.text.format.DateFormat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.mutableStateListOf
@@ -14,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import de.mm20.launcher2.calendar.CalendarRepository
 import de.mm20.launcher2.crashreporter.CrashReporter
 import de.mm20.launcher2.devicepose.DevicePoseProvider
+import de.mm20.launcher2.files.FileNames
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
 import de.mm20.launcher2.ktx.sendWithBackgroundPermission
 import de.mm20.launcher2.ktx.tryStartActivity
@@ -39,12 +41,14 @@ import de.mm20.launcher2.search.Location
 import de.mm20.launcher2.search.SavableSearchable
 import de.mm20.launcher2.search.SearchResults
 import de.mm20.launcher2.search.SearchService
+import de.mm20.launcher2.search.StringNormalizer
 import de.mm20.launcher2.search.Website
 import de.mm20.launcher2.search.data.Calculator
 import de.mm20.launcher2.search.data.UnitConverter
 import de.mm20.launcher2.searchable.SavableSearchableRepository
 import de.mm20.launcher2.searchable.VisibilityLevel
 import de.mm20.launcher2.services.favorites.FavoritesService
+import de.mm20.launcher2.services.tags.TagsService
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.jot.JotArchive
 import de.mm20.launcher2.ui.launcher.jot.JotBoardRepository
@@ -59,6 +63,7 @@ import de.mm20.launcher2.ui.launcher.search.command.CommandMatch
 import de.mm20.launcher2.ui.launcher.search.command.CommandParser
 import de.mm20.launcher2.ui.launcher.search.command.DateMathEngine
 import de.mm20.launcher2.ui.launcher.search.command.DateMathResult
+import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 import de.mm20.launcher2.ui.launcher.search.command.InstalledApp
 import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertEngine
 import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertItem
@@ -86,8 +91,16 @@ import de.mm20.launcher2.ui.launcher.search.now.MeetingLinks
 import de.mm20.launcher2.ui.launcher.search.people.RecentCall
 import de.mm20.launcher2.ui.launcher.search.people.RecentCalls
 import de.mm20.launcher2.ui.launcher.search.rank.Certainty
+import de.mm20.launcher2.ui.launcher.search.rank.EntityFolding
+import de.mm20.launcher2.ui.launcher.search.rank.FileRow
+import de.mm20.launcher2.ui.launcher.search.rank.FileStanding
+import de.mm20.launcher2.ui.launcher.search.rank.HiddenText
+import de.mm20.launcher2.ui.launcher.search.rank.Keywords
+import de.mm20.launcher2.ui.launcher.search.rank.LensCounts
+import de.mm20.launcher2.ui.launcher.search.rank.MoreChip
 import de.mm20.launcher2.ui.launcher.search.rank.RankCandidate
 import de.mm20.launcher2.ui.launcher.search.rank.RankedHit
+import de.mm20.launcher2.ui.launcher.search.rank.SectionPlan
 import de.mm20.launcher2.ui.launcher.search.rank.SearchRanker
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
@@ -99,6 +112,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -109,9 +123,10 @@ import org.koin.core.component.inject
 /**
  * Everything Search shows, for one query and one [SearchScope].
  *
- * Every local source is queried whatever the lens, then ranked together by [SearchRanker]. The
- * lens only decides which of those results are displayed, so switching lenses is instant and the
- * count on each lens is always what selecting it would show.
+ * Every local source is queried whatever the lens, then ranked together by [SearchRanker], which
+ * alone decides what matches: a source may return more than the query names, and what ranking
+ * cannot tie to the query is dropped. The lens only decides which of those results are displayed,
+ * so switching lenses is instant.
  */
 class SearchVM : ViewModel(), KoinComponent {
 
@@ -125,6 +140,8 @@ class SearchVM : ViewModel(), KoinComponent {
     private val notificationRepository: NotificationRepository by inject()
     private val calendarRepository: CalendarRepository by inject()
     private val searchService: SearchService by inject()
+    private val tagsService: TagsService by inject()
+    private val stringNormalizer: StringNormalizer by inject()
 
     private val fileSearchSettings: FileSearchSettings by inject()
     private val contactSearchSettings: ContactSearchSettings by inject()
@@ -144,7 +161,10 @@ class SearchVM : ViewModel(), KoinComponent {
     /** The lens and the Online and Hidden modifiers. */
     val scope = mutableStateOf(SearchScope())
 
-    /** How many results each lens holds for the current query. A lens with no entry shows no count. */
+    /**
+     * How many results each lens holds that the query names. A lens with no entry shows no count:
+     * with a query, that is a lens holding nothing but guesses.
+     */
     val lensCounts = mutableStateOf<Map<SearchLens, Int>>(emptyMap())
 
     val expandedCategory = mutableStateOf<SearchCategory?>(null)
@@ -178,11 +198,48 @@ class SearchVM : ViewModel(), KoinComponent {
     /** The jot the query would save. */
     val jotCapture = mutableStateOf<JotCapture?>(null)
 
-    /** The best few results from any source. Only filled in [SearchLens.All] with a query. */
+    /**
+     * The results the query names, from any source, best first. Only filled in [SearchLens.All]
+     * with a query, and only ever with strong results: it is empty when the query names nothing.
+     */
     val topHits = mutableStateListOf<SearchHit>()
 
-    /** The sources that still have results below the top hits, best first. */
+    /**
+     * The first of [topHits], when it is the one result the query plainly means and there is a
+     * card for it. It is then drawn as that card, and the top hits list starts after it.
+     */
+    val hero = mutableStateOf<SearchHit?>(null)
+
+    /** The shortcuts of the app in [hero] that the query found. Its card offers them first. */
+    val heroShortcuts = mutableStateListOf<AppShortcut>()
+
+    /** The sources All lists as cards under the top hits, best first. */
     val sectionOrder = mutableStateOf<List<ResultKind>>(emptyList())
+
+    /** The lenses that hold results All does not list, and how many. */
+    val moreChips = mutableStateOf<List<MoreChip>>(emptyList())
+
+    /**
+     * Where the query goes when it names nothing here: the first target of the deck. Set only in
+     * All when there are no top hits, and Enter then runs it.
+     */
+    val fallback = mutableStateOf<SearchHit.Command?>(null)
+
+    /**
+     * The conversations folded into each contact, by the contact's key. A conversation named
+     * exactly like a contact is offered on the contact in All, instead of as a row of its own.
+     */
+    val conversations = mutableStateOf<Map<String, List<AppShortcut>>>(emptyMap())
+
+    /**
+     * The keys of the results All leaves out although they matched: conversations folded into a
+     * contact, shortcuts offered on the hero card, and files that are only found when files are
+     * what is searched.
+     */
+    val hiddenInAll = mutableStateOf<Set<String>>(emptySet())
+
+    /** The files of the Files lens as rows: bursts of photos from one day are one row. */
+    val fileRows = mutableStateOf<List<FileRow<File>>>(emptyList())
 
     /** The row Enter runs. It is the row that shows the Enter badge, and nothing else ever is. */
     val enterTarget = mutableStateOf<SearchHit?>(null)
@@ -225,6 +282,16 @@ class SearchVM : ViewModel(), KoinComponent {
     val editingJot = mutableStateOf<JotTask?>(null)
 
     val commandDeckDispatchTargets = searchUiSettings.commandDeckDispatchTargets
+
+    /** The same targets, readable while ranking: the first of them is the fallback. */
+    private val deckTargetIds = searchUiSettings.commandDeckDispatchTargets
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * True on a single column, where the best result may be drawn as a hero card. Beside the
+     * inspector it never is: the inspector is the card.
+     */
+    private var singleColumn = true
 
     val favoritesEnabled = searchUiSettings.favorites
     val hideFavorites = mutableStateOf(false)
@@ -384,8 +451,8 @@ class SearchVM : ViewModel(), KoinComponent {
         searchJob?.cancel()
         searchJob = viewModelScope.launch(searchErrors) {
             val provided: Flow<Provided> = if (query.isEmpty()) allApps(scope) else results(query, scope)
-            combine(provided, jots, alerts) { p, jots, alerts ->
-                Inputs(query = query, provided = p, jots = jots, alerts = alerts)
+            combine(provided, jots, alerts, tagged(query)) { p, jots, alerts, tags ->
+                Inputs(query = query, provided = p, jots = jots, alerts = alerts, tags = tags)
             }.collectLatest { latest ->
                 val keys = latest.provided.rankable.map { it.key }.distinct()
                 val usage = if (keys.isEmpty()) emptyMap() else searchableRepository.getWeights(keys).first()
@@ -394,6 +461,36 @@ class SearchVM : ViewModel(), KoinComponent {
             }
         }
         loadBrowseData()
+    }
+
+    /**
+     * The tags the query names, by the key of everything that carries one. Searching for a tag
+     * finds what is tagged with it, and ranking has to be told why: the tag is in no label.
+     */
+    private fun tagged(query: String): Flow<Map<String, List<String>>> = flow {
+        emit(emptyMap())
+        if (query.isBlank()) return@flow
+        // Tags are kept in the launcher's database, which cannot be read before the first unlock.
+        if (context.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return@flow
+        val named = tagsService.getAllTags().first()
+            .filter { SearchRanker.matchBand(query, it, ResultKind.Setting).isWordStart }
+            .take(MaxNamedTags)
+        if (named.isEmpty()) return@flow
+        val byKey = HashMap<String, MutableList<String>>()
+        for (tag in named) {
+            tagsService.getTaggedItems(tag).first().forEach { byKey.getOrPut(it.key) { mutableListOf() } += tag }
+        }
+        emit(byKey)
+    }
+
+    /**
+     * Tells ranking whether Search is one column or a list beside the inspector. Only one column
+     * draws the best result as a hero card.
+     */
+    fun setSingleColumn(single: Boolean) {
+        if (singleColumn == single) return
+        singleColumn = single
+        publish()
     }
 
     private fun allApps(scope: SearchScope): Flow<Provided> {
@@ -458,13 +555,19 @@ class SearchVM : ViewModel(), KoinComponent {
             listOf(
                 appShortcutResults, fileResults, contactResults, calendarResults, articleResults,
                 websiteResults, locationResults, calculatorResults, unitConverterResults,
-                settingResults, topHits,
+                settingResults, topHits, heroShortcuts,
             ).forEach { it.clear() }
             timezoneResult.value = null
             dateMathResult.value = null
             command.value = null
             jotCapture.value = null
             sectionOrder.value = emptyList()
+            moreChips.value = emptyList()
+            hero.value = null
+            fallback.value = null
+            conversations.value = emptyMap()
+            hiddenInAll.value = emptySet()
+            fileRows.value = emptyList()
             enterTarget.value = null
             firstHit.value = null
             recentCalls.setAll(callLog)
@@ -500,7 +603,9 @@ class SearchVM : ViewModel(), KoinComponent {
         val capture = captureFor(query, scope, suppressImplied = parsedCommand != null || hasTool, now = now)
 
         val hits = buildHits(inputs, parsedCommand, capture)
-        val candidates = buildCandidates(hits, inputs, parsedCommand, capture, hasTool)
+        // Files that matched, but only for someone looking through files.
+        val filesOnly = HashSet<String>()
+        val candidates = buildCandidates(hits, inputs, parsedCommand, capture, hasTool, filesOnly)
         val ranking = SearchRanker.rank(query, candidates, now)
 
         // Completed jots only belong in the Jots lens, or anywhere once Hidden is on.
@@ -522,7 +627,8 @@ class SearchVM : ViewModel(), KoinComponent {
         appShortcutResults.setAll(items(ResultKind.Shortcut))
         contactResults.setAll(items(ResultKind.Contact))
         calendarResults.setAll(items(ResultKind.Event))
-        fileResults.setAll(items(ResultKind.File))
+        val files = items<File>(ResultKind.File)
+        fileResults.setAll(files)
 
         val web = items<SavableSearchable>(ResultKind.Web)
         articleResults.setAll(web.filterIsInstance<Article>())
@@ -546,34 +652,136 @@ class SearchVM : ViewModel(), KoinComponent {
         recentCalls.setAll(RecentCalls.filter(callLog, query))
         jotCapture.value = capture
 
-        lensCounts.value = buildMap {
-            for (lens in SearchLens.selectable) {
-                if (lens == SearchLens.Web && !scope.allowNetwork) continue
-                val count = ranked.count { it.kind.lens == lens && it.kind != ResultKind.JotCapture }
-                put(lens, if (lens == SearchLens.People) count + recentCalls.size else count)
-            }
+        lensCounts.value = LensCounts.of(
+            hits = ranked,
+            lenses = SearchLens.selectable.filter { it != SearchLens.Web || scope.allowNetwork },
+            extra = mapOf(SearchLens.People to recentCalls.size),
+        )
+
+        fileRows.value = if (scope.lens == SearchLens.Files) {
+            EntityFolding.groupBursts(
+                files = files,
+                id = { it.key },
+                isMachineNamed = { FileNames.isMachineGenerated(it.label) },
+                folder = { it.path?.substringBeforeLast('/', "") },
+                modified = { it.dateModified },
+            )
+        } else {
+            emptyList()
         }
+
+        val isAll = scope.lens == SearchLens.All
+        val folds = if (isAll) conversationFolds(ranked, hits) else emptyMap()
+        val folded = folds.values.flatMapTo(HashSet()) { it }
 
         // What can be shown as a row and run with Enter in this scope.
         fun RankedHit.shown(): Boolean = kind != ResultKind.Tool && scope.shows(kind) && id in hits
-        val top = if (scope.lens == SearchLens.All) ranking.topHits { it.shown() && it.counts() } else emptyList()
+        // What All lists: everything shown but what belongs to its own lens or to another row.
+        fun RankedHit.inAll(): Boolean = shown() && counts() && id !in filesOnly && id !in folded
+
+        // The one result the query plainly means. A computed answer takes its place: the answer
+        // is what was asked for.
+        val decisive = if (isAll) ranking.decisive { it.inAll() } else null
+        val heroHit = decisive
+            ?.takeIf { singleColumn && !hasTool }
+            ?.let { hits[it.id] }
+            ?.takeIf { it.hasHeroCard }
+        val chips = heroShortcutsFor(heroHit, ranked, hits) { it.inAll() }
+        val chipIds = chips.mapTo(HashSet()) { it.id }
+
+        val top = if (isAll) ranking.topHits { it.inAll() && it.id !in chipIds } else emptyList()
         topHits.setAll(top.mapNotNull { hits[it.id] })
+        hero.value = heroHit?.takeIf { it.id == top.firstOrNull()?.id }
+        heroShortcuts.setAll(chips.mapNotNull { (hits[it.id] as? SearchHit.Item)?.searchable as? AppShortcut })
 
-        val topIds = top.mapTo(mutableSetOf()) { it.id }
-        sectionOrder.value = ranked
-            .asSequence()
-            .filter { it.shown() && it.id !in topIds }
-            .map { it.kind }
-            .filter { it != ResultKind.Command && it != ResultKind.JotCapture }
-            .distinct()
-            .toList()
+        val plan = if (isAll) {
+            ranking.sections(top, decisive = decisive != null) { it.inAll() && it.id !in chipIds }
+        } else {
+            SectionPlan.Empty
+        }
+        sectionOrder.value = plan.expanded
+        moreChips.value = plan.more
 
-        val first = if (scope.lens == SearchLens.All) top.firstOrNull() else ranked.firstOrNull { it.shown() }
+        conversations.value = folds.entries.mapNotNull { (contactId, shortcutIds) ->
+            val contact = (hits[contactId] as? SearchHit.Item)?.searchable ?: return@mapNotNull null
+            contact.key to shortcutIds.mapNotNull { (hits[it] as? SearchHit.Item)?.searchable as? AppShortcut }
+        }.toMap()
+        hiddenInAll.value = (filesOnly + folded + chipIds)
+            .mapNotNullTo(HashSet()) { (hits[it] as? SearchHit.Item)?.searchable?.key }
+
+        // Nothing here is what the query names, so it is offered to the web instead.
+        val elsewhere = if (isAll && top.isEmpty() && !hasTool) fallbackFor(query) else null
+        fallback.value = elsewhere
+
+        val first = if (isAll) top.firstOrNull() else ranked.firstOrNull { it.shown() }
         val best = first?.let { hits[it.id] }
         firstHit.value = best
-        enterTarget.value = best?.takeIf {
-            launchOnEnter.value || it is SearchHit.Command || it is SearchHit.SaveJot
+        enterTarget.value = when {
+            best != null -> best.takeIf { launchOnEnter.value || it is SearchHit.Command || it is SearchHit.SaveJot }
+            else -> elsewhere
         }
+    }
+
+    /** True for the results that have a hero card of their own. */
+    private val SearchHit.hasHeroCard: Boolean
+        get() = when (this) {
+            is SearchHit.Item -> searchable is Application || searchable is Contact || searchable is File
+            is SearchHit.Setting -> true
+            else -> false
+        }
+
+    /** Which conversation shortcuts belong to which contact, by hit id. */
+    private fun conversationFolds(ranked: List<RankedHit>, hits: Map<String, SearchHit>): Map<String, List<String>> {
+        val people = ArrayList<EntityFolding.Person>()
+        val threads = ArrayList<EntityFolding.Conversation>()
+        for (hit in ranked) {
+            val item = (hits[hit.id] as? SearchHit.Item)?.searchable ?: continue
+            when (item) {
+                is Contact -> people += EntityFolding.Person(
+                    id = hit.id,
+                    name = item.labelOverride ?: item.label,
+                    phoneNumbers = item.phoneNumbers.map { it.number },
+                )
+
+                is AppShortcut -> threads += EntityFolding.Conversation(hit.id, item.labelOverride ?: item.label)
+                else -> Unit
+            }
+        }
+        return EntityFolding.foldConversations(people, threads)
+    }
+
+    /**
+     * The shortcuts of the hero app among the results, best first: its card offers them, so they
+     * are not listed again underneath. No more than the card has room for are taken.
+     */
+    private fun heroShortcutsFor(
+        hero: SearchHit?,
+        ranked: List<RankedHit>,
+        hits: Map<String, SearchHit>,
+        eligible: (RankedHit) -> Boolean,
+    ): List<RankedHit> {
+        val app = (hero as? SearchHit.Item)?.searchable as? Application ?: return emptyList()
+        return ranked
+            .asSequence()
+            .filter { it.kind == ResultKind.Shortcut && eligible(it) }
+            .filter { hit ->
+                val shortcut = (hits[hit.id] as? SearchHit.Item)?.searchable as? AppShortcut
+                shortcut != null && shortcut.packageName == app.componentName.packageName && shortcut.user == app.user
+            }
+            .take(EntityFolding.MaxAppChips)
+            .toList()
+    }
+
+    /** The query, sent to the first target of the deck. */
+    private fun fallbackFor(query: String): SearchHit.Command? {
+        val text = query.trim()
+        if (text.isEmpty()) return null
+        val target = DispatchTarget.resolveForDeck(
+            customIds = deckTargetIds.value,
+            isUnfolded = !singleColumn,
+            panesInstalled = panesInstalled.value,
+        ).firstOrNull() ?: return null
+        return SearchHit.Command(ParsedCommand.DispatchBang(target, text), FallbackId, Certainty.Implied)
     }
 
     private fun captureFor(query: String, scope: SearchScope, suppressImplied: Boolean, now: Long): JotCapture? {
@@ -641,11 +849,18 @@ class SearchVM : ViewModel(), KoinComponent {
         command: CommandMatch?,
         capture: JotCapture?,
         hasTool: Boolean,
+        filesOnly: MutableSet<String>,
     ): List<RankCandidate> {
+        val query = inputs.query
         val candidates = ArrayList<RankCandidate>(hits.size + 1)
         for (hit in hits.values) {
             candidates += when (hit) {
-                is SearchHit.Item -> hit.toCandidate(inputs.usage[hit.searchable.key] ?: 0.0)
+                is SearchHit.Item -> hit.toCandidate(
+                    query = query,
+                    usage = inputs.usage[hit.searchable.key] ?: 0.0,
+                    tags = inputs.tags[hit.searchable.key].orEmpty(),
+                    filesOnly = filesOnly,
+                )
                 is SearchHit.Jot -> RankCandidate(
                     id = hit.id,
                     kind = ResultKind.Jot,
@@ -659,8 +874,9 @@ class SearchVM : ViewModel(), KoinComponent {
                     label = hit.item.title,
                     keywords = listOf(hit.item.appLabel),
                     timestamp = hit.item.postTime,
-                    // Found in the message body, which is too long to rank as a name.
-                    matchedByProvider = true,
+                    // The message itself is too long to rank as a name, so it only counts as a
+                    // mention. A title that holds the query inside a word is ranked as just that.
+                    matchedByProvider = HiddenText.mentions(query, hit.item.body) || hit.item.answersCodeQuery(query),
                 )
 
                 is SearchHit.Setting -> RankCandidate(
@@ -693,32 +909,95 @@ class SearchVM : ViewModel(), KoinComponent {
         return candidates
     }
 
-    private fun SearchHit.Item.toCandidate(usage: Double): RankCandidate {
+    /**
+     * What ranking is told about a result. The label is what the row shows; the keywords are the
+     * other things it is known by. `matchedByProvider` is set only where the source searched text
+     * that is in neither: being returned by a source is not evidence of a match.
+     *
+     * @param tags the tags on the result that the query names.
+     * @param filesOnly collects the files that are results in the Files lens and nowhere else.
+     */
+    private fun SearchHit.Item.toCandidate(
+        query: String,
+        usage: Double,
+        tags: List<String>,
+        filesOnly: MutableSet<String>,
+    ): RankCandidate {
         val item = searchable
+        val label = item.labelOverride ?: item.label
+        var matchedByProvider = false
+        var vouched = false
+        // False for a name ranking must not read: one no person chose.
+        var named = true
+        val keywords = buildList {
+            addAll(tags)
+            // Renamed by the user: still found by the name it came with.
+            if (item.labelOverride != null && item.label != label) add(item.label)
+            when (item) {
+                is Application, is AppShortcut -> {
+                    // A name in another script is typed in Latin letters (pinyin, romaji).
+                    val typed = stringNormalizer.normalize(label)
+                    if (!typed.equals(label, ignoreCase = true)) add(typed)
+                    // A shortcut is not a result for its app's name: the app is, and it offers
+                    // its shortcuts itself.
+                }
+
+                is Contact -> {
+                    val numbers = item.phoneNumbers.map { it.number }
+                    item.organization?.let { add(it) }
+                    numbers.forEach { addAll(Keywords.phone(it)) }
+                    item.emailAddresses.forEach { address -> Keywords.email(address.address)?.let { add(it) } }
+                    // Digits from the middle of a number: found, but not named.
+                    matchedByProvider = HiddenText.dials(query, numbers)
+                }
+
+                is CalendarEvent -> {
+                    item.location?.let { add(it) }
+                    item.calendarName?.let { add(it) }
+                }
+
+                is File -> if (item.domain == LocalFileDomain) {
+                    val standing = FileStanding.of(query, item.label, item.path.orEmpty(), item.mimeType)
+                    if (standing.filesOnly) filesOnly += id
+                    named = standing.named
+                    vouched = standing.vouched
+                    matchedByProvider = standing.guessed
+                } else {
+                    // A cloud or plugin source searches the contents of its files.
+                    matchedByProvider = true
+                }
+
+                is Website -> {
+                    Keywords.host(item.url)?.let { add(it) }
+                    matchedByProvider = true
+                }
+
+                // Found by a search engine in the text of the article or the details of the place.
+                is Article, is Location -> matchedByProvider = true
+                else -> Unit
+            }
+        }
         return RankCandidate(
             id = id,
             kind = kind,
-            label = item.labelOverride ?: item.label,
-            keywords = when (item) {
-                is AppShortcut -> listOfNotNull(item.appName)
-                is Contact -> buildList {
-                    item.organization?.let { add(it) }
-                    item.phoneNumbers.forEach { add(it.number) }
-                    item.emailAddresses.forEach { add(it.address) }
-                }
-
-                is CalendarEvent -> listOfNotNull(item.location, item.calendarName)
-                else -> emptyList()
-            },
+            label = if (named) label else "",
+            keywords = keywords,
             usage = usage,
             timestamp = when (item) {
                 is CalendarEvent -> item.startTime ?: item.endTime
                 is File -> item.dateModified
                 else -> null
             },
-            // Providers match on more than the name: file contents, contact details, pinyin.
-            matchedByProvider = true,
+            matchedByProvider = matchedByProvider,
+            vouched = vouched,
         )
+    }
+
+    /** True if the query asks for codes (`otp`, `code`) or types part of this one. */
+    private fun NotificationAlertItem.answersCodeQuery(query: String): Boolean {
+        val code = otpCode ?: return false
+        val typed = query.trim().lowercase()
+        return typed in CodeWords || (typed.length >= MinCodeDigits && typed.all { it.isDigit() } && code.contains(typed))
     }
 
     // endregion
@@ -1124,6 +1403,7 @@ class SearchVM : ViewModel(), KoinComponent {
         val provided: Provided,
         val jots: List<JotTask>,
         val alerts: List<NotificationAlertItem>,
+        val tags: Map<String, List<String>> = emptyMap(),
         val usage: Map<String, Double> = emptyMap(),
     )
 
@@ -1135,6 +1415,14 @@ class SearchVM : ViewModel(), KoinComponent {
         const val JotSavedMillis = 4500L
         const val NoticeMillis = 2600L
         const val MaxNowJots = 4
+
+        /** A query that names more tags than this is not a search for a tag. */
+        const val MaxNamedTags = 3
+
+        const val FallbackId = "command:fallback"
+        const val LocalFileDomain = "file"
+        const val MinCodeDigits = 3
+        val CodeWords = setOf("otp", "code", "2fa", "pin", "verify")
     }
 }
 

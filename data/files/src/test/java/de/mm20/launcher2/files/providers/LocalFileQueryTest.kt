@@ -1,5 +1,6 @@
 package de.mm20.launcher2.files.providers
 
+import de.mm20.launcher2.files.FileReach
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,10 +22,15 @@ class LocalFileQueryTest {
     }
 
     @Test
-    fun `a short query matches anywhere in the name`() {
+    fun `a query matches where the words of a name start`() {
         val q = query("inv")
         assertTrue(q.matches("Q3 Invoice.pdf", "application/pdf", "/sdcard/Download/Q3 Invoice.pdf"))
         assertFalse(q.matches("Receipt.pdf", "application/pdf", "/sdcard/Download/Receipt.pdf"))
+        // Not from the middle of a word.
+        assertFalse(query("voice").matches("Q3 Invoice.pdf", "application/pdf", "/sdcard/Download/Q3 Invoice.pdf"))
+        assertFalse(query("dad").matches("Granddad letter.pdf", "application/pdf", "/sdcard/Download/Granddad letter.pdf"))
+        assertTrue(query("q3").matches("Q3 Invoice.pdf", "application/pdf", "/sdcard/Download/Q3 Invoice.pdf"))
+        assertTrue(query("pass").matches("BoardingPass_Goa.pdf", "application/pdf", "/sdcard/Download/BoardingPass_Goa.pdf"))
     }
 
     @Test
@@ -113,5 +119,102 @@ class LocalFileQueryTest {
     fun `an apk is still found by searching for it`() {
         val q = query("launcher")
         assertTrue(q.matches("launcher-release.apk", "application/vnd.android.package-archive", "/sdcard/Download/launcher-release.apk"))
+    }
+
+    private fun verdict(text: String, path: String, mime: String?) =
+        query(text).verdict(path.substringAfterLast('/'), mime, path)
+
+    @Test
+    fun `a person's file is a result in every search`() {
+        val found = verdict("invoice", "/sdcard/Download/Invoice March.pdf", "application/pdf")
+        assertEquals(FileReach.Everywhere, found.reach)
+        assertTrue(found.byName)
+        assertFalse(found.byType)
+    }
+
+    @Test
+    fun `a name a program made is found only when files are searched`() {
+        val uuid = verdict("dad", "/sdcard/Download/dad2167b-d1fe-4494-9a57-0d1cbd3d4f10.pdf", "application/pdf")
+        assertEquals(FileReach.FilesOnly, uuid.reach)
+        assertFalse(uuid.byName)
+
+        val inside = verdict("dade", "/sdcard/Download/f0c9f9a7-dade-4c1b-8a0e-5d5f1a2b3c4d.jpg", "image/jpeg")
+        assertEquals(FileReach.FilesOnly, inside.reach)
+
+        val camera = verdict("img", "/sdcard/DCIM/Camera/IMG_20261217_085300.jpg", null)
+        // No mime type, so "img" is not read as a type: only the letters of the name are left.
+        assertEquals(FileReach.FilesOnly, camera.reach)
+
+        assertEquals(FileReach.None, verdict("cat", "/sdcard/DCIM/Camera/IMG_20261217_085300.jpg", "image/jpeg").reach)
+    }
+
+    @Test
+    fun `asking for a kind of file finds program-named files everywhere`() {
+        val shot = verdict("screenshot", "/sdcard/Pictures/Screenshots/Screenshot_20261217-085300.png", "image/png")
+        assertEquals(FileReach.Everywhere, shot.reach)
+        assertTrue(shot.byType)
+        assertFalse(shot.byName)
+
+        val pdf = verdict("pdf", "/sdcard/Download/dad2167b-d1fe-4494-9a57-0d1cbd3d4f10.pdf", "application/pdf")
+        assertEquals(FileReach.Everywhere, pdf.reach)
+        assertTrue(pdf.byType)
+
+        val byExtension = verdict("mp4", "/sdcard/DCIM/Camera/VID_20261217_085300.mp4", "video/mp4")
+        assertEquals(FileReach.Everywhere, byExtension.reach)
+        assertTrue(byExtension.byType)
+
+        val video = verdict("video", "/sdcard/DCIM/Camera/PXL_20261217_085300123.mp4", "video/mp4")
+        assertEquals(FileReach.Everywhere, video.reach)
+    }
+
+    @Test
+    fun `words typed beside a kind of file do not read a name a program made`() {
+        val uuid = "/sdcard/Download/dad2167b-d1fe-4494-9a57-0d1cbd3d4f10.pdf"
+        // "dad" is in the name by accident, whatever kind of file is asked for with it.
+        for (text in listOf("dad pdf", "pdf dad", "dad2167b pdf")) {
+            val found = verdict(text, uuid, "application/pdf")
+            assertEquals(text, FileReach.FilesOnly, found.reach)
+            assertFalse(text, found.byType)
+            assertFalse(text, found.byName)
+        }
+        val camera = verdict("img 2026", "/sdcard/DCIM/Camera/IMG_20261217_085300.jpg", "image/jpeg")
+        assertEquals(FileReach.FilesOnly, camera.reach)
+        assertFalse(camera.byType)
+
+        // A file a person named is still narrowed by its kind.
+        val named = verdict("dad pdf", "/sdcard/Download/Dad passport.pdf", "application/pdf")
+        assertEquals(FileReach.Everywhere, named.reach)
+        assertTrue(named.byType)
+        assertTrue(named.byName)
+        assertEquals(FileReach.None, verdict("mum pdf", "/sdcard/Download/Dad passport.pdf", "application/pdf").reach)
+    }
+
+    @Test
+    fun `what a chat app saved is found only when files are searched`() {
+        val named = verdict("birthday", "/sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/birthday cake.jpg", "image/jpeg")
+        assertEquals(FileReach.FilesOnly, named.reach)
+        assertTrue(named.byName)
+
+        val typed = verdict("image", "/sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/IMG-20261217-WA0003.jpg", "image/jpeg")
+        assertEquals(FileReach.FilesOnly, typed.reach)
+        assertTrue(typed.byType)
+
+        val audio = verdict("audio", "/sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Audio/AUD-20261217-WA0001.opus", "audio/ogg")
+        assertEquals(FileReach.FilesOnly, audio.reach)
+
+        val telegram = verdict("menu", "/sdcard/Pictures/Telegram/menu card.jpg", "image/jpeg")
+        assertEquals(FileReach.FilesOnly, telegram.reach)
+
+        // A document someone sent is a document like any other.
+        val document = verdict("lease", "/sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents/Lease agreement.pdf", "application/pdf")
+        assertEquals(FileReach.Everywhere, document.reach)
+    }
+
+    @Test
+    fun `a file found by an accident of its name comes after every file found by its words`() {
+        val q = query("dad")
+        val person = q.score("letter for dad.pdf", now - 300 * day, now)
+        val machine = q.score("dad2167b-d1fe-4494-9a57-0d1cbd3d4f10.pdf", now, now)
+        assertTrue(person > machine)
     }
 }

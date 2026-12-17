@@ -1,5 +1,16 @@
 package de.mm20.launcher2.ui.launcher.search.command
 
+import androidx.compose.runtime.Composable
+import java.time.ZoneId
+import java.time.LocalDate
+import de.mm20.launcher2.ui.launcher.search.rank.FileRow
+import de.mm20.launcher2.ui.launcher.search.rank.EntityFolding
+import de.mm20.launcher2.files.FileNames
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -507,95 +518,35 @@ fun LazyListScope.RecentFilesCard(
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
                     maxLines = 1,
                 )
-                files.forEachIndexed { index, file ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                        )
-                    }
-                    val haptics = LocalHapticFeedback.current
-                    val flash = rememberCopyFlash(file.id)
-                    val copyLabel = stringResource(R.string.search_file_copy, file.name)
-                    val copiedLabel = stringResource(R.string.search_file_copied)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { file.open(context) }
-                            .padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (file.mimeType.startsWith("image/")) {
-                            AsyncImage(
-                                model = file.contentUri,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                val rows = remember(files) {
+                    EntityFolding.groupBursts(
+                        files = files,
+                        id = { it.id.toString() },
+                        isMachineNamed = { FileNames.isMachineGenerated(it.name) },
+                        folder = { it.folderHint },
+                        modified = { it.dateModifiedSec * 1000L },
+                    )
+                }
+                // The bursts whose files are listed. A burst is one row until it is opened.
+                var openBursts by remember { mutableStateOf(emptySet<String>()) }
+                val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider(color = divider)
+                    when (row) {
+                        is FileRow.Single -> RecentFileRow(row.file)
+                        is FileRow.Burst -> {
+                            val open = row.key in openBursts
+                            RecentBurstRow(
+                                burst = row,
+                                open = open,
+                                onToggle = { openBursts = if (open) openBursts - row.key else openBursts + row.key },
                             )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(file.typeIcon),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = file.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${file.folderHint} · ${formatFileSize(context, file.sizeBytes)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        // One tap puts the file itself on the clipboard; the icon ticks to say so.
-                        IconButton(
-                            onClick = {
-                                if (file.copy(context)) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    flash.show()
-                                } else {
-                                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                            if (open) {
+                                row.files.forEach { file ->
+                                    HorizontalDivider(color = divider)
+                                    RecentFileRow(file)
                                 }
-                            },
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            CopyGlyph(
-                                copied = flash.copied,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                copiedTint = deckColors().live,
-                                size = 18.dp,
-                                modifier = Modifier.semantics {
-                                    contentDescription = copyLabel
-                                    if (flash.copied) stateDescription = copiedLabel
-                                },
-                            )
-                        }
-                        IconButton(onClick = { file.share(context) }, modifier = Modifier.size(44.dp)) {
-                            Icon(
-                                painter = painterResource(R.drawable.share_20px),
-                                contentDescription = stringResource(R.string.menu_share),
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            }
                         }
                     }
                 }
@@ -603,3 +554,172 @@ fun LazyListScope.RecentFilesCard(
         }
     }
 }
+
+/** One recent file: open on tap, with copy and share on the row. */
+@Composable
+private fun RecentFileRow(file: RecentMediaItem) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val flash = rememberCopyFlash(file.id)
+    val copyLabel = stringResource(R.string.search_file_copy, file.name)
+    val copiedLabel = stringResource(R.string.search_file_copied)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { file.open(context) }
+            .padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (file.mimeType.startsWith("image/")) {
+            AsyncImage(
+                model = file.contentUri,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(file.typeIcon),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${file.folderHint} · ${formatFileSize(context, file.sizeBytes)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // One tap puts the file itself on the clipboard; the icon ticks to say so.
+        IconButton(
+            onClick = {
+                if (file.copy(context)) {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    flash.show()
+                } else {
+                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                }
+            },
+            modifier = Modifier.size(44.dp),
+        ) {
+            CopyGlyph(
+                copied = flash.copied,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                copiedTint = deckColors().live,
+                size = 18.dp,
+                modifier = Modifier.semantics {
+                    contentDescription = copyLabel
+                    if (flash.copied) stateDescription = copiedLabel
+                },
+            )
+        }
+        IconButton(onClick = { file.share(context) }, modifier = Modifier.size(44.dp)) {
+            Icon(
+                painter = painterResource(R.drawable.share_20px),
+                contentDescription = stringResource(R.string.menu_share),
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * A run of files a program named, from one folder and one day, as a single row: a day's
+ * screenshots are one line of the list until they are asked for.
+ */
+@Composable
+private fun RecentBurstRow(burst: FileRow.Burst<RecentMediaItem>, open: Boolean, onToggle: () -> Unit) {
+    val context = LocalContext.current
+    val first = burst.files.first()
+    val state = stringResource(if (open) R.string.search_burst_collapse else R.string.search_burst_expand)
+    val day = remember(burst.key) {
+        DateUtils.formatDateTime(
+            context,
+            LocalDate.ofEpochDay(burst.day).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH,
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = state }
+            .padding(start = 12.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (first.mimeType.startsWith("image/")) {
+            AsyncImage(
+                model = first.contentUri,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.folder_24px),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = pluralStringResource(R.plurals.search_burst_title, burst.files.size, burst.files.size),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${burst.folder} · $day",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            painter = painterResource(
+                if (open) R.drawable.keyboard_arrow_up_24px else R.drawable.keyboard_arrow_down_24px
+            ),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+

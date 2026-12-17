@@ -1255,6 +1255,18 @@
     <string name="search_compact_contact">Contact</string>
     <string name="search_compact_event">Event</string>
     <string name="search_compact_place">Place</string>
+    <string name="search_contact_open_chat">Open chat in %1$s</string>
+    <string name="search_hero_sms">SMS</string>
+    <string name="search_hero_open_screen">Open screen</string>
+    <string name="search_more_label">More</string>
+    <string name="search_more_chip">%1$d %2$s</string>
+    <string name="search_more_chip_description">Show %1$d results in %2$s</string>
+    <plurals name="search_burst_title">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="search_burst_expand">Show the files</string>
+    <string name="search_burst_collapse">Hide the files</string>
     <string name="search_hint_all">Search</string>
     <string name="search_hint_apps">Search apps</string>
     <string name="search_hint_people">Search people</string>

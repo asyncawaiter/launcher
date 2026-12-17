@@ -3,7 +3,18 @@ package de.mm20.launcher2.ui.launcher.search.results
 import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
-import android.text.format.Formatter
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
+import coil.compose.AsyncImage
+import de.mm20.launcher2.files.FileNames
+import de.mm20.launcher2.ktx.getApplicationIconOrNull
+import de.mm20.launcher2.ui.launcher.search.deck.currentSearchGlass
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -59,9 +70,8 @@ private val MultiSpaceRegex = Regex("\\s+")
 private const val MaxSummaryChars = 160
 
 /**
- * The best few results from every source in one compact card, best first. Every item renders at
- * crisp ~50dp Spotlight density (never a 150dp multi-line essay card), and the first row carries
- * the Enter badge.
+ * The results the query names, from every source, in one compact card, best first. Every one is
+ * a row of the same height, whatever it is, and the row Enter runs carries the Enter badge.
  */
 fun LazyListScope.TopHits(
     hits: List<SearchHit>,
@@ -173,9 +183,11 @@ internal fun HitRowFor(
         } else {
             CompactSearchableRow(
                 item = hit.searchable,
+                kind = hit.kind,
                 highlight = highlight,
                 onExpand = { onExpand(true) },
                 onLongClick = inspect ?: { onExpand(true) },
+                conversation = viewModel.conversations.value[hit.searchable.key]?.firstOrNull(),
             )
         }
 
@@ -219,19 +231,24 @@ internal fun HitRowFor(
 }
 
 /**
- * Compact 50dp Spotlight row for any [SavableSearchable] inside Top Hits so Wikipedia articles,
- * files, apps, contacts and events stay tightly scannable above the keyboard.
+ * The compact row of any [SavableSearchable], so apps, contacts, files, events and articles stay
+ * scannable in one mixed list. Its icon is a [HitIconSize] squircle; only a contact's is round. A
+ * shortcut carries its app as a small badge on the icon instead of naming it under the title.
+ *
+ * @param conversation a conversation with this contact that was folded into the row.
  */
 @Composable
 private fun CompactSearchableRow(
     item: SavableSearchable,
+    kind: ResultKind,
     highlight: Boolean,
     onExpand: () -> Unit,
     onLongClick: () -> Unit,
+    conversation: AppShortcut? = null,
 ) {
     val context = LocalContext.current
     val itemVM: SearchableItemVM = listItemViewModel(key = "top-compact-${item.key}")
-    val iconPx = 32.dp.toPixels().toInt()
+    val iconPx = HitIconSize.toPixels().toInt()
     LaunchedEffect(item, iconPx) {
         itemVM.init(item, iconPx)
     }
@@ -243,7 +260,9 @@ private fun CompactSearchableRow(
 
     HitRow(
         title = title,
+        overline = "Wikipedia".takeIf { item is Article },
         subtitle = subtitle,
+        matchKind = kind,
         highlight = highlight,
         modifier = Modifier.onGloballyPositioned { bounds = it.boundsInWindow().roundToIntRect() },
         onClick = {
@@ -258,9 +277,15 @@ private fun CompactSearchableRow(
             when (item) {
                 is Article -> RowIcon(R.drawable.wikipedia)
                 is Website -> RowIcon(R.drawable.public_20px)
+                is AppShortcut -> Box {
+                    ShapedLauncherIcon(size = HitIconSize, icon = { icon }, shape = HitIconShape)
+                    AppBadge(packageName = item.packageName, modifier = Modifier.align(Alignment.BottomEnd))
+                }
+
                 else -> ShapedLauncherIcon(
-                    size = 32.dp,
+                    size = HitIconSize,
                     icon = { icon },
+                    shape = if (item is Contact) CircleShape else HitIconShape,
                 )
             }
         },
@@ -268,6 +293,25 @@ private fun CompactSearchableRow(
             when (item) {
                 is Contact -> {
                     val number = item.phoneNumbers.firstOrNull()?.number
+                    // The conversation this contact has in a messaging app takes the place of
+                    // the row it would otherwise have had. WhatsApp already has its own button.
+                    val thread = conversation?.takeIf { number == null || it.packageName !in WhatsAppPackages }
+                    if (thread != null) {
+                        IconButton(
+                            onClick = { itemVM.launchChild(context, thread) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.sms_24px),
+                                contentDescription = stringResource(
+                                    R.string.search_contact_open_chat,
+                                    thread.appName ?: title,
+                                ),
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     if (number != null) {
                         ContactWhatsAppChatButton(contact = item, phone = number, size = 36.dp)
                         IconButton(
@@ -309,49 +353,62 @@ private fun CompactSearchableRow(
     )
 }
 
+/** The apps a WhatsApp conversation shortcut can come from. */
+internal val WhatsAppPackages = setOf("com.whatsapp", "com.whatsapp.w4b")
+
+/**
+ * The app a shortcut belongs to, as a small badge on the corner of the shortcut's own icon. It is
+ * ringed in the card's colour so it reads as sitting on top of the icon.
+ */
+@Composable
+internal fun AppBadge(packageName: String?, modifier: Modifier = Modifier, size: Dp = 17.dp) {
+    if (packageName == null) return
+    val context = LocalContext.current
+    val icon = remember(packageName) { context.packageManager.getApplicationIconOrNull(packageName) } ?: return
+    val ring = currentSearchGlass().fill.copy(alpha = 1f)
+    AsyncImage(
+        model = icon,
+        contentDescription = null,
+        modifier = modifier
+            .offset(x = 3.dp, y = 3.dp)
+            .size(size)
+            .clip(CircleShape)
+            .background(ring)
+            .padding(1.5.dp)
+            .clip(CircleShape),
+    )
+}
+
+/**
+ * The one fact that tells this result from the ones around it: a contact's number, where a file
+ * came from and when, when an event is. An app and a shortcut need none: the icon says it.
+ */
 private fun compactSubtitle(context: android.content.Context, item: SavableSearchable): String? = when (item) {
-    is Application -> context.getString(R.string.search_compact_app)
-    is AppShortcut -> listOfNotNull(item.appName, context.getString(R.string.search_compact_shortcut))
-        .joinToString(" · ")
+    is Application, is AppShortcut -> null
     is Contact -> listOfNotNull(
         item.phoneNumbers.firstOrNull()?.number,
         item.organization,
         item.emailAddresses.firstOrNull()?.address,
-    ).firstOrNull() ?: context.getString(R.string.search_compact_contact)
+    ).firstOrNull()
 
-    is File -> {
-        val type = item.getFileType(context)
-        val folder = item.path?.substringBeforeLast('/', "")?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-        val size = if (!item.isDirectory && item.size > 0L) Formatter.formatShortFileSize(context, item.size) else null
-        val age = item.dateModified?.takeIf { it > 0L }?.let {
-            DateUtils.getRelativeTimeSpanString(
-                it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE,
-            )
-        }
-        listOfNotNull(type, folder, size, age).joinToString(" · ")
-    }
+    is File -> fileSubtitle(context, item)
 
-    is CalendarEvent -> {
-        val whenText = item.startTime?.let {
-            DateUtils.formatDateTime(
-                context,
-                it,
-                if (item.allDay) DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
-                else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME,
-            )
-        }
-        listOfNotNull(whenText, item.location?.takeIf { it.isNotBlank() }).joinToString(" · ")
-            .ifBlank { context.getString(R.string.search_compact_event) }
-    }
+    is CalendarEvent -> item.startTime?.let {
+        DateUtils.formatDateTime(
+            context,
+            it,
+            if (item.allDay) DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+            else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME,
+        )
+    } ?: item.location?.takeIf { it.isNotBlank() }
 
-    is Article -> {
-        val plain = item.text
-            .replace(HtmlTagsRegex, " ")
-            .replace(MultiSpaceRegex, " ")
-            .trim()
+    is Article -> item.text
+        .replace(HtmlTagsRegex, " ")
+        .replace(MultiSpaceRegex, " ")
+        .trim()
         // Cut here too: the row shows one line of it, and the text can be a whole article.
-        if (plain.isNotEmpty()) "Wikipedia · ${plain.take(MaxSummaryChars)}" else "Wikipedia"
-    }
+        .take(MaxSummaryChars)
+        .takeIf { it.isNotEmpty() }
 
     is Website -> item.url
         .removePrefix("https://")
@@ -362,6 +419,20 @@ private fun compactSubtitle(context: android.content.Context, item: SavableSearc
     is Location -> item.category ?: context.getString(R.string.search_compact_place)
     else -> null
 }
+
+/**
+ * Where a file is from and the day it is from: "WhatsApp · 15 Nov". Its type is in its icon and
+ * its name, and its size tells no two files apart.
+ */
+internal fun fileSubtitle(context: android.content.Context, file: File): String? {
+    val source = FileNames.sourceLabel(file.path) ?: file.owner?.takeIf { it.isNotBlank() }
+    val day = file.dateModified?.takeIf { it > 0L }?.let { shortDay(context, it) }
+    return listOfNotNull(source, day).joinToString(" · ").takeIf { it.isNotEmpty() }
+}
+
+/** A day as short as it can be said: "15 Nov", with the year only when it is not this one. */
+internal fun shortDay(context: android.content.Context, timeMillis: Long): String =
+    DateUtils.formatDateTime(context, timeMillis, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
 
 /**
  * Alerts as a card of rows.

@@ -7,11 +7,13 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -37,7 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +81,8 @@ import de.mm20.launcher2.ui.launcher.search.command.ToggleStatus
 import de.mm20.launcher2.ui.launcher.search.command.copyToClipboard
 import de.mm20.launcher2.ui.launcher.search.common.list.ListItemSurface
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
+import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
+import de.mm20.launcher2.ui.launcher.search.rank.MatchSpans
 
 /**
  * Marks the one row Enter runs. Wherever this badge is drawn, pressing Enter does what tapping
@@ -168,15 +171,56 @@ internal fun Modifier.enterHighlight(highlight: Boolean): Modifier {
 }
 
 /**
- * The common shape of a result row, [HitRowMinHeight] tall: an icon, a title and one line under it,
- * then whatever the row can do on its trailing edge. The Enter badge sits between the two when the
- * row is highlighted.
+ * What is typed in Search, for the rows that show where their title matches it. Empty outside
+ * Search and with nothing typed, where no row marks anything.
+ */
+internal val LocalSearchQuery = compositionLocalOf { "" }
+
+/** Every row's icon stands in a box this size, so titles line up down a mixed list. */
+internal val HitIconSize = 40.dp
+
+/** The one corner every row icon is cut to. Only a person's picture is round. */
+internal val HitIconShape = RoundedCornerShape(12.dp)
+
+/** A title with a match in it steps back a little, so the match is what the eye lands on. */
+private const val UnmatchedTitleAlpha = 0.74f
+
+/**
+ * [title] with the stretches the query accounts for in full strength and bold, and the rest a
+ * shade quieter. Returns the title unchanged when it is not what matched.
  *
- * The title is always one line. The line under it reads "[overline] · [subtitle]" and is one line
- * too unless [subtitleLines] says otherwise, so no row grows past its neighbours in a mixed list.
+ * @param kind what the title is the name of: it decides how loosely it may match.
+ */
+@Composable
+internal fun matchedTitle(title: String, kind: ResultKind?, color: Color): AnnotatedString {
+    val query = LocalSearchQuery.current
+    return remember(query, title, kind, color) {
+        val spans = if (query.isBlank()) emptyList() else MatchSpans.of(query, title, kind)
+        buildAnnotatedString {
+            append(title)
+            if (spans.isEmpty()) return@buildAnnotatedString
+            addStyle(SpanStyle(color = color.copy(alpha = color.alpha * UnmatchedTitleAlpha)), 0, title.length)
+            for (span in spans) {
+                addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), span.first, span.last + 1)
+            }
+        }
+    }
+}
+
+/**
+ * The common shape of a result row, [HitRowMinHeight] tall: an icon in a [HitIconSize] box, a
+ * title and one line under it, then whatever the row can do on its trailing edge. The Enter badge
+ * sits between the two when the row is highlighted.
+ *
+ * The title is always one line, and shows in bold the part of it that was typed. The line under
+ * it reads "[overline] · [subtitle]" and is one line too unless [subtitleLines] says otherwise, so
+ * no row grows past its neighbours in a mixed list. It is there to tell two results apart, so it
+ * carries one fact, not everything that is known.
  *
  * @param overline where the result is from, shown in the accent colour.
  * @param onLongClick on the unfolded screen, puts the row in the inspector.
+ * @param matchKind what the title is the name of, for marking the match in it.
+ * @param showMatch false for a title that is what was typed, such as a command's.
  */
 @Composable
 internal fun HitRow(
@@ -188,10 +232,14 @@ internal fun HitRow(
     overline: String? = null,
     subtitle: String? = null,
     subtitleLines: Int = 1,
+    matchKind: ResultKind? = null,
+    showMatch: Boolean = true,
     leading: @Composable () -> Unit,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val shownTitle = if (showMatch) matchedTitle(title, matchKind, titleColor) else AnnotatedString(title)
     val meta = remember(overline, subtitle, accent) {
         buildAnnotatedString {
             val from = overline?.takeIf { it.isNotBlank() }
@@ -210,13 +258,13 @@ internal fun HitRow(
             .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        leading()
-        Spacer(Modifier.width(10.dp))
+        Box(modifier = Modifier.size(HitIconSize), contentAlignment = Alignment.Center) { leading() }
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = title,
+                text = shownTitle,
                 style = HitTitleStyle,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -246,7 +294,7 @@ internal fun HitRow(
     }
 }
 
-internal val HitRowMinHeight = 50.dp
+internal val HitRowMinHeight = 52.dp
 
 internal val HitTitleStyle = TextStyle(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
 internal val HitMetaStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
@@ -305,13 +353,14 @@ internal fun HitRowButton(
 internal fun RowIcon(
     @DrawableRes icon: Int,
     modifier: Modifier = Modifier,
-    size: Dp = 32.dp,
+    size: Dp = HitIconSize,
     tint: Color = Color.Unspecified,
     fill: Color = Color.Unspecified,
     rim: Color = Color.Unspecified,
 ) {
     val colors = deckColors()
-    val shape = RoundedCornerShape(size * 0.31f)
+    // 12dp at the size of a row's icon, which is [HitIconShape].
+    val shape = RoundedCornerShape(size * 0.30f)
     Box(
         modifier = modifier
             .size(size)
@@ -323,7 +372,7 @@ internal fun RowIcon(
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            modifier = Modifier.size(size * 0.53f),
+            modifier = Modifier.size(size * 0.50f),
             tint = if (tint.isSpecified) tint else colors.content,
         )
     }
@@ -364,7 +413,10 @@ internal fun SettingRow(
     HitRow(
         title = entry.title,
         overline = entry.category,
-        subtitle = listOfNotNull(note.takeUnless { status is ToggleStatus.Ready }, entry.subtitle).joinToString(" · "),
+        // Where it is filed says which setting this is. The one thing worth adding is that it
+        // opens somewhere other than the screen it names.
+        subtitle = note.takeUnless { status is ToggleStatus.Ready },
+        matchKind = ResultKind.Setting,
         highlight = highlight,
         onClick = onClick,
         onLongClick = onLongClick,
@@ -403,7 +455,7 @@ internal fun SettingRow(
     )
 }
 
-/** The round icon of an alert: the notification's own, or one that says where the alert came from. */
+/** The icon of an alert: the notification's own, or one that says where the alert came from. */
 @Composable
 internal fun AlertIcon(item: NotificationAlertItem, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -419,8 +471,8 @@ internal fun AlertIcon(item: NotificationAlertItem, modifier: Modifier = Modifie
     val icon = remember(notification.smallIcon) { notification.smallIcon?.loadDrawable(context) }
     Box(
         modifier = modifier
-            .size(36.dp)
-            .clip(CircleShape)
+            .size(HitIconSize)
+            .clip(HitIconShape)
             .background(
                 if (notification.color != 0) Color(notification.color)
                 else MaterialTheme.colorScheme.primaryContainer
@@ -470,6 +522,7 @@ internal fun AlertRow(
         overline = overline,
         subtitle = item.body,
         subtitleLines = bodyLines,
+        matchKind = ResultKind.Alert,
         highlight = highlight,
         onClick = onClick,
         onLongClick = onLongClick,
@@ -528,6 +581,8 @@ internal fun CommandRow(
     HitRow(
         title = command.title,
         overline = command.subtitle,
+        // The title is the query itself. Marking all of it would mark nothing.
+        showMatch = false,
         highlight = highlight,
         onClick = onClick,
         onLongClick = onLongClick,
@@ -537,9 +592,7 @@ internal fun CommandRow(
                 Icon(
                     painter = painterResource(command.iconRes),
                     contentDescription = null,
-                    modifier = Modifier
-                        .padding(4.dp)
-                        .size(24.dp),
+                    modifier = Modifier.size(26.dp),
                     tint = Color.Unspecified,
                 )
             } else {

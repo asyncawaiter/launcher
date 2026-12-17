@@ -219,6 +219,8 @@ internal fun SaveJotRow(
         title = capture.text,
         overline = stringResource(R.string.search_jot_save),
         subtitle = label,
+        // The title is what was typed.
+        showMatch = false,
         highlight = highlight,
         onClick = onSave,
         leading = {

@@ -63,7 +63,7 @@ object AppSettingsVerbs {
             .distinctBy { it.packageName }
             .mapNotNull { app ->
                 val band = SearchRanker.matchBand(query.appQuery, app.label)
-                if (band == MatchBand.None || band == MatchBand.Substring || band == MatchBand.Fuzzy) null
+                if (!band.isWordStart) null
                 else AppVerbMatch(app, query.verb, band)
             }
             .sortedWith(

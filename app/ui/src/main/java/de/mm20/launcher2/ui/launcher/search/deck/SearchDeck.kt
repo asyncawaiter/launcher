@@ -30,9 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -210,37 +212,61 @@ fun SearchBottomDeck(
         )
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .consumeAllScrolling()
-            .swipeDownToDismiss(onDismiss)
-            .clip(SheetShape)
-            .background(colors.background)
-            .sheetTopEdge(colors.headerEdge)
-            // The sheet itself runs down behind the navigation bar and the keyboard. Its rows stop
-            // above whichever of the two is taller.
-            .navigationBarsPadding()
-            .imePadding(),
-    ) {
+    // The veil and the sheet are one column, so the veil always ends exactly where the sheet
+    // starts. Neither the column nor the veil takes any touch: a tap in the veil reaches the
+    // result under it.
+    Column(modifier = modifier.fillMaxWidth()) {
+        SearchDeckVeil(colors)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // Measured inside the two paddings above: the results are already kept clear of
-                // the navigation bar and the keyboard, and only need to know the deck's own height.
-                .onSizeChanged { onHeightChange(it.height) }
-                .padding(
-                    start = if (isUnfolded) 12.dp else 8.dp,
-                    end = if (isUnfolded) 12.dp else 8.dp,
-                    top = 8.dp,
-                    bottom = 6.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                // The sheet is solid, so the two notches its round corners would cut out of the
+                // veil's edge are filled in behind it.
+                .drawBehind { drawRect(colors.deck, size = Size(size.width, SheetCorner.toPx())) }
+                .consumeAllScrolling()
+                .swipeDownToDismiss(onDismiss)
+                .clip(SheetShape)
+                .background(colors.deck)
+                .sheetTopEdge(colors.headerEdge)
+                // The sheet itself runs down behind the navigation bar and the keyboard. Its rows stop
+                // above whichever of the two is taller.
+                .navigationBarsPadding()
+                .imePadding(),
         ) {
-            lenses()
-            launchKeys()
-            if (isUnfolded) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // Measured inside the two paddings above: the results are already kept clear of
+                    // the navigation bar and the keyboard, and only need to know the deck's own height.
+                    .onSizeChanged { onHeightChange(it.height) }
+                    .padding(
+                        start = if (isUnfolded) 12.dp else 8.dp,
+                        end = if (isUnfolded) 12.dp else 8.dp,
+                        top = 8.dp,
+                        bottom = 6.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                lenses()
+                launchKeys()
+                if (isUnfolded) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        DeckSearchInput(
+                            query = query,
+                            onQueryChange = { viewModel.search(it) },
+                            hint = stringResource(scope.lens.hintRes),
+                            leadingIcon = scope.lens.iconRes,
+                            focused = focused,
+                            onFocused = onFocused,
+                            onGo = onGo,
+                            colors = colors,
+                            reply = reply,
+                            modifier = Modifier
+                                .widthIn(max = 720.dp)
+                                .fillMaxWidth(),
+                        )
+                    }
+                } else {
                     DeckSearchInput(
                         query = query,
                         onQueryChange = { viewModel.search(it) },
@@ -251,52 +277,55 @@ fun SearchBottomDeck(
                         onGo = onGo,
                         colors = colors,
                         reply = reply,
-                        modifier = Modifier
-                            .widthIn(max = 720.dp)
-                            .fillMaxWidth(),
-                    )
-                }
-            } else {
-                DeckSearchInput(
-                    query = query,
-                    onQueryChange = { viewModel.search(it) },
-                    hint = stringResource(scope.lens.hintRes),
-                    leadingIcon = scope.lens.iconRes,
-                    focused = focused,
-                    onFocused = onFocused,
-                    onGo = onGo,
-                    colors = colors,
-                    reply = reply,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    DeckIconToggle(
-                        icon = R.drawable.public_20px,
-                        checked = scope.online,
-                        label = stringResource(R.string.search_deck_online),
-                        stateDescription = stringResource(
-                            if (scope.online) R.string.search_deck_online_on else R.string.search_deck_online_off
-                        ),
-                        colors = colors,
-                        onToggle = onToggleOnline,
-                    )
-                    DeckIconToggle(
-                        icon = if (scope.hidden) R.drawable.visibility_20px else R.drawable.visibility_off_20px,
-                        checked = scope.hidden,
-                        label = stringResource(R.string.search_deck_hidden),
-                        stateDescription = stringResource(
-                            if (scope.hidden) R.string.search_deck_hidden_on else R.string.search_deck_hidden_off
-                        ),
-                        colors = colors,
-                        onToggle = onToggleHidden,
-                        // Online is a live connection and takes the signal colour. Hidden is
-                        // only a filter, and is plain white when it is on.
-                        tone = colors.content,
-                    )
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        DeckIconToggle(
+                            icon = R.drawable.public_20px,
+                            checked = scope.online,
+                            label = stringResource(R.string.search_deck_online),
+                            stateDescription = stringResource(
+                                if (scope.online) R.string.search_deck_online_on else R.string.search_deck_online_off
+                            ),
+                            colors = colors,
+                            onToggle = onToggleOnline,
+                        )
+                        DeckIconToggle(
+                            icon = if (scope.hidden) R.drawable.visibility_20px else R.drawable.visibility_off_20px,
+                            checked = scope.hidden,
+                            label = stringResource(R.string.search_deck_hidden),
+                            stateDescription = stringResource(
+                                if (scope.hidden) R.string.search_deck_hidden_on else R.string.search_deck_hidden_off
+                            ),
+                            colors = colors,
+                            onToggle = onToggleHidden,
+                            // Online is a live connection and takes the signal colour. Hidden is
+                            // only a filter, and is plain white when it is on.
+                            tone = colors.content,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * The deck's side of the 8dp the nearest card stands clear of it: the deck's own colour, melting
+ * away upward. Results slide out of sight under a soft edge instead of being cut off by the sheet,
+ * the way [SearchStatusBarVeil] finishes the top of the page.
+ */
+@Composable
+private fun SearchDeckVeil(colors: DeckColors) {
+    Spacer(
+        Modifier
+            .fillMaxWidth()
+            .height(DeckVeilHeight)
+            .background(Brush.verticalGradient(listOf(colors.deck.copy(alpha = 0f), colors.deck)))
+    )
+}
+
+/** As tall as the gap above the deck, so a card at rest is never under it. */
+private val DeckVeilHeight = 8.dp
 
 /**
  * Keeps the status bar readable now that nothing of Search is docked under it: the deck's own
