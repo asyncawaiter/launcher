@@ -97,7 +97,7 @@ fun PersistentGoogleSearchBar(
     ) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 600.dp)
+                .widthIn(max = 620.dp)
                 .fillMaxWidth()
                 .height(60.dp),
             shape = pillShape,

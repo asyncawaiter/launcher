@@ -478,9 +478,24 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                 val maxFitPerRow = ((usableWidth + iconSpacing) / (slotSize + iconSpacing))
                     .toInt()
                     .coerceAtLeast(1)
-                val perRow = maxFitPerRow.coerceAtMost(gridSettings.columnCount.coerceAtLeast(1))
+                // On unfolded screens use the full comfortable row width (up to 10 icons) instead
+                // of clamping to the grid column count and stranding a 9th app on a 2nd row.
+                val perRow = if (isUnfolded) {
+                    maxFitPerRow.coerceAtMost(10)
+                } else {
+                    maxFitPerRow.coerceAtMost(gridSettings.columnCount.coerceAtLeast(1))
+                }
                 val visibleApps = dockApps.take(perRow * dockRows)
-                val rows = remember(visibleApps, perRow) { visibleApps.chunked(perRow) }
+                val rows = remember(visibleApps, perRow) {
+                    if (visibleApps.size <= perRow) {
+                        listOf(visibleApps)
+                    } else {
+                        // Balance multi-row docks (e.g. 5+5 instead of 8+2) so no lonely orphan sits on row 2.
+                        val rowCount = (visibleApps.size + perRow - 1) / perRow
+                        val balancedPerRow = (visibleApps.size + rowCount - 1) / rowCount
+                        visibleApps.chunked(balancedPerRow)
+                    }
+                }
                 val slotStepPx = with(LocalDensity.current) { (slotSize + iconSpacing).toPx() }
 
                 Surface(

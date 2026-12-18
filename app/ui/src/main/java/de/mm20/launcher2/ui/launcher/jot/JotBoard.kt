@@ -172,7 +172,7 @@ fun JotBoard(
                 onToggleShowDone = controller::toggleShowDone,
                 onClearDone = controller::clearDone,
                 onSwitchToClassicClock = onSwitchToClassicClock,
-                modifier = if (isUnfolded) Modifier.widthIn(max = 860.dp) else Modifier,
+                modifier = if (isUnfolded) Modifier.widthIn(max = 760.dp) else Modifier,
             )
         }
 
@@ -185,32 +185,50 @@ fun JotBoard(
                     alwaysLabelToday = timedRows.isNotEmpty(),
                 )
             }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .widthIn(max = 860.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(if (hingeMargin) 28.dp else 20.dp),
-            ) {
-                JotTaskList(
-                    rows = timedRows,
-                    state = timedListState,
-                    nowMillis = nowMillis,
-                    twentyFourHours = twentyFourHours,
-                    controller = controller,
+            val useTwoColumns = timedRows.isNotEmpty() && untimedRows.isNotEmpty()
+            if (useTwoColumns) {
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
-                )
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (hingeMargin) 24.dp else 16.dp),
+                ) {
+                    JotTaskList(
+                        rows = timedRows,
+                        state = timedListState,
+                        nowMillis = nowMillis,
+                        twentyFourHours = twentyFourHours,
+                        controller = controller,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    JotTaskList(
+                        rows = untimedRows,
+                        state = mainListState,
+                        nowMillis = nowMillis,
+                        twentyFourHours = twentyFourHours,
+                        controller = controller,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+            } else {
+                // When only one category has items, center them on the exact same width rail as
+                // the capture bar, dock, and Google bar instead of hanging off one side of the fold.
+                val singleRows = remember(model, showDone) { model.rows(JotColumn.All, showDone) }
                 JotTaskList(
-                    rows = untimedRows,
+                    rows = singleRows,
                     state = mainListState,
                     nowMillis = nowMillis,
                     twentyFourHours = twentyFourHours,
                     controller = controller,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .widthIn(max = 620.dp)
+                        .fillMaxWidth(),
                 )
             }
         } else {
