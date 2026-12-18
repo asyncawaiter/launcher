@@ -381,10 +381,10 @@ private fun JotArchiveIconButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(R.drawable.archive_24px),
+            painter = painterResource(R.drawable.sticky_note_2_24px),
             contentDescription = "Upcoming and archive",
             tint = if (totalCount > 0) JotColors.Ink.copy(alpha = 0.86f) else JotColors.InkFaint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(21.dp),
         )
         if (totalCount > 0) {
             Box(
