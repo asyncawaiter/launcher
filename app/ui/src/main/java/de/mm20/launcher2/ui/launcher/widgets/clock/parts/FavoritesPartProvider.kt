@@ -471,7 +471,7 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                     return@BoxWithConstraints
                 }
 
-                val slotSize = (iconSize + 12).coerceIn(48, 76).dp
+                val slotSize = (iconSize + 12).coerceIn(48, 88).dp
                 val iconSpacing = 4.dp
                 val pillHorizontalPadding = 12.dp
                 val usableWidth = (maxWidth - pillHorizontalPadding * 2).coerceAtLeast(slotSize)

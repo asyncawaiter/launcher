@@ -151,7 +151,7 @@ internal data class LauncherApp(
                     return StaticLauncherIcon(
                         foregroundLayer = TintedIconLayer(
                             scale = 1.5f,
-                            icon = icon.monochrome!!,
+                            icon = icon.monochrome!!.mutate(),
                         ),
                         backgroundLayer = ColorLayer()
                     )
@@ -159,13 +159,13 @@ internal data class LauncherApp(
                 return StaticLauncherIcon(
                     foregroundLayer = icon.foreground?.let {
                         StaticIconLayer(
-                            icon = it,
+                            icon = it.mutate(),
                             scale = 1.5f,
                         )
                     } ?: TransparentLayer,
                     backgroundLayer = icon.background?.let {
                         StaticIconLayer(
-                            icon = it,
+                            icon = it.mutate(),
                             scale = 1.5f,
                         )
                     } ?: TransparentLayer,
@@ -173,7 +173,7 @@ internal data class LauncherApp(
             } else {
                 return StaticLauncherIcon(
                     foregroundLayer = StaticIconLayer(
-                        icon = icon,
+                        icon = icon.mutate(),
                         scale = 1f,
                     ),
                     backgroundLayer = TransparentLayer

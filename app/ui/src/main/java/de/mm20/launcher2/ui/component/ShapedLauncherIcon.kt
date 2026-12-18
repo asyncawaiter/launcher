@@ -113,14 +113,14 @@ fun ShapedLauncherIcon(
     val defaultIconSize = LocalGridSettings.current.iconSize.dp
 
     val renderSettings = LauncherIconRenderSettings(
-        size = defaultIconSize.toPixels().toInt(),
+        size = defaultIconSize.toPixels().roundToInt().coerceAtLeast(1),
         fgThemeColor = MaterialTheme.colorScheme.onPrimaryContainer.toArgb(),
         bgThemeColor = MaterialTheme.colorScheme.primaryContainer.toArgb(),
         fgTone = if (LocalDarkTheme.current) 90 else 10,
         bgTone = if (LocalDarkTheme.current) 30 else 90,
     )
 
-    var currentBitmap by remember {
+    var currentBitmap by remember(currentIcon) {
         mutableStateOf(currentIcon?.getCachedBitmap(renderSettings))
     }
 
@@ -147,12 +147,12 @@ fun ShapedLauncherIcon(
             val bmp = currentBitmap
             val ic = currentIcon
             if (bmp != null && ic != null) {
+                val brush = remember(bmp) { BitmapShaderBrush(bmp) }
                 Canvas(
                     modifier = Modifier
                         .requiredSize(defaultIconSize)
                         .scale(size / defaultIconSize, TransformOrigin.Center)
                 ) {
-                    val brush = BitmapShaderBrush(bmp)
                     if (ic.backgroundLayer is TransparentLayer) {
                         drawRect(brush)
                     } else {
@@ -308,7 +308,17 @@ class BitmapShaderBrush(
     val bitmap: Bitmap,
 ) : ShaderBrush() {
     override fun createShader(size: Size): Shader {
-        return BitmapShader(bitmap, PlatformShader.TileMode.CLAMP, PlatformShader.TileMode.CLAMP)
+        val shader = BitmapShader(bitmap, PlatformShader.TileMode.CLAMP, PlatformShader.TileMode.CLAMP)
+        if (bitmap.width > 0 && bitmap.height > 0 && size.width > 0f && size.height > 0f) {
+            val sx = size.width / bitmap.width.toFloat()
+            val sy = size.height / bitmap.height.toFloat()
+            if (sx != 1f || sy != 1f) {
+                val matrix = Matrix()
+                matrix.setScale(sx, sy)
+                shader.setLocalMatrix(matrix)
+            }
+        }
+        return shader
     }
 
 }

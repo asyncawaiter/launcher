@@ -36,31 +36,37 @@ data class StaticLauncherIcon(
     val foregroundLayer: LauncherIconLayer,
     val backgroundLayer: LauncherIconLayer,
 ) : LauncherIcon {
-    private var cachedBitmap: WeakReference<Bitmap>? = null
-    private var cachedRenderSettings: LauncherIconRenderSettings? = null
-    private var renderSemaphore = Semaphore(1)
+    private class CachedRender(
+        val settings: LauncherIconRenderSettings,
+        val bitmap: WeakReference<Bitmap>,
+    )
+
+    @Volatile
+    private var cachedRender: CachedRender? = null
+    private val renderSemaphore = Semaphore(1)
 
     fun getCachedBitmap(settings: LauncherIconRenderSettings): Bitmap? {
-        return if (cachedRenderSettings == settings) cachedBitmap?.get() else null
+        val entry = cachedRender ?: return null
+        if (entry.settings != settings) return null
+        return entry.bitmap.get()?.takeIf { !it.isRecycled }
     }
 
     /**
-     * Render this icon to a bitmap.
+     * Render this icon to a fresh, immutable bitmap.
+     *
+     * Never reuse or mutate a previously published [Bitmap] in place: Compose's hardware
+     * RenderThread may be uploading or sampling it concurrently, which causes half-drawn
+     * (horizontally chopped) or blank-background icons and skips Compose invalidation because
+     * the object reference stays identical.
      */
     suspend fun render(settings: LauncherIconRenderSettings): Bitmap {
-        val cachedBmp = cachedBitmap?.get()
-        if (cachedRenderSettings == settings && cachedBmp != null) return cachedBmp
-        val bmp = withContext(Dispatchers.Default) {
+        getCachedBitmap(settings)?.let { return it }
+        return withContext(Dispatchers.Default) {
             renderSemaphore.withPermit {
-                val bmp =
-                    if (cachedBmp == null || cachedBmp.width != settings.size || cachedBmp.height != settings.size) {
-                        Bitmap.createBitmap(settings.size, settings.size, Bitmap.Config.ARGB_8888)!!
-                    } else cachedBmp
+                getCachedBitmap(settings)?.let { return@withPermit it }
+                val px = settings.size.coerceAtLeast(1)
+                val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
-                canvas.drawRect(
-                    Rect(0, 0, canvas.width, canvas.height), Paint().apply {
-                        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-                    })
                 renderLayer(
                     canvas,
                     backgroundLayer,
@@ -77,12 +83,10 @@ data class StaticLauncherIcon(
                     settings.fgThemeColor,
                     settings.bgThemeColor,
                 )
-                cachedBitmap = WeakReference(bmp)
-                cachedRenderSettings = settings
+                cachedRender = CachedRender(settings, WeakReference(bmp))
                 bmp
             }
         }
-        return bmp
     }
 
     private fun renderLayer(

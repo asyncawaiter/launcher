@@ -69,14 +69,12 @@ internal class StripNotice(
 
 /**
  * The middle row of the Search deck, always visible between the lenses and the field: the launch
- * keys, one key of smoked glass for every AI and web target, and the Jot pill at the trailing end,
- * cut the same as the keys.
+ * keys, one key of smoked glass for every AI and web target.
  *
  * - Right after a jot is saved, the row is a confirmation with Undo;
  * - while a reply is being written, or right after something was sent, one line saying so;
- * - otherwise the keys and Jot. Tapping a key with text dispatches the query; with an empty field
- *   it opens the target app. Jot is white glass at rest and saves what is typed, and is a solid
- *   white pill while there is something to save.
+ * - otherwise the launch keys (with Google pinned rightmost). Tapping a key with text dispatches
+ *   the query; with an empty field it opens the target app.
  *
  * Whatever it shows, the row is [DeckKeyHeight] tall, so nothing under or over it ever moves.
  *
@@ -84,18 +82,15 @@ internal class StripNotice(
  */
 @Composable
 internal fun DeckActionStrip(
-    query: String,
     saved: JotSaved?,
     targets: List<DispatchTarget>,
     colors: DeckColors,
     labelFor: (DispatchTarget) -> String?,
     onDispatch: (DispatchTarget) -> Unit,
-    onSaveJot: () -> Unit,
     onUndoJot: () -> Unit,
     modifier: Modifier = Modifier,
     notice: StripNotice? = null,
 ) {
-    val hasQuery = query.isNotBlank()
     val mode = when {
         saved != null -> StripMode.Saved
         notice != null -> StripMode.Notice
@@ -127,34 +122,35 @@ internal fun DeckActionStrip(
                     } else {
                         targets
                     }
-                    LaunchKeys(
-                        targets = leadingTargets,
-                        colors = colors,
-                        labelFor = labelFor,
-                        onDispatch = onDispatch,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                    StripChip(
-                        icon = R.drawable.add_20px,
-                        label = stringResource(R.string.search_deck_jot),
-                        contentDescription = stringResource(R.string.search_deck_save_as_jot),
-                        colors = colors,
-                        solid = hasQuery,
-                        prominent = true,
-                        shape = DeckKeyShape,
-                        onClick = onSaveJot,
-                    )
-                    if (googleTarget != null) {
-                        val googleLabel = labelFor(googleTarget)
-                        DispatchTile(
-                            target = googleTarget,
-                            label = googleLabel,
-                            enabled = true,
+                    val showLabels = targets.any { labelFor(it) != null }
+                    if (showLabels) {
+                        LaunchKeys(
+                            targets = leadingTargets,
                             colors = colors,
-                            onClick = { onDispatch(googleTarget) },
-                            modifier = if (googleLabel == null) Modifier.width(42.dp) else Modifier,
+                            labelFor = labelFor,
+                            onDispatch = onDispatch,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        if (googleTarget != null) {
+                            DispatchTile(
+                                target = googleTarget,
+                                label = labelFor(googleTarget),
+                                enabled = true,
+                                colors = colors,
+                                onClick = { onDispatch(googleTarget) },
+                            )
+                        }
+                    } else {
+                        LaunchKeys(
+                            targets = leadingTargets + listOfNotNull(googleTarget),
+                            colors = colors,
+                            labelFor = labelFor,
+                            onDispatch = onDispatch,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
                         )
                     }
                 }

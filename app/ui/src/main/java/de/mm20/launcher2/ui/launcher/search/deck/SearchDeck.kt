@@ -163,15 +163,6 @@ fun SearchBottomDeck(
         if (query.isNotBlank()) viewModel.recordQuery()
         dispatchQueryToTarget(context, target, query)
     }
-    val onSaveJot = {
-        tick()
-        if (query.isNotBlank()) {
-            viewModel.saveQueryAsJot()
-        } else {
-            viewModel.selectLens(SearchLens.Jots)
-            onFocused()
-        }
-    }
 
     val lenses: @Composable () -> Unit = {
         if (isUnfolded) {
@@ -194,13 +185,11 @@ fun SearchBottomDeck(
     }
     val launchKeys: @Composable () -> Unit = {
         DeckActionStrip(
-            query = query,
             saved = saved,
             targets = targets,
             colors = colors,
             labelFor = { if (!isUnfolded) null else if (wideLabels) it.unfoldedLabel else it.shortLabel },
             onDispatch = onDispatch,
-            onSaveJot = onSaveJot,
             onUndoJot = { viewModel.undoJotSave() },
             notice = notice,
         )
