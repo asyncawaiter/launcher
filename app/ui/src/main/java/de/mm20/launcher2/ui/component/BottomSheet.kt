@@ -120,18 +120,6 @@ fun <T>BottomSheet(
                     }
                 )
 
-                val focusRequester = remember { FocusRequester() }
-
-                if (expanded(transition.currentState)) {
-                    DisposableEffect(Unit) {
-                        focusRequester.requestFocus()
-                        onDispose {
-                            focusRequester.freeFocus()
-                        }
-                    }
-                }
-
-
                 transition.AnimatedVisibility(
                     visible = { expanded(it) },
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -143,7 +131,6 @@ fun <T>BottomSheet(
                         shape = BottomSheetDefaults.ExpandedShape,
                         modifier = Modifier
                             .statusBarsPadding()
-                            .imePadding()
                             .fillMaxWidth()
                             .widthIn(max = BottomSheetDefaults.SheetMaxWidth)
                             .align(Alignment.BottomCenter)

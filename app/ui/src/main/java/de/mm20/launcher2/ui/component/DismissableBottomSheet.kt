@@ -40,12 +40,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -55,6 +54,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
@@ -164,20 +164,59 @@ fun <T> DismissableBottomSheet(
                         }
                 )
 
-                val focusRequester = remember { FocusRequester() }
+                val density = LocalDensity.current
+                val imeVisible = WindowInsets.ime.getBottom(density) > 0
+                val containerHeight = maxHeight.toPixels()
+                var sheetHeight by remember { mutableIntStateOf(0) }
+                var hasOpened by remember { mutableStateOf(false) }
+
+                LaunchedEffect(sheetHeight, containerHeight, imeVisible) {
+                    if (sheetHeight <= 0) return@LaunchedEffect
+                    val newAnchors = DraggableAnchors {
+                        SheetValue.Hidden at 0f
+                        if (!imeVisible && sheetHeight > containerHeight * 0.5f) {
+                            SheetValue.PartiallyExpanded at containerHeight * -0.5f
+                            SheetValue.Expanded at sheetHeight * -1f
+                        } else {
+                            SheetValue.Expanded at sheetHeight * -1f
+                        }
+                    }
+                    val nextTarget = when {
+                        !hasOpened -> SheetValue.Hidden
+                        !expandedTarget -> SheetValue.Hidden
+                        imeVisible -> SheetValue.Expanded
+                        !draggableState.offset.isNaN() -> {
+                            val closest = newAnchors.closestAnchor(draggableState.offset)
+                            if (closest == null || closest == SheetValue.Hidden) {
+                                if (newAnchors.hasPositionFor(draggableState.targetValue)) {
+                                    draggableState.targetValue
+                                } else {
+                                    SheetValue.Expanded
+                                }
+                            } else {
+                                closest
+                            }
+                        }
+                        newAnchors.hasPositionFor(draggableState.targetValue) -> draggableState.targetValue
+                        else -> SheetValue.Expanded
+                    }
+                    draggableState.updateAnchors(newAnchors, nextTarget)
+                    if (hasOpened && expandedTarget && imeVisible && draggableState.currentValue != SheetValue.Expanded) {
+                        draggableState.animateTo(SheetValue.Expanded, spatialSpec)
+                    }
+                }
 
                 if (draggableState.anchors.size > 1) {
                     LaunchedEffect(Unit) {
-                        draggableState.animateTo(SheetValue.PartiallyExpanded, spatialSpec)
-                    }
-
-                    if (draggableState.settledValue != SheetValue.Hidden) {
-                        DisposableEffect(Unit) {
-                            focusRequester.requestFocus()
-                            onDispose {
-                                focusRequester.freeFocus()
-                            }
+                        val initialTarget = if (
+                            !imeVisible && draggableState.anchors.hasPositionFor(SheetValue.PartiallyExpanded)
+                        ) {
+                            SheetValue.PartiallyExpanded
+                        } else {
+                            SheetValue.Expanded
                         }
+                        hasOpened = true
+                        draggableState.animateTo(initialTarget, spatialSpec)
                     }
 
                     LaunchedEffect(expandedTarget) {
@@ -188,18 +227,14 @@ fun <T> DismissableBottomSheet(
                         }
                     }
 
-                    LaunchedEffect(draggableState.settledValue) {
-                        if (draggableState.settledValue == draggableState.targetValue) {
+                    LaunchedEffect(draggableState.settledValue, hasOpened) {
+                        if (hasOpened && draggableState.settledValue == draggableState.targetValue) {
                             if (draggableState.settledValue == SheetValue.Hidden) {
                                 onDismissRequest()
                             }
                         }
                     }
                 }
-
-
-                val containerHeight = maxHeight.toPixels()
-                var sheetHeight by remember { mutableIntStateOf(0) }
 
                 val flingBehavior =
                     AnchoredDraggableDefaults.flingBehavior(
@@ -213,7 +248,6 @@ fun <T> DismissableBottomSheet(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
                         .statusBarsPadding()
-                        .focusRequester(focusRequester)
                         .nestedScroll(
                             remember(draggableState) {
                                 BottomSheetNestedScrollConnection(
@@ -224,27 +258,6 @@ fun <T> DismissableBottomSheet(
                         )
                         .onSizeChanged {
                             sheetHeight = it.height
-                            val newAnchors = DraggableAnchors {
-                                SheetValue.Hidden at 0f
-                                if (it.height > containerHeight * 0.5f) {
-                                    SheetValue.PartiallyExpanded at containerHeight * -0.5f
-                                    SheetValue.Expanded at it.height * -1f
-                                } else {
-                                    SheetValue.PartiallyExpanded at it.height * -1f
-                                }
-                            }
-                            draggableState.updateAnchors(
-                                newAnchors,
-                                if (!draggableState.offset.isNaN()) {
-                                    val newTarget = newAnchors.closestAnchor(draggableState.offset)
-                                    if (newTarget == null || newTarget == SheetValue.Hidden) {
-                                        draggableState.targetValue
-                                    } else {
-                                        newTarget
-                                    }
-                                } else draggableState.targetValue,
-
-                            )
                         }
                         .fillMaxWidth()
                         .widthIn(max = maxSheetWidth)

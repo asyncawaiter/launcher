@@ -9,12 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,8 +24,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -65,7 +62,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
-import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
 
 /**
  * The board's one input, anchored at the bottom edge of the board, directly above the dock and
@@ -340,85 +336,114 @@ internal fun JotCaptureBar(
             enter = expandVertically(tween(160)) + fadeIn(tween(120)),
             exit = shrinkVertically(tween(130)) + fadeOut(tween(90)),
         ) {
-            val scroll = rememberScrollState()
-            val hasTime = previewDueAt != null
-            // The time chip is added at the front; make sure it is not scrolled out of view.
-            LaunchedEffect(hasTime) {
-                if (hasTime) scroll.animateScrollTo(0)
+            val selectedPreset = remember(manual) {
+                JotQuickTime.entries.firstOrNull { it.draftTime() == manual }
             }
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .consumeHorizontalScrolling()
-                    .horizontalScroll(scroll)
-                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (previewDueAt != null) {
-                    val label = remember(
-                        previewDueAt,
-                        nowMillis,
-                        twentyFourHours,
-                        manualSourceCity,
-                        manualSourceZoneId,
-                    ) {
-                        JotTimeParser.formatDueSummary(
+                    val localSummary = remember(previewDueAt, nowMillis, twentyFourHours) {
+                        JotTimeParser.formatLocalDueSummary(
                             targetMillis = previewDueAt,
                             nowMillis = nowMillis,
                             twentyFourHours = twentyFourHours,
-                            sourceCity = if (manual != null) manualSourceCity else null,
-                            sourceZoneId = if (manual != null) manualSourceZoneId else null,
                         )
                     }
-                    JotChip(
-                        label = label,
-                        icon = previewTier.icon(),
-                        trailingIcon = R.drawable.close_20px,
-                        selected = true,
-                        accent = previewTier.tint(),
-                        onClick = { dismissTime() },
-                    )
-                    JotChip(
-                        label = "Alarm",
-                        icon = R.drawable.alarm_24px,
-                        selected = isAlarm,
-                        accent = JotColors.Alarm,
-                        onClick = { alarmChoice = !isAlarm },
-                    )
-                }
-                JotQuickTime.entries.forEach { preset ->
-                    JotChip(
-                        label = preset.label,
-                        onClick = {
-                            parsedTimeDismissed = false
-                            manualTime = preset.draftTime()
-                            manualBucket = preset.bucket
-                            manualSourceCity = null
-                            manualSourceZoneId = null
-                        },
-                    )
-                }
-                JotChip(
-                    label = "Pick time",
-                    icon = R.drawable.schedule_24px,
-                    onClick = { showTimePicker = true },
-                )
-                if (worldClockAvailable) {
-                    JotChip(
-                        label = "World time",
-                        icon = R.drawable.public_20px,
-                        onClick = {
-                            worldTimeLauncher.launch(
-                                JotWorldClockBridge.buildPickTimeIntent(
-                                    initialEpochMs = previewDueAt,
-                                    initialZoneId = manualSourceZoneId,
-                                    promptText = draft,
-                                )
+                    val worldTag = remember(
+                        previewDueAt,
+                        twentyFourHours,
+                        manual,
+                        manualSourceCity,
+                        manualSourceZoneId,
+                    ) {
+                        if (manual == null) {
+                            null
+                        } else {
+                            JotWorldClockBridge.formatSourceZoneTag(
+                                dueAt = previewDueAt,
+                                sourceCity = manualSourceCity,
+                                sourceZoneId = manualSourceZoneId,
+                                twentyFourHours = twentyFourHours,
                             )
-                        },
-                    )
+                        }
+                    }
+                    val tierTint = previewTier.tint()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(tierTint.copy(alpha = 0.18f))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Clear reminder time",
+                                    onClick = { dismissTime() },
+                                )
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(previewTier.icon()),
+                                contentDescription = null,
+                                tint = tierTint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            JotDueLines(
+                                localSummary = localSummary,
+                                worldTag = worldTag,
+                                primaryColor = tierTint,
+                                secondaryColor = tierTint.copy(alpha = 0.80f),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                painter = painterResource(R.drawable.close_20px),
+                                contentDescription = null,
+                                tint = tierTint.copy(alpha = 0.75f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        JotChip(
+                            label = "Alarm",
+                            icon = R.drawable.alarm_24px,
+                            selected = isAlarm,
+                            accent = JotColors.Alarm,
+                            onClick = { alarmChoice = !isAlarm },
+                        )
+                    }
                 }
+
+                JotQuickTimeGrid(
+                    worldClockAvailable = worldClockAvailable,
+                    selectedPreset = selectedPreset,
+                    selectedAccent = previewTier.tint(),
+                    onSelectPreset = { preset ->
+                        parsedTimeDismissed = false
+                        manualTime = preset.draftTime()
+                        manualBucket = preset.bucket
+                        manualSourceCity = null
+                        manualSourceZoneId = null
+                    },
+                    onPickTime = { showTimePicker = true },
+                    onPickWorldTime = {
+                        worldTimeLauncher.launch(
+                            JotWorldClockBridge.buildPickTimeIntent(
+                                initialEpochMs = previewDueAt,
+                                initialZoneId = manualSourceZoneId,
+                                promptText = draft,
+                            )
+                        )
+                    },
+                )
             }
         }
     }

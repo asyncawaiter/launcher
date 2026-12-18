@@ -304,9 +304,9 @@ private fun JotAlarmScreen(
                         text = worldClockLabel,
                         color = Color.White.copy(alpha = 0.72f),
                         fontSize = 16.sp,
+                        lineHeight = 20.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -396,8 +396,7 @@ private fun JotAlarmScreen(
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
         }

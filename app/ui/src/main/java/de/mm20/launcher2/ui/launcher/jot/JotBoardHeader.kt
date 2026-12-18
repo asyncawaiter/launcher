@@ -31,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
@@ -53,11 +52,13 @@ internal fun JotBoardHeader(
     large: Boolean,
     nextAlert: JotTask?,
     completedCount: Int,
+    archivedCount: Int,
     showDone: Boolean,
     showClock: Boolean = true,
     onToggleShowClock: ((Boolean) -> Unit)? = null,
     onOpenClockApp: () -> Unit,
     onOpenNextAlert: () -> Unit,
+    onOpenArchive: () -> Unit,
     onToggleShowDone: () -> Unit,
     onClearDone: () -> Unit,
     onSwitchToClassicClock: () -> Unit,
@@ -107,8 +108,6 @@ internal fun JotBoardHeader(
                     color = JotColors.Ink.copy(alpha = 0.90f),
                     fontSize = if (large) 16.sp else 15.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     style = onWallpaper,
                 )
             }
@@ -131,9 +130,11 @@ internal fun JotBoardHeader(
             }
             JotBoardMenu(
                 completedCount = completedCount,
+                archivedCount = archivedCount,
                 showDone = showDone,
                 showClock = showClock,
                 onToggleShowClock = onToggleShowClock,
+                onOpenArchive = onOpenArchive,
                 onToggleShowDone = onToggleShowDone,
                 onClearDone = onClearDone,
                 onOpenClockApp = onOpenClockApp,
@@ -179,9 +180,11 @@ private fun NextAlertPill(
 @Composable
 internal fun JotBoardMenu(
     completedCount: Int,
+    archivedCount: Int,
     showDone: Boolean,
     showClock: Boolean = false,
     onToggleShowClock: ((Boolean) -> Unit)? = null,
+    onOpenArchive: () -> Unit,
     onToggleShowDone: () -> Unit,
     onClearDone: () -> Unit,
     onOpenClockApp: () -> Unit,
@@ -199,6 +202,15 @@ internal fun JotBoardMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
+            DropdownMenuItem(
+                text = {
+                    Text(if (archivedCount > 0) "Archive ($archivedCount)" else "Archive")
+                },
+                onClick = {
+                    expanded = false
+                    onOpenArchive()
+                },
+            )
             if (completedCount > 0) {
                 DropdownMenuItem(
                     text = { Text(if (showDone) "Hide done" else "Show done ($completedCount)") },
@@ -258,7 +270,7 @@ internal fun JotPermissionBanner(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .jotGlass(JotShapes.Card, border = JotColors.Nudge.copy(alpha = 0.35f))
-            .padding(start = 16.dp, end = 8.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -272,9 +284,8 @@ internal fun JotPermissionBanner(
             text = label,
             color = JotColors.Ink,
             fontSize = 14.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Box(

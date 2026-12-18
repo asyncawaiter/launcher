@@ -1,0 +1,154 @@
+package de.mm20.launcher2.ui.launcher.jot
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class JotBoardModelTest {
+
+    @Test
+    fun pinScheduledTaskMovesToPinnedTopAndKeepsArmedState() {
+        val now = 1_760_000_000_000L
+        val soon = JotTask(
+            id = "soon",
+            text = "Wake up ani",
+            dueAt = now + 20 * 60_000L,
+            alertTier = JotAlertTier.Nudge,
+        )
+        val laterPinned = JotTask(
+            id = "later",
+            text = "Fgvv",
+            pinned = true,
+            dueAt = now + 13 * 3600_000L,
+            alertTier = JotAlertTier.Alarm,
+        )
+        val untimed = JotTask(
+            id = "today",
+            text = "Spa booking",
+            bucket = JotBucket.Now,
+        )
+
+        val model = JotBoardModel.from(listOf(soon, laterPinned, untimed))
+
+        assertEquals(listOf("later"), model.pinned.map { it.id })
+        assertEquals(listOf("soon"), model.scheduled.map { it.id })
+        assertEquals(listOf("today"), model.today.map { it.id })
+        assertEquals("soon", model.nextAlert?.id)
+        assertTrue(model.hasArmedAlarm)
+        assertTrue(model.hasArmedNudge)
+
+        // rows() returns bottom-to-top order for reverseLayout = true, so last() is visually topmost.
+        val visualTopToBottom = model.rows(JotColumn.All, showDone = false).reversed()
+        assertEquals("Pinned", (visualTopToBottom[0] as JotRow.Section).title)
+        assertEquals("later", (visualTopToBottom[1] as JotRow.Active).task.id)
+        assertEquals("Scheduled", (visualTopToBottom[2] as JotRow.Section).title)
+        assertEquals("soon", (visualTopToBottom[3] as JotRow.Active).task.id)
+        assertEquals("Today", (visualTopToBottom[4] as JotRow.Section).title)
+        assertEquals("today", (visualTopToBottom[5] as JotRow.Active).task.id)
+    }
+
+    @Test
+    fun pinUntimedTaskMovesAboveScheduledOnCover() {
+        val now = 1_760_000_000_000L
+        val scheduled = JotTask(
+            id = "sched",
+            text = "Wake up",
+            dueAt = now + 30 * 60_000L,
+            alertTier = JotAlertTier.Nudge,
+        )
+        val pinnedToday = JotTask(
+            id = "pin_today",
+            text = "Spa booking",
+            pinned = true,
+            bucket = JotBucket.Now,
+        )
+
+        val model = JotBoardModel.from(listOf(scheduled, pinnedToday))
+        val visualTopToBottom = model.rows(JotColumn.All, showDone = false).reversed()
+
+        assertEquals("Pinned", (visualTopToBottom[0] as JotRow.Section).title)
+        assertEquals("pin_today", (visualTopToBottom[1] as JotRow.Active).task.id)
+        assertEquals("Scheduled", (visualTopToBottom[2] as JotRow.Section).title)
+        assertEquals("sched", (visualTopToBottom[3] as JotRow.Active).task.id)
+    }
+
+    @Test
+    fun unfoldedColumnsSplitPinnedAndAlwaysLabelTodayWhenRequested() {
+        val now = 1_760_000_000_000L
+        val scheduled = JotTask(
+            id = "sched",
+            text = "Call",
+            dueAt = now + 60 * 60_000L,
+            alertTier = JotAlertTier.Alarm,
+        )
+        val today = JotTask(
+            id = "today",
+            text = "Spa booking",
+            bucket = JotBucket.Now,
+        )
+
+        val model = JotBoardModel.from(listOf(scheduled, today))
+        val untimedVisual = model.rows(
+            column = JotColumn.Untimed,
+            showDone = false,
+            alwaysLabelToday = true,
+        ).reversed()
+
+        assertEquals("Today", (untimedVisual[0] as JotRow.Section).title)
+        assertEquals("today", (untimedVisual[1] as JotRow.Active).task.id)
+    }
+
+    @Test
+    fun archivedTasksAreExcludedFromActiveBoardSections() {
+        val archived = JotTask(
+            id = "arch",
+            text = "Old note",
+            pinned = true,
+            archivedAt = 1_760_000_000_000L,
+        )
+        val model = JotBoardModel.from(listOf(archived))
+        assertTrue(model.pinned.isEmpty())
+        assertTrue(model.scheduled.isEmpty())
+        assertTrue(model.today.isEmpty())
+        assertFalse(archived.hasActiveTrigger)
+    }
+
+    @Test
+    fun quickTimePresetsAre15Min30MinAnd1HourOnly() {
+        assertEquals(
+            listOf("15 min", "30 min", "1 hour"),
+            JotQuickTime.entries.map { it.label },
+        )
+        assertEquals(
+            listOf(JotDraftTime.In(15), JotDraftTime.In(30), JotDraftTime.In(60)),
+            JotQuickTime.entries.map { it.draftTime() },
+        )
+    }
+
+    @Test
+    fun localDueSummaryIsSeparateFromWorldZoneTag() {
+        val kolkata = ZoneId.of("Asia/Kolkata")
+        val now = ZonedDateTime.of(2026, 12, 18, 16, 32, 0, 0, kolkata).toInstant().toEpochMilli()
+        val due = ZonedDateTime.of(2026, 12, 19, 5, 51, 0, 0, kolkata).toInstant().toEpochMilli()
+
+        val local = JotTimeParser.formatLocalDueSummary(
+            targetMillis = due,
+            nowMillis = now,
+            twentyFourHours = true,
+            localZone = kolkata,
+        )
+        val world = JotWorldClockBridge.formatSourceZoneTag(
+            dueAt = due,
+            sourceCity = "Toronto",
+            sourceZoneId = "America/Toronto",
+            twentyFourHours = true,
+            localZone = kolkata,
+        )
+
+        assertEquals("Tmrw 05:51 · in 13h 19m", local)
+        assertEquals("19:21 Toronto", world)
+    }
+}

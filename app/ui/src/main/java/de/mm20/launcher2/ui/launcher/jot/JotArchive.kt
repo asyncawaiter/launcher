@@ -94,6 +94,6 @@ object JotArchive {
 
     private fun settle(tasks: List<JotTask>): List<JotTask> = tasks
         .distinctBy { it.id }
-        .sortedByDescending { it.completedAt ?: it.createdAt }
+        .sortedByDescending { maxOf(it.archivedAt ?: 0L, it.completedAt ?: 0L, it.createdAt) }
         .take(Capacity)
 }

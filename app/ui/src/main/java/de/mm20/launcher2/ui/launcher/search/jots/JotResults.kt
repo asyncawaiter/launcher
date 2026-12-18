@@ -181,7 +181,7 @@ internal fun JotRow(
                 .size(40.dp),
         ) {
             Icon(
-                painter = painterResource(if (task.pinned) R.drawable.star_20px_filled else R.drawable.star_20px),
+                painter = painterResource(R.drawable.keep_24px),
                 contentDescription = stringResource(
                     if (task.pinned) R.string.search_jot_unpin else R.string.search_jot_pin
                 ),

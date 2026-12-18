@@ -13,6 +13,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,7 +55,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
@@ -152,6 +153,7 @@ class JotQuickAddActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JotQuickAddSheet(
     request: JotWorldClockBridge.IncomingJotRequest,
@@ -240,9 +242,10 @@ private fun JotQuickAddSheet(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             painter = painterResource(
@@ -257,14 +260,12 @@ private fun JotQuickAddSheet(
                             color = JotColors.Ink,
                             fontSize = 21.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
                         )
                         Text(
                             text = relativeDue,
                             color = accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
                         )
                     }
                     if (!worldTag.isNullOrBlank()) {
@@ -282,9 +283,8 @@ private fun JotQuickAddSheet(
                                 text = worldTag,
                                 color = JotColors.InkMuted,
                                 fontSize = 13.sp,
+                                lineHeight = 17.sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -325,12 +325,10 @@ private fun JotQuickAddSheet(
                 )
                 if (draftState.text.isEmpty()) {
                     Text(
-                        text = "What's this reminder for? (optional)",
+                        text = "Add a note (optional)",
                         style = inputStyle,
                         color = JotColors.InkFaint,
                         fontWeight = FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 BasicTextField(

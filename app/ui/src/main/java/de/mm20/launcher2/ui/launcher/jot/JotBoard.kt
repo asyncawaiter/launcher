@@ -5,14 +5,21 @@ import android.app.Activity
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,14 +35,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.mm20.launcher2.ktx.tryStartActivity
+import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.base.LocalTime
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
@@ -98,6 +110,7 @@ fun JotBoard(
     }
 
     val tasks by JotBoardRepository.tasks.collectAsState()
+    val archivedTasks by JotArchive.tasks.collectAsState()
     val model = remember(tasks) { JotBoardModel.from(tasks) }
     val showDone = controller.showDone
 
@@ -139,7 +152,8 @@ fun JotBoard(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = if (isUnfolded) 16.dp else 12.dp),
+            .padding(horizontal = if (isUnfolded) 28.dp else 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (showClock) {
             JotBoardHeader(
@@ -148,25 +162,35 @@ fun JotBoard(
                 large = isUnfolded,
                 nextAlert = model.nextAlert,
                 completedCount = model.completed.size,
+                archivedCount = archivedTasks.size,
                 showDone = showDone,
                 showClock = true,
                 onToggleShowClock = onToggleShowClock,
                 onOpenClockApp = onOpenClockApp,
                 onOpenNextAlert = { model.nextAlert?.let(controller::edit) },
+                onOpenArchive = controller::openArchive,
                 onToggleShowDone = controller::toggleShowDone,
                 onClearDone = controller::clearDone,
                 onSwitchToClassicClock = onSwitchToClassicClock,
+                modifier = if (isUnfolded) Modifier.widthIn(max = 860.dp) else Modifier,
             )
         }
 
         if (isUnfolded) {
             val timedRows = remember(model) { model.rows(JotColumn.Timed, showDone = false) }
-            val untimedRows = remember(model, showDone) { model.rows(JotColumn.Untimed, showDone) }
+            val untimedRows = remember(model, showDone, timedRows) {
+                model.rows(
+                    column = JotColumn.Untimed,
+                    showDone = showDone,
+                    alwaysLabelToday = timedRows.isNotEmpty(),
+                )
+            }
             Row(
                 modifier = Modifier
                     .weight(1f)
+                    .widthIn(max = 860.dp)
                     .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(if (hingeMargin) 20.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (hingeMargin) 28.dp else 20.dp),
             ) {
                 JotTaskList(
                     rows = timedRows,
@@ -206,7 +230,9 @@ fun JotBoard(
         JotPermissionGate(
             needsNotifications = model.hasArmedAlarm || model.hasArmedNudge,
             needsAlarmAccess = model.hasArmedAlarm,
-            modifier = Modifier.padding(bottom = 8.dp),
+            modifier = Modifier
+                .then(if (isUnfolded) Modifier.widthIn(max = 620.dp) else Modifier)
+                .padding(bottom = 8.dp),
         )
 
         JotCaptureBar(
@@ -214,23 +240,31 @@ fun JotBoard(
             twentyFourHours = twentyFourHours,
             onAdd = controller::add,
             onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
-            trailingIdleAction = if (!showClock) {
-                {
-                    JotBoardMenu(
-                        completedCount = model.completed.size,
-                        showDone = showDone,
-                        showClock = false,
-                        onToggleShowClock = onToggleShowClock,
-                        onToggleShowDone = controller::toggleShowDone,
-                        onClearDone = controller::clearDone,
-                        onOpenClockApp = onOpenClockApp,
-                        onSwitchToClassicClock = onSwitchToClassicClock,
+            trailingIdleAction = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    JotArchiveIconButton(
+                        count = archivedTasks.size,
+                        onClick = controller::openArchive,
                     )
+                    if (!showClock) {
+                        JotBoardMenu(
+                            completedCount = model.completed.size,
+                            archivedCount = archivedTasks.size,
+                            showDone = showDone,
+                            showClock = false,
+                            onToggleShowClock = onToggleShowClock,
+                            onOpenArchive = controller::openArchive,
+                            onToggleShowDone = controller::toggleShowDone,
+                            onClearDone = controller::clearDone,
+                            onOpenClockApp = onOpenClockApp,
+                            onSwitchToClassicClock = onSwitchToClassicClock,
+                        )
+                    }
                 }
-            } else {
-                null
             },
-            modifier = Modifier.padding(bottom = 10.dp),
+            modifier = Modifier
+                .then(if (isUnfolded) Modifier.widthIn(max = 620.dp) else Modifier)
+                .padding(bottom = 10.dp),
         )
     }
 
@@ -241,7 +275,18 @@ fun JotBoard(
         onDismiss = controller::dismissEdit,
         onSave = controller::save,
         onDelete = controller::delete,
+        onArchive = controller::archive,
         onPreviewAlarm = controller::previewAlarm,
+    )
+
+    JotArchiveSheet(
+        expanded = controller.archiveSheetOpen,
+        archivedTasks = archivedTasks,
+        nowMillis = nowMillis,
+        twentyFourHours = twentyFourHours,
+        onDismiss = controller::closeArchive,
+        onUnarchive = controller::unarchive,
+        onDelete = controller::deleteArchived,
     )
 
     val worldTimeLauncher = rememberLauncherForActivityResult(
@@ -285,6 +330,41 @@ fun JotBoard(
 }
 
 private fun floorToMinute(millis: Long): Long = millis - millis % 60_000L
+
+@Composable
+private fun JotArchiveIconButton(
+    count: Int,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (count > 0) "Open archive ($count)" else "Open archive",
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.archive_24px),
+            contentDescription = "Jots archive",
+            tint = if (count > 0) JotColors.Ink.copy(alpha = 0.86f) else JotColors.InkFaint,
+            modifier = Modifier.size(22.dp),
+        )
+        if (count > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 11.dp, end = 11.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(JotColors.Archive),
+            )
+        }
+    }
+}
 
 /**
  * The launcher's clock ticks every second. This is the only thing on the board that listens to

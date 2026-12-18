@@ -977,6 +977,10 @@ private fun SearchPanes(
             viewModel.deleteJot(it)
             viewModel.editingJot.value = null
         },
+        onArchive = {
+            de.mm20.launcher2.ui.launcher.jot.JotBoardRepository.archiveTask(context, it.id)
+            viewModel.editingJot.value = null
+        },
         onPreviewAlarm = {
             viewModel.editingJot.value = null
             JotAlarmScheduler.launchAlarmNowForTest(context, it)

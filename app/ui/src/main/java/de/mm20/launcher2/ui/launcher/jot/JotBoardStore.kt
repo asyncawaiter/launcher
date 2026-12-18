@@ -40,9 +40,11 @@ data class JotTask(
     val snoozeCount: Int = 0,
     val sourceCity: String? = null,
     val sourceZoneId: String? = null,
+    val archivedAt: Long? = null,
 ) {
     val isCompleted: Boolean get() = completedAt != null
-    val hasActiveTrigger: Boolean get() = !isCompleted && dueAt != null && alertTier != JotAlertTier.Passive
+    val isArchived: Boolean get() = archivedAt != null
+    val hasActiveTrigger: Boolean get() = !isCompleted && !isArchived && dueAt != null && alertTier != JotAlertTier.Passive
 }
 
 @Serializable
@@ -265,11 +267,76 @@ object JotBoardRepository {
         return removed
     }
 
-    fun restoreTask(context: Context, task: JotTask) {
+    /**
+     * Moves a jot off the home screen into [JotArchive], keeping it restorable later without
+     * firing alarms while parked. Returns the original task for Undo.
+     */
+    fun archiveTask(context: Context, taskId: String): JotTask? {
+        var removed: JotTask? = null
+        val now = System.currentTimeMillis()
         mutate(context) { current ->
-            if (current.any { it.id == task.id }) current else listOf(task) + current
+            current.filter { task ->
+                if (task.id == taskId) {
+                    removed = task
+                    false
+                } else {
+                    true
+                }
+            }
         }
-        JotAlarmScheduler.syncTaskAlarm(context, task)
+        val archived = removed ?: return null
+        JotAlarmScheduler.cancelTaskAlarm(context, taskId)
+        JotAlarmScheduler.dismissNotification(context, taskId)
+        JotArchive.add(
+            context,
+            listOf(
+                archived.copy(
+                    pinned = false,
+                    archivedAt = now,
+                )
+            ),
+        )
+        return archived
+    }
+
+    /**
+     * Moves an archived or previously completed jot from [JotArchive] back onto the home screen.
+     * Expired due times are cleared so restored jots do not immediately fire stale alarms.
+     */
+    fun unarchiveTask(context: Context, taskId: String): JotTask? {
+        val archived = JotArchive.take(context, taskId) ?: return null
+        val now = System.currentTimeMillis()
+        val dueIsFuture = archived.dueAt != null && archived.dueAt > now
+        val restored = archived.copy(
+            archivedAt = null,
+            completedAt = null,
+            dueAt = if (dueIsFuture) archived.dueAt else null,
+            alertTier = if (dueIsFuture) archived.alertTier else JotAlertTier.Passive,
+            sourceCity = if (dueIsFuture) archived.sourceCity else null,
+            sourceZoneId = if (dueIsFuture) archived.sourceZoneId else null,
+        )
+        mutate(context) { current ->
+            if (current.any { it.id == restored.id }) current else listOf(restored) + current
+        }
+        JotAlarmScheduler.syncTaskAlarm(context, restored)
+        return restored
+    }
+
+    fun deleteArchivedTask(context: Context, taskId: String): JotTask? {
+        return JotArchive.take(context, taskId)
+    }
+
+    fun restoreArchivedTask(context: Context, task: JotTask) {
+        JotArchive.add(context, listOf(task))
+    }
+
+    fun restoreTask(context: Context, task: JotTask) {
+        JotArchive.take(context, task.id)
+        val clean = task.copy(archivedAt = null)
+        mutate(context) { current ->
+            if (current.any { it.id == clean.id }) current else listOf(clean) + current
+        }
+        JotAlarmScheduler.syncTaskAlarm(context, clean)
     }
 
     /** Empties the board's Done list. The jots move to [JotArchive], where Search still finds them. */

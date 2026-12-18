@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +57,7 @@ internal object JotColors {
     val Alarm = Color(0xFFFF6B63)
     val Nudge = Color(0xFFFFC56B)
     val Done = Color(0xFF7BE0A0)
+    val Archive = Color(0xFF5A9DF5)
 }
 
 internal object JotShapes {
@@ -136,8 +138,8 @@ internal fun JotIconButton(
 internal enum class JotChipStyle { Glass, Sheet }
 
 /**
- * A pill that never squeezes: it takes its intrinsic width, keeps its label on one line and
- * reserves a 48dp touch target around a 40dp body. Put several in a horizontally scrolling row.
+ * A pill that never squeezes or truncates: reserves a 48dp touch target around a 40dp body.
+ * Set [fillWidth] when placing inside an equal-width row grid so the label sits centered.
  */
 @Composable
 internal fun JotChip(
@@ -149,6 +151,7 @@ internal fun JotChip(
     @DrawableRes icon: Int? = null,
     @DrawableRes trailingIcon: Int? = null,
     style: JotChipStyle = JotChipStyle.Glass,
+    fillWidth: Boolean = false,
 ) {
     val container: Color
     val content: Color
@@ -172,9 +175,12 @@ internal fun JotChip(
             .clip(CircleShape)
             .background(container)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (fillWidth) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            space = 6.dp,
+            alignment = if (fillWidth) Alignment.CenterHorizontally else Alignment.Start,
+        ),
     ) {
         if (icon != null) {
             Icon(
@@ -199,6 +205,117 @@ internal fun JotChip(
                 tint = content.copy(alpha = 0.7f),
                 modifier = Modifier.size(16.dp),
             )
+        }
+    }
+}
+
+/**
+ * Fixed 2-row schedule selector so every option is visible at once with zero horizontal scrolling:
+ * Row 1: 15 min · 30 min · 1 hour
+ * Row 2: Pick time · World time
+ */
+@Composable
+internal fun JotQuickTimeGrid(
+    worldClockAvailable: Boolean,
+    onSelectPreset: (JotQuickTime) -> Unit,
+    onPickTime: () -> Unit,
+    onPickWorldTime: () -> Unit,
+    modifier: Modifier = Modifier,
+    selectedPreset: JotQuickTime? = null,
+    selectedAccent: Color = Color.Unspecified,
+    style: JotChipStyle = JotChipStyle.Glass,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            JotQuickTime.entries.forEach { preset ->
+                JotChip(
+                    label = preset.label,
+                    selected = selectedPreset == preset,
+                    accent = selectedAccent,
+                    style = style,
+                    fillWidth = true,
+                    onClick = { onSelectPreset(preset) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            JotChip(
+                label = "Pick time",
+                icon = R.drawable.schedule_24px,
+                style = style,
+                fillWidth = true,
+                onClick = onPickTime,
+                modifier = Modifier.weight(1f),
+            )
+            if (worldClockAvailable) {
+                JotChip(
+                    label = "World time",
+                    icon = R.drawable.public_20px,
+                    style = style,
+                    fillWidth = true,
+                    onClick = onPickWorldTime,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Two-line due time readout that never truncates with ellipsis:
+ * Line 1: local time + relative countdown (e.g. "Tmrw 5:51 a.m. · in 13h 18m")
+ * Line 2 (only when picked from a different time zone): globe icon + source city time
+ */
+@Composable
+internal fun JotDueLines(
+    localSummary: String,
+    worldTag: String?,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = localSummary,
+            color = primaryColor,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        if (!worldTag.isNullOrBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.public_20px),
+                    contentDescription = null,
+                    tint = secondaryColor,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = worldTag,
+                    color = secondaryColor,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
     }
 }

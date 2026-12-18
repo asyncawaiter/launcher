@@ -214,6 +214,7 @@ fun DockSwipeGestureSheet(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .weight(1f, fill = false)
                                 .heightIn(max = 360.dp),
                         ) {
                             items(filteredApps, key = { it.key }) { candidate ->

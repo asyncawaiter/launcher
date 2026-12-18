@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -194,14 +195,20 @@ fun ConfigureDockSheet(
         val loading by viewModel.loading.collectAsStateWithLifecycle()
 
         var query by remember { mutableStateOf("") }
+        var searchFocused by remember { mutableStateOf(false) }
         var focusedKey by remember { mutableStateOf<String?>(null) }
         var draggingKey by remember { mutableStateOf<String?>(null) }
         var dragOffsetX by remember { mutableFloatStateOf(0f) }
         var gestureConfigApp by remember { mutableStateOf<Application?>(null) }
 
+        val searching = searchFocused || query.isNotEmpty()
+
         LaunchedEffect(expanded) {
             if (expanded) {
                 viewModel.loadApps()
+            } else {
+                query = ""
+                searchFocused = false
             }
         }
 
@@ -211,8 +218,20 @@ fun ConfigureDockSheet(
         }
         val filteredApps = remember(allApps, query) {
             val q = query.trim()
-            if (q.isEmpty()) allApps
-            else allApps.filter { it.label.contains(q, ignoreCase = true) }
+            if (q.isEmpty()) {
+                allApps
+            } else {
+                allApps
+                    .filter { app ->
+                        val name = app.labelOverride ?: app.label
+                        name.contains(q, ignoreCase = true) || app.label.contains(q, ignoreCase = true)
+                    }
+                    .sortedWith(
+                        compareByDescending<Application> {
+                            (it.labelOverride ?: it.label).startsWith(q, ignoreCase = true)
+                        }.thenBy { (it.labelOverride ?: it.label).lowercase() }
+                    )
+            }
         }
         val selectedSet = remember(dockKeys) { dockKeys.toSet() }
         val previewIconSizePx = 44.dp.toPixels().toInt()
@@ -258,11 +277,15 @@ fun ConfigureDockSheet(
                 }
             }
 
-            // Live dock preview with direct horizontal drag-to-reorder
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+            // Collapse preview and switches while searching so the search box and results sit
+            // directly above the keyboard instead of getting pushed out of view.
+            AnimatedVisibility(visible = !searching) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Live dock preview with direct horizontal drag-to-reorder
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
                 shape = RoundedCornerShape(24.dp),
                 color = if (showBackground) {
                     MaterialTheme.colorScheme.surfaceContainerHigh
@@ -508,12 +531,15 @@ fun ConfigureDockSheet(
                     )
                 }
             }
+                }
+            }
 
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { searchFocused = it.isFocused }
                     .padding(bottom = 8.dp),
                 placeholder = { Text(stringResource(R.string.dock_search_apps_hint)) },
                 singleLine = true,
@@ -543,7 +569,8 @@ fun ConfigureDockSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
+                        .weight(1f, fill = false)
+                        .heightIn(max = 420.dp),
                 ) {
                     items(filteredApps, key = { it.key }) { app ->
                         val isSelected = app.key in selectedSet

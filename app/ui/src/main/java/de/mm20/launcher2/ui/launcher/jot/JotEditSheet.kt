@@ -4,7 +4,6 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +69,7 @@ internal fun JotEditSheet(
     onSave: (JotTask) -> Unit,
     onDelete: (JotTask) -> Unit,
     onPreviewAlarm: (JotTask) -> Unit,
+    onArchive: ((JotTask) -> Unit)? = null,
 ) {
     DismissableBottomSheet(
         state = task,
@@ -78,15 +78,15 @@ internal fun JotEditSheet(
     ) { current ->
         current ?: return@DismissableBottomSheet
 
-        val textState = remember(current.id) { TextFieldState(current.text) }
+        val textState = remember(current) { TextFieldState(current.text) }
         val text = textState.text.toString()
-        var bucket by remember(current.id) { mutableStateOf(current.bucket) }
-        var dueAt by remember(current.id) { mutableStateOf(current.dueAt) }
-        var tier by remember(current.id) { mutableStateOf(current.alertTier) }
-        var pinned by remember(current.id) { mutableStateOf(current.pinned) }
-        var sourceCity by remember(current.id) { mutableStateOf(current.sourceCity) }
-        var sourceZoneId by remember(current.id) { mutableStateOf(current.sourceZoneId) }
-        var showTimePicker by remember(current.id) { mutableStateOf(false) }
+        var bucket by remember(current) { mutableStateOf(current.bucket) }
+        var dueAt by remember(current) { mutableStateOf(current.dueAt) }
+        var tier by remember(current) { mutableStateOf(current.alertTier) }
+        var pinned by remember(current) { mutableStateOf(current.pinned) }
+        var sourceCity by remember(current) { mutableStateOf(current.sourceCity) }
+        var sourceZoneId by remember(current) { mutableStateOf(current.sourceZoneId) }
+        var showTimePicker by remember(current) { mutableStateOf(false) }
 
         val context = LocalContext.current
         val worldClockAvailable = remember(context) {
@@ -203,65 +203,49 @@ internal fun JotEditSheet(
                 )
 
                 dueAt?.let { due ->
-                    val summary = remember(due, nowMillis, twentyFourHours, sourceCity, sourceZoneId) {
-                        JotTimeParser.formatDueSummary(
+                    val localSummary = remember(due, nowMillis, twentyFourHours) {
+                        JotTimeParser.formatLocalDueSummary(
                             targetMillis = due,
                             nowMillis = nowMillis,
                             twentyFourHours = twentyFourHours,
-                            sourceCity = sourceCity,
-                            sourceZoneId = sourceZoneId,
                         )
                     }
-                    Text(
-                        text = summary,
-                        style = typography.bodyLarge,
-                        color = scheme.onSurface,
+                    val worldTag = remember(due, twentyFourHours, sourceCity, sourceZoneId) {
+                        JotWorldClockBridge.formatSourceZoneTag(
+                            dueAt = due,
+                            sourceCity = sourceCity,
+                            sourceZoneId = sourceZoneId,
+                            twentyFourHours = twentyFourHours,
+                        )
+                    }
+                    JotDueLines(
+                        localSummary = localSummary,
+                        worldTag = worldTag,
+                        primaryColor = scheme.onSurface,
+                        secondaryColor = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
                     )
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    JotQuickTime.entries.forEach { preset ->
-                        JotChip(
-                            label = preset.label,
-                            style = JotChipStyle.Sheet,
-                            onClick = {
-                                val now = System.currentTimeMillis()
-                                setTime(preset.draftTime(now).resolve(now))
-                                preset.bucketForExisting?.let { bucket = it }
-                            },
+                JotQuickTimeGrid(
+                    worldClockAvailable = worldClockAvailable,
+                    style = JotChipStyle.Sheet,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    onSelectPreset = { preset ->
+                        val now = System.currentTimeMillis()
+                        setTime(preset.draftTime().resolve(now))
+                    },
+                    onPickTime = { showTimePicker = true },
+                    onPickWorldTime = {
+                        worldTimeLauncher.launch(
+                            JotWorldClockBridge.buildPickTimeIntent(
+                                initialEpochMs = dueAt,
+                                initialZoneId = sourceZoneId,
+                                promptText = text.ifBlank { current.text },
+                            )
                         )
-                    }
-                    JotChip(
-                        label = "Pick time",
-                        icon = R.drawable.schedule_24px,
-                        style = JotChipStyle.Sheet,
-                        onClick = { showTimePicker = true },
-                    )
-                    if (worldClockAvailable) {
-                        JotChip(
-                            label = "World time",
-                            icon = R.drawable.public_20px,
-                            style = JotChipStyle.Sheet,
-                            onClick = {
-                                worldTimeLauncher.launch(
-                                    JotWorldClockBridge.buildPickTimeIntent(
-                                        initialEpochMs = dueAt,
-                                        initialZoneId = sourceZoneId,
-                                        promptText = text.ifBlank { current.text },
-                                    )
-                                )
-                            },
-                        )
-                    }
-                }
+                    },
+                )
             }
 
             Column(
@@ -304,9 +288,7 @@ internal fun JotEditSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(
-                    painter = painterResource(
-                        if (pinned) R.drawable.star_20px_filled else R.drawable.star_20px
-                    ),
+                    painter = painterResource(R.drawable.keep_24px),
                     contentDescription = null,
                     tint = if (pinned) scheme.primary else scheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp),
@@ -320,25 +302,12 @@ internal fun JotEditSheet(
                 Switch(checked = pinned, onCheckedChange = null)
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
-                    onClick = { onDelete(current) },
-                    modifier = Modifier.height(56.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.delete_24px),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Delete", maxLines = 1, softWrap = false)
-                }
                 Button(
                     onClick = {
                         onSave(
@@ -355,8 +324,8 @@ internal fun JotEditSheet(
                     },
                     enabled = text.isNotBlank(),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
+                        .fillMaxWidth()
+                        .height(52.dp),
                 ) {
                     Text(
                         text = "Save",
@@ -365,6 +334,42 @@ internal fun JotEditSheet(
                         maxLines = 1,
                         softWrap = false,
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (onArchive != null && !current.isArchived) {
+                        OutlinedButton(
+                            onClick = { onArchive(current) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.archive_24px),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Archive", maxLines = 1, softWrap = false)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onDelete(current) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.delete_24px),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Delete", maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }

@@ -294,6 +294,22 @@ object JotTimeParser {
         }
     }
 
+    fun formatLocalDueSummary(
+        targetMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        twentyFourHours: Boolean = false,
+        localZone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val localTime = formatShortTime(
+            targetMillis = targetMillis,
+            nowMillis = nowMillis,
+            zone = localZone,
+            twentyFourHours = twentyFourHours,
+        )
+        val relative = formatRelativeDue(targetMillis, nowMillis)
+        return "$localTime · $relative"
+    }
+
     fun formatDueSummary(
         targetMillis: Long,
         nowMillis: Long = System.currentTimeMillis(),
