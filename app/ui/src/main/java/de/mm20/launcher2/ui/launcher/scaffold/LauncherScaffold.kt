@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
@@ -51,8 +50,6 @@ import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.waterfall
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
@@ -75,7 +72,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -405,6 +401,13 @@ internal class LauncherScaffoldState(
                 false -> SearchBarLevel.Raised
                 null -> null
             }
+        }
+
+        // Secondary pages that render their own header (App Drawer, Search) never host the home
+        // search bar, so they must not elevate the home search bar to an opaque Active surface
+        // mid-transition (which causes a solid-to-transparent flash on swipe-back).
+        if (component?.ownsHeader == true || component is SearchComponent) {
+            return@derivedStateOf homeLevel ?: SearchBarLevel.Resting
         }
 
         val secondaryLevel = if (config.searchBarPosition == SearchBarPosition.Top) {
@@ -1148,11 +1151,18 @@ internal fun LauncherScaffold(
                 else -> 0f
             }.coerceIn(0f, 1f)
         }
+        // When a page with its own header (e.g. App Drawer) slides in via Push, the home search
+        // bar slides off/on screen in lockstep with the home page instead of unmounting/remounting
+        // mid-swipe, eliminating remount hitches and cross-fade flicker.
+        val isPushWithOwnHeader = {
+            state.currentAnimation == ScaffoldAnimation.Push &&
+                state.currentComponent?.ownsHeader == true
+        }
         // How far the home search bar has made way for a page that brings its own header: Search,
-        // or any component that says so. Such a page pushes in from the side with its header
-        // already on it, so the bar is gone by the time the page is half way.
+        // or any component that says so. For non-Push transitions it fades out by half way.
         val homeSearchBarFade = {
             when {
+                isPushWithOwnHeader() -> 0f
                 state.currentComponent?.ownsHeader == true -> state.currentProgress * 2f
                 else -> searchProgress()
             }.coerceIn(0f, 1f)
@@ -1507,7 +1517,19 @@ internal fun LauncherScaffold(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = 1f - homeSearchBarFade() }
+                        .graphicsLayer {
+                            alpha = 1f - homeSearchBarFade()
+                            if (isPushWithOwnHeader()) {
+                                val orientation = state.currentGesture?.orientation
+                                translationX =
+                                    if (orientation == Orientation.Horizontal) state.currentOffset.x else 0f
+                                translationY =
+                                    if (orientation == Orientation.Vertical) state.currentOffset.y else 0f
+                            } else {
+                                translationX = 0f
+                                translationY = 0f
+                            }
+                        }
                         .searchBarAnimation(
                             state,
                             config,
@@ -1777,13 +1799,14 @@ private fun Modifier.homePageAnimation(
     return this then component.homePageModifier(
         state,
         Modifier
+            .graphicsLayer {
+                translationX =
+                    if (dir.orientation == Orientation.Horizontal) state.currentOffset.x else 0f
+                translationY =
+                    if (dir.orientation == Orientation.Vertical) state.currentOffset.y else 0f
+            }
             .background(backgroundColor)
-            .absoluteOffset {
-                IntOffset(
-                    x = if (dir.orientation == Orientation.Horizontal) state.currentOffset.x.toInt() else 0,
-                    y = if (dir.orientation == Orientation.Vertical) state.currentOffset.y.toInt() else 0
-                )
-            })
+    )
 }
 
 private fun Modifier.secondaryPageAnimation(
@@ -1824,51 +1847,28 @@ private fun Modifier.secondaryPageAnimation(
             }
     }
 
+    val pushBackground = if (component.drawBackground) backgroundColor else Color.Transparent
     return this then Modifier
-        .absoluteOffset {
-            when (state.currentGesture) {
-                Gesture.SwipeUp -> IntOffset(0, state.size.height.toInt())
-                Gesture.SwipeDown -> IntOffset(0, -state.size.height.toInt())
-                Gesture.SwipeLeft -> IntOffset(state.size.width.toInt(), 0)
-                Gesture.SwipeRight -> IntOffset(-state.size.width.toInt(), 0)
-                else -> IntOffset(state.size.width.toInt(), 0)
+        .graphicsLayer {
+            val baseX = when (state.currentGesture) {
+                Gesture.SwipeUp, Gesture.SwipeDown -> 0f
+                Gesture.SwipeLeft -> state.size.width
+                Gesture.SwipeRight -> -state.size.width
+                else -> state.size.width
             }
-        }
-        .absoluteOffset {
-            IntOffset(
-                x = if (state.currentGesture?.orientation == Orientation.Horizontal) state.currentOffset.x.toInt() else 0,
-                y = if (state.currentGesture?.orientation == Orientation.Vertical) state.currentOffset.y.toInt() else 0
-            )
-        }
-        .composed {
-            val shape = MaterialTheme.shapes.extraLarge.let {
-                if (state.currentProgress < 0.95f) {
-                    it
-                } else {
-                    val density = LocalDensity.current
-                    val p = 1f - ((state.currentProgress - 0.95f) * 20f).coerceIn(0f, 1f)
-                    if (it is CutCornerShape) {
-                        CutCornerShape(
-                            topStart = it.topStart.toPx(state.size, density) * p,
-                            topEnd = it.topEnd.toPx(state.size, density) * p,
-                            bottomEnd = it.bottomEnd.toPx(state.size, density) * p,
-                            bottomStart = it.bottomStart.toPx(state.size, density) * p,
-                        )
-                    } else {
-                        RoundedCornerShape(
-                            topStart = it.topStart.toPx(state.size, density) * p,
-                            topEnd = it.topEnd.toPx(state.size, density) * p,
-                            bottomEnd = it.bottomEnd.toPx(state.size, density) * p,
-                            bottomStart = it.bottomStart.toPx(state.size, density) * p,
-                        )
-                    }
-                }
+            val baseY = when (state.currentGesture) {
+                Gesture.SwipeUp -> state.size.height
+                Gesture.SwipeDown -> -state.size.height
+                else -> 0f
             }
-
-            Modifier
-                .background(background, shape)
-                .clip(shape)
+            val dragX =
+                if (state.currentGesture?.orientation == Orientation.Horizontal) state.currentOffset.x else 0f
+            val dragY =
+                if (state.currentGesture?.orientation == Orientation.Vertical) state.currentOffset.y else 0f
+            translationX = baseX + dragX
+            translationY = baseY + dragY
         }
+        .background(pushBackground)
 }
 
 private fun Modifier.searchBarAnimation(
