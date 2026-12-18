@@ -294,6 +294,35 @@ object JotTimeParser {
         }
     }
 
+    fun formatDueSummary(
+        targetMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        twentyFourHours: Boolean = false,
+        sourceCity: String? = null,
+        sourceZoneId: String? = null,
+        localZone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val localTime = formatShortTime(
+            targetMillis = targetMillis,
+            nowMillis = nowMillis,
+            zone = localZone,
+            twentyFourHours = twentyFourHours,
+        )
+        val worldTag = JotWorldClockBridge.formatSourceZoneTag(
+            dueAt = targetMillis,
+            sourceCity = sourceCity,
+            sourceZoneId = sourceZoneId,
+            twentyFourHours = twentyFourHours,
+            localZone = localZone,
+        )
+        val relative = formatRelativeDue(targetMillis, nowMillis)
+        return if (worldTag != null) {
+            "$localTime · $worldTag · $relative"
+        } else {
+            "$localTime · $relative"
+        }
+    }
+
     fun formatRelativeDue(targetMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
         val diffMin = (targetMillis - nowMillis) / 60_000L
         val absMin = abs(diffMin)

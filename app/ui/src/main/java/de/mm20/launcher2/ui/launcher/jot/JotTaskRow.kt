@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -274,13 +275,20 @@ private fun JotTaskRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (dueAt != null) {
-                    val meta = remember(dueAt, nowMillis, twentyFourHours) {
-                        val time = JotTimeParser.formatShortTime(
-                            dueAt,
-                            nowMillis,
+                    val meta = remember(
+                        dueAt,
+                        nowMillis,
+                        twentyFourHours,
+                        task.sourceCity,
+                        task.sourceZoneId,
+                    ) {
+                        JotTimeParser.formatDueSummary(
+                            targetMillis = dueAt,
+                            nowMillis = nowMillis,
                             twentyFourHours = twentyFourHours,
+                            sourceCity = task.sourceCity,
+                            sourceZoneId = task.sourceZoneId,
                         )
-                        "$time · ${JotTimeParser.formatRelativeDue(dueAt, nowMillis)}"
                     }
                     Text(
                         text = meta,
@@ -330,6 +338,10 @@ private fun JotTaskRow(
  */
 @Composable
 private fun JotQuickScheduleStrip(task: JotTask, controller: JotBoardController) {
+    val context = LocalContext.current
+    val worldClockAvailable = remember(context) {
+        JotWorldClockBridge.isZoneboardPickerAvailable(context)
+    }
     var alarm by remember(task.id, task.alertTier) {
         mutableStateOf(task.alertTier == JotAlertTier.Alarm)
     }
@@ -364,6 +376,13 @@ private fun JotQuickScheduleStrip(task: JotTask, controller: JotBoardController)
             icon = R.drawable.schedule_24px,
             onClick = { controller.requestTimePick(task, alarm) },
         )
+        if (worldClockAvailable) {
+            JotChip(
+                label = "World time",
+                icon = R.drawable.public_20px,
+                onClick = { controller.requestWorldTimePick(task, alarm) },
+            )
+        }
         if (task.dueAt != null) {
             JotChip(
                 label = "Clear",

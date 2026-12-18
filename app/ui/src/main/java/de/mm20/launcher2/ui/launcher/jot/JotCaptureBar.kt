@@ -1,6 +1,9 @@
 package de.mm20.launcher2.ui.launcher.jot
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -50,6 +53,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -79,7 +83,14 @@ import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
 internal fun JotCaptureBar(
     nowMillis: Long,
     twentyFourHours: Boolean,
-    onAdd: (text: String, bucket: JotBucket, dueAt: Long?, tier: JotAlertTier) -> Unit,
+    onAdd: (
+        text: String,
+        bucket: JotBucket,
+        dueAt: Long?,
+        tier: JotAlertTier,
+        sourceCity: String?,
+        sourceZoneId: String?,
+    ) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     trailingIdleAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -91,11 +102,30 @@ internal fun JotCaptureBar(
     // A time chosen with a chip. Wins over whatever the text says.
     var manualTime by remember { mutableStateOf<JotDraftTime?>(null) }
     var manualBucket by remember { mutableStateOf<JotBucket?>(null) }
+    var manualSourceCity by remember { mutableStateOf<String?>(null) }
+    var manualSourceZoneId by remember { mutableStateOf<String?>(null) }
     // null follows the text ("!!" or "alarm" arm a full alarm), otherwise the explicit choice.
     var alarmChoice by remember { mutableStateOf<Boolean?>(null) }
     // The time found in the text was dismissed; stays so until the draft is emptied.
     var parsedTimeDismissed by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val worldClockAvailable = remember(context) {
+        JotWorldClockBridge.isZoneboardPickerAvailable(context)
+    }
+    val worldTimeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val picked = JotWorldClockBridge.parsePickTimeResult(result.data) ?: return@rememberLauncherForActivityResult
+        parsedTimeDismissed = false
+        manualTime = JotDraftTime.At(picked.epochMs)
+        manualBucket = null
+        manualSourceCity = picked.cityName
+        manualSourceZoneId = picked.zoneId
+        if (alarmChoice == null) alarmChoice = true
+    }
 
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -148,6 +178,8 @@ internal fun JotCaptureBar(
         draftState.clearText()
         manualTime = null
         manualBucket = null
+        manualSourceCity = null
+        manualSourceZoneId = null
         alarmChoice = null
         parsedTimeDismissed = false
     }
@@ -171,7 +203,14 @@ internal fun JotCaptureBar(
             alarmChoice ?: (fresh.suggestedTier == JotAlertTier.Alarm) -> JotAlertTier.Alarm
             else -> JotAlertTier.Nudge
         }
-        onAdd(text, manualBucket ?: fresh.suggestedBucket, dueAt, tier)
+        onAdd(
+            text,
+            manualBucket ?: fresh.suggestedBucket,
+            dueAt,
+            tier,
+            if (manual != null) manualSourceCity else null,
+            if (manual != null) manualSourceZoneId else null,
+        )
         reset()
         focusManager.clearFocus()
         keyboard?.hide()
@@ -181,6 +220,8 @@ internal fun JotCaptureBar(
         parsedTimeDismissed = parsed.dueAt != null
         manualTime = null
         manualBucket = null
+        manualSourceCity = null
+        manualSourceZoneId = null
         alarmChoice = null
     }
 
@@ -315,13 +356,20 @@ internal fun JotCaptureBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (previewDueAt != null) {
-                    val label = remember(previewDueAt, nowMillis, twentyFourHours) {
-                        val time = JotTimeParser.formatShortTime(
-                            previewDueAt,
-                            nowMillis,
+                    val label = remember(
+                        previewDueAt,
+                        nowMillis,
+                        twentyFourHours,
+                        manualSourceCity,
+                        manualSourceZoneId,
+                    ) {
+                        JotTimeParser.formatDueSummary(
+                            targetMillis = previewDueAt,
+                            nowMillis = nowMillis,
                             twentyFourHours = twentyFourHours,
+                            sourceCity = if (manual != null) manualSourceCity else null,
+                            sourceZoneId = if (manual != null) manualSourceZoneId else null,
                         )
-                        "$time · ${JotTimeParser.formatRelativeDue(previewDueAt, nowMillis)}"
                     }
                     JotChip(
                         label = label,
@@ -346,6 +394,8 @@ internal fun JotCaptureBar(
                             parsedTimeDismissed = false
                             manualTime = preset.draftTime()
                             manualBucket = preset.bucket
+                            manualSourceCity = null
+                            manualSourceZoneId = null
                         },
                     )
                 }
@@ -354,6 +404,21 @@ internal fun JotCaptureBar(
                     icon = R.drawable.schedule_24px,
                     onClick = { showTimePicker = true },
                 )
+                if (worldClockAvailable) {
+                    JotChip(
+                        label = "World time",
+                        icon = R.drawable.public_20px,
+                        onClick = {
+                            worldTimeLauncher.launch(
+                                JotWorldClockBridge.buildPickTimeIntent(
+                                    initialEpochMs = previewDueAt,
+                                    initialZoneId = manualSourceZoneId,
+                                    promptText = draft,
+                                )
+                            )
+                        },
+                    )
+                }
             }
         }
     }
@@ -367,6 +432,8 @@ internal fun JotCaptureBar(
                 parsedTimeDismissed = false
                 manualTime = JotDraftTime.At(picked)
                 manualBucket = null
+                manualSourceCity = null
+                manualSourceZoneId = null
                 showTimePicker = false
             },
         )

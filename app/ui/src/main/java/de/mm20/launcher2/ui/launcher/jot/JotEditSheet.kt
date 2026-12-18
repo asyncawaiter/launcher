@@ -1,5 +1,8 @@
 package de.mm20.launcher2.ui.launcher.jot
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +84,25 @@ internal fun JotEditSheet(
         var dueAt by remember(current.id) { mutableStateOf(current.dueAt) }
         var tier by remember(current.id) { mutableStateOf(current.alertTier) }
         var pinned by remember(current.id) { mutableStateOf(current.pinned) }
+        var sourceCity by remember(current.id) { mutableStateOf(current.sourceCity) }
+        var sourceZoneId by remember(current.id) { mutableStateOf(current.sourceZoneId) }
         var showTimePicker by remember(current.id) { mutableStateOf(false) }
+
+        val context = LocalContext.current
+        val worldClockAvailable = remember(context) {
+            JotWorldClockBridge.isZoneboardPickerAvailable(context)
+        }
+        val worldTimeLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+            val picked = JotWorldClockBridge.parsePickTimeResult(result.data)
+                ?: return@rememberLauncherForActivityResult
+            dueAt = picked.epochMs
+            sourceCity = picked.cityName
+            sourceZoneId = picked.zoneId
+            if (tier == JotAlertTier.Passive) tier = JotAlertTier.Alarm
+        }
 
         val scheme = MaterialTheme.colorScheme
         val typography = MaterialTheme.typography
@@ -88,6 +110,8 @@ internal fun JotEditSheet(
         // A time without a tier would never fire, so picking a time implies at least a nudge.
         fun setTime(millis: Long) {
             dueAt = millis
+            sourceCity = null
+            sourceZoneId = null
             if (tier == JotAlertTier.Passive) tier = JotAlertTier.Nudge
         }
 
@@ -169,6 +193,8 @@ internal fun JotEditSheet(
                         if (index == 0) {
                             tier = JotAlertTier.Passive
                             dueAt = null
+                            sourceCity = null
+                            sourceZoneId = null
                         } else {
                             if (dueAt == null) dueAt = System.currentTimeMillis() + 60 * 60_000L
                             tier = if (index == 1) JotAlertTier.Nudge else JotAlertTier.Alarm
@@ -177,13 +203,14 @@ internal fun JotEditSheet(
                 )
 
                 dueAt?.let { due ->
-                    val summary = remember(due, nowMillis, twentyFourHours) {
-                        val time = JotTimeParser.formatShortTime(
-                            due,
-                            nowMillis,
+                    val summary = remember(due, nowMillis, twentyFourHours, sourceCity, sourceZoneId) {
+                        JotTimeParser.formatDueSummary(
+                            targetMillis = due,
+                            nowMillis = nowMillis,
                             twentyFourHours = twentyFourHours,
+                            sourceCity = sourceCity,
+                            sourceZoneId = sourceZoneId,
                         )
-                        "$time · ${JotTimeParser.formatRelativeDue(due, nowMillis)}"
                     }
                     Text(
                         text = summary,
@@ -218,6 +245,22 @@ internal fun JotEditSheet(
                         style = JotChipStyle.Sheet,
                         onClick = { showTimePicker = true },
                     )
+                    if (worldClockAvailable) {
+                        JotChip(
+                            label = "World time",
+                            icon = R.drawable.public_20px,
+                            style = JotChipStyle.Sheet,
+                            onClick = {
+                                worldTimeLauncher.launch(
+                                    JotWorldClockBridge.buildPickTimeIntent(
+                                        initialEpochMs = dueAt,
+                                        initialZoneId = sourceZoneId,
+                                        promptText = text.ifBlank { current.text },
+                                    )
+                                )
+                            },
+                        )
+                    }
                 }
             }
 
@@ -305,6 +348,8 @@ internal fun JotEditSheet(
                                 pinned = pinned,
                                 dueAt = dueAt,
                                 alertTier = if (dueAt == null) JotAlertTier.Passive else tier,
+                                sourceCity = if (dueAt == null) null else sourceCity,
+                                sourceZoneId = if (dueAt == null) null else sourceZoneId,
                             )
                         )
                     },

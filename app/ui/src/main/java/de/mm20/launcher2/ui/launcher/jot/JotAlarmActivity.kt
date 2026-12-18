@@ -70,6 +70,8 @@ class JotAlarmActivity : ComponentActivity() {
     private var taskIdState = mutableStateOf("")
     private var taskTextState = mutableStateOf("")
     private var snoozeCountState = mutableStateOf(0)
+    private var sourceCityState = mutableStateOf<String?>(null)
+    private var sourceZoneIdState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,6 +101,8 @@ class JotAlarmActivity : ComponentActivity() {
             JotAlarmScreen(
                 taskText = taskTextState.value,
                 snoozeCount = snoozeCountState.value,
+                sourceCity = sourceCityState.value,
+                sourceZoneId = sourceZoneIdState.value,
                 onMarkDone = {
                     val id = taskIdState.value
                     JotAlarmRingManager.stop()
@@ -156,6 +160,8 @@ class JotAlarmActivity : ComponentActivity() {
         snoozeCountState.value = stored?.snoozeCount
             ?: intent?.getIntExtra(JotAlarmScheduler.EXTRA_SNOOZE_COUNT, 0)
             ?: 0
+        sourceCityState.value = stored?.sourceCity
+        sourceZoneIdState.value = stored?.sourceZoneId
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -184,6 +190,8 @@ class JotAlarmActivity : ComponentActivity() {
 private fun JotAlarmScreen(
     taskText: String,
     snoozeCount: Int,
+    sourceCity: String?,
+    sourceZoneId: String?,
     onMarkDone: () -> Unit,
     onSnoozeMinutes: (Int) -> Unit,
     onSnoozeMorning: () -> Unit,
@@ -197,11 +205,20 @@ private fun JotAlarmScreen(
             delay(15_000L)
         }
     }
-    val clockLabel = remember(nowMillis / 60_000L) {
-        val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
+    val twentyFourHours = remember(context) { DateFormat.is24HourFormat(context) }
+    val clockLabel = remember(nowMillis / 60_000L, twentyFourHours) {
+        val pattern = if (twentyFourHours) "HH:mm" else "h:mm"
         Instant.ofEpochMilli(nowMillis)
             .atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+    }
+    val worldClockLabel = remember(nowMillis / 60_000L, sourceCity, sourceZoneId, twentyFourHours) {
+        JotWorldClockBridge.formatSourceZoneTag(
+            dueAt = nowMillis,
+            sourceCity = sourceCity,
+            sourceZoneId = sourceZoneId,
+            twentyFourHours = twentyFourHours,
+        )
     }
 
     // Read in the draw phase only, so the pulse never recomposes the screen.
@@ -271,6 +288,28 @@ private fun JotAlarmScreen(
                 maxLines = 1,
                 softWrap = false,
             )
+            if (worldClockLabel != null) {
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.public_20px),
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.64f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = worldClockLabel,
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
 
             // The jot takes whatever room is left and scrolls if it is a long one, so it can
             // never push the buttons off screen.

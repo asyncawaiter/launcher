@@ -10,6 +10,13 @@
     <uses-permission android:name="com.kieronquinn.app.smartspacer.permission.ACCESS_SMARTSPACER"/>
     <uses-sdk tools:overrideLibrary="com.kieronquinn.app.smartspacer.sdk,com.kieronquinn.app.smartspacer.sdk.client" />
 
+    <queries>
+        <intent>
+            <action android:name="dev.abhishek.zoneboard.ACTION_PICK_TIME" />
+            <category android:name="android.intent.category.DEFAULT" />
+        </intent>
+    </queries>
+
     <application>
 
         <activity
@@ -108,6 +115,21 @@
             android:taskAffinity="${applicationId}.jotalarm"
             android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
             android:turnScreenOn="true" />
+
+        <activity
+            android:name=".launcher.jot.JotQuickAddActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.jotadd"
+            android:theme="@style/DialogTheme"
+            android:windowSoftInputMode="adjustResize|stateVisible">
+            <intent-filter>
+                <action android:name="dev.abhishek.launcher.ACTION_ADD_JOT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".launcher.jot.JotAlarmReceiver"

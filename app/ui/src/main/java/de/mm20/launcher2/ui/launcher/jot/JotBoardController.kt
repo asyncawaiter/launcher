@@ -173,6 +173,15 @@ internal data class JotTimePickRequest(
     val alarm: Boolean,
 )
 
+@Immutable
+internal data class JotWorldTimePickRequest(
+    val taskId: String,
+    val initialMillis: Long?,
+    val initialZoneId: String?,
+    val promptText: String,
+    val alarm: Boolean,
+)
+
 /**
  * Owns the board's transient UI state and every write to [JotBoardRepository], so rows and bars
  * can stay stateless and share one stable reference.
@@ -194,6 +203,9 @@ internal class JotBoardController(
     var timePickRequest by mutableStateOf<JotTimePickRequest?>(null)
         private set
 
+    var worldTimePickRequest by mutableStateOf<JotWorldTimePickRequest?>(null)
+        private set
+
     var showDone by mutableStateOf(false)
         private set
 
@@ -205,7 +217,14 @@ internal class JotBoardController(
     var revealTaskId by mutableStateOf<String?>(null)
         private set
 
-    fun add(text: String, bucket: JotBucket, dueAt: Long?, tier: JotAlertTier) {
+    fun add(
+        text: String,
+        bucket: JotBucket,
+        dueAt: Long?,
+        tier: JotAlertTier,
+        sourceCity: String? = null,
+        sourceZoneId: String? = null,
+    ) {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         expandedTaskId = null
         val task = JotBoardRepository.addTask(
@@ -214,6 +233,8 @@ internal class JotBoardController(
             bucket = bucket,
             dueAt = dueAt,
             alertTier = tier,
+            sourceCity = sourceCity,
+            sourceZoneId = sourceZoneId,
         )
         revealTaskId = task.id
     }
@@ -316,7 +337,12 @@ internal class JotBoardController(
         expandedTaskId = null
         JotBoardRepository.updateTask(
             context,
-            task.copy(dueAt = null, alertTier = JotAlertTier.Passive),
+            task.copy(
+                dueAt = null,
+                alertTier = JotAlertTier.Passive,
+                sourceCity = null,
+                sourceZoneId = null,
+            ),
         )
     }
 
@@ -339,6 +365,34 @@ internal class JotBoardController(
         applySchedule(task, dueAt = millis, alarm = request.alarm, bucket = null)
     }
 
+    fun requestWorldTimePick(task: JotTask, alarm: Boolean) {
+        worldTimePickRequest = JotWorldTimePickRequest(
+            taskId = task.id,
+            initialMillis = task.dueAt,
+            initialZoneId = task.sourceZoneId,
+            promptText = task.text,
+            alarm = alarm,
+        )
+    }
+
+    fun dismissWorldTimePick() {
+        worldTimePickRequest = null
+    }
+
+    fun confirmWorldTimePick(result: JotWorldClockBridge.WorldTimePickResult) {
+        val request = worldTimePickRequest ?: return
+        worldTimePickRequest = null
+        val task = JotBoardRepository.getTask(context, request.taskId) ?: return
+        applySchedule(
+            task = task,
+            dueAt = result.epochMs,
+            alarm = request.alarm || task.alertTier != JotAlertTier.Nudge,
+            bucket = null,
+            sourceCity = result.cityName,
+            sourceZoneId = result.zoneId,
+        )
+    }
+
     fun toggleShowDone() {
         showDone = !showDone
     }
@@ -349,7 +403,14 @@ internal class JotBoardController(
         JotBoardRepository.clearCompleted(context)
     }
 
-    private fun applySchedule(task: JotTask, dueAt: Long, alarm: Boolean, bucket: JotBucket?) {
+    private fun applySchedule(
+        task: JotTask,
+        dueAt: Long,
+        alarm: Boolean,
+        bucket: JotBucket?,
+        sourceCity: String? = null,
+        sourceZoneId: String? = null,
+    ) {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         expandedTaskId = null
         JotBoardRepository.updateTask(
@@ -358,6 +419,8 @@ internal class JotBoardController(
                 dueAt = dueAt,
                 alertTier = if (alarm) JotAlertTier.Alarm else JotAlertTier.Nudge,
                 bucket = bucket ?: task.bucket,
+                sourceCity = sourceCity,
+                sourceZoneId = sourceZoneId,
             ),
         )
     }

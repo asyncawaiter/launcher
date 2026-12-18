@@ -38,6 +38,8 @@ data class JotTask(
     val alertTier: JotAlertTier = JotAlertTier.Passive,
     val completedAt: Long? = null,
     val snoozeCount: Int = 0,
+    val sourceCity: String? = null,
+    val sourceZoneId: String? = null,
 ) {
     val isCompleted: Boolean get() = completedAt != null
     val hasActiveTrigger: Boolean get() = !isCompleted && dueAt != null && alertTier != JotAlertTier.Passive
@@ -110,6 +112,8 @@ object JotBoardRepository {
         pinned: Boolean = false,
         dueAt: Long? = null,
         alertTier: JotAlertTier = JotAlertTier.Passive,
+        sourceCity: String? = null,
+        sourceZoneId: String? = null,
     ): JotTask {
         val clean = text.trim()
         val effectiveTier = if (dueAt == null) JotAlertTier.Passive else alertTier
@@ -119,6 +123,8 @@ object JotBoardRepository {
             pinned = pinned,
             dueAt = dueAt,
             alertTier = effectiveTier,
+            sourceCity = if (dueAt == null) null else sourceCity?.trim()?.takeIf { it.isNotEmpty() },
+            sourceZoneId = if (dueAt == null) null else sourceZoneId?.trim()?.takeIf { it.isNotEmpty() },
         )
         mutate(context) { listOf(task) + it }
         JotAlarmScheduler.syncTaskAlarm(context, task)
@@ -127,7 +133,11 @@ object JotBoardRepository {
 
     fun updateTask(context: Context, updated: JotTask) {
         val normalized = if (updated.dueAt == null) {
-            updated.copy(alertTier = JotAlertTier.Passive)
+            updated.copy(
+                alertTier = JotAlertTier.Passive,
+                sourceCity = null,
+                sourceZoneId = null,
+            )
         } else {
             updated
         }

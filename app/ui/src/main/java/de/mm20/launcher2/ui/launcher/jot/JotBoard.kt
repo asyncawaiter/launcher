@@ -1,6 +1,7 @@
 package de.mm20.launcher2.ui.launcher.jot
 
 import android.Manifest
+import android.app.Activity
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -242,6 +243,36 @@ fun JotBoard(
         onDelete = controller::delete,
         onPreviewAlarm = controller::previewAlarm,
     )
+
+    val worldTimeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val picked = JotWorldClockBridge.parsePickTimeResult(result.data)
+            if (picked != null) {
+                controller.confirmWorldTimePick(picked)
+            } else {
+                controller.dismissWorldTimePick()
+            }
+        } else {
+            controller.dismissWorldTimePick()
+        }
+    }
+
+    val pendingWorldPick = controller.worldTimePickRequest
+    LaunchedEffect(pendingWorldPick) {
+        val req = pendingWorldPick ?: return@LaunchedEffect
+        val intent = JotWorldClockBridge.buildPickTimeIntent(
+            initialEpochMs = req.initialMillis,
+            initialZoneId = req.initialZoneId,
+            promptText = req.promptText,
+        )
+        try {
+            worldTimeLauncher.launch(intent)
+        } catch (_: Exception) {
+            controller.dismissWorldTimePick()
+        }
+    }
 
     controller.timePickRequest?.let { request ->
         JotTimePickerDialog(
