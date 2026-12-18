@@ -11,7 +11,7 @@ import java.util.UUID
 @Serializable
 @ConsistentCopyVisibility
 data class LauncherSettingsData internal constructor(
-    val schemaVersion: Int = 7,
+    val schemaVersion: Int = 8,
 
     val uiColorScheme: ColorScheme = ColorScheme.System,
     @Serializable(with = UUIDSerializer::class)
@@ -67,7 +67,7 @@ data class LauncherSettingsData internal constructor(
     val dockApps: List<String> = emptyList(),
     val dockShowBackground: Boolean = true,
     val dockSwipeUpActions: Map<String, DockIconSwipeAction> = emptyMap(),
-    val homeScreenGoogleBar: Boolean = true,
+    val homeScreenGoogleBar: Boolean = false,
     val homeScreenJotBoard: Boolean = true,
     val homeScreenClock: Boolean = false,
 

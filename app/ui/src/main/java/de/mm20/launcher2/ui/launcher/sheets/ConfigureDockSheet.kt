@@ -98,7 +98,7 @@ class ConfigureDockSheetVM : ViewModel(), KoinComponent {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
 
     val homeScreenGoogleBar = uiSettings.homeScreenGoogleBar
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
 
     val dockSwipeUpActions = uiSettings.dockSwipeUpActions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyMap())

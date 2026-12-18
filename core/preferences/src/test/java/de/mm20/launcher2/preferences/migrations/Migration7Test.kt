@@ -94,14 +94,14 @@ class Migration7Test {
     }
 
     @Test
-    fun aNewInstallStartsOnVersionSevenWithTheDrawerOnSwipeLeft() = runBlocking {
+    fun aNewInstallStartsAtLeastOnVersionSevenWithTheDrawerOnSwipeLeft() {
         val fresh = LauncherSettingsData()
 
-        assertEquals(7, fresh.schemaVersion)
+        assertTrue(fresh.schemaVersion >= 7)
         assertEquals(GestureAction.AppDrawer, fresh.gesturesSwipeLeft)
         assertEquals(GestureAction.Search, fresh.gesturesSwipeDown)
         assertEquals(GestureAction.Widgets(), fresh.gesturesSwipeUp)
-        assertFalse(migration.shouldMigrate(fresh))
+        assertFalse(runBlocking { migration.shouldMigrate(fresh) })
     }
 
     @Test

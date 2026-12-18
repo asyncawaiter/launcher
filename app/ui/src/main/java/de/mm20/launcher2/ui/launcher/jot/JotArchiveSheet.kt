@@ -47,16 +47,22 @@ import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.DismissableBottomSheet
 
 /**
- * Dedicated Jots Archive interface: browse tasks parked off the home screen (and cleared completed
- * tasks), move any of them straight back onto the home screen, or permanently delete them.
+ * Dedicated Jots Vault interface:
+ * - Upcoming: active reminders scheduled beyond the home screen's 1-week rolling window
+ * - Archived: tasks parked off the home screen, restorable in one tap
+ * - Done: cleared completed tasks
  */
 @Composable
 internal fun JotArchiveSheet(
     expanded: Boolean,
+    upcomingTasks: List<JotTask>,
     archivedTasks: List<JotTask>,
+    initialTab: JotVaultTab?,
     nowMillis: Long,
     twentyFourHours: Boolean,
     onDismiss: () -> Unit,
+    onEditUpcoming: (JotTask) -> Unit,
+    onDeleteUpcoming: (JotTask) -> Unit,
     onUnarchive: (JotTask) -> Unit,
     onDelete: (JotTask) -> Unit,
 ) {
@@ -70,13 +76,28 @@ internal fun JotArchiveSheet(
 
         val parked = remember(archivedTasks) { archivedTasks.filter { !it.isCompleted } }
         val completed = remember(archivedTasks) { archivedTasks.filter { it.isCompleted } }
-        var tab by remember(expanded) {
-            mutableIntStateOf(if (parked.isNotEmpty() || completed.isEmpty()) 0 else 1)
+        var tab by remember(expanded, initialTab) {
+            val defaultIndex = when (initialTab) {
+                JotVaultTab.Upcoming -> 0
+                JotVaultTab.Archived -> 1
+                JotVaultTab.Done -> 2
+                null -> when {
+                    upcomingTasks.isNotEmpty() -> 0
+                    parked.isNotEmpty() -> 1
+                    completed.isNotEmpty() -> 2
+                    else -> 1
+                }
+            }
+            mutableIntStateOf(defaultIndex)
         }
         val filterState = rememberTextFieldState()
         val query = filterState.text.toString().trim()
 
-        val activeSource = if (tab == 0) parked else completed
+        val activeSource = when (tab) {
+            0 -> upcomingTasks
+            1 -> parked
+            else -> completed
+        }
         val visibleItems = remember(activeSource, query) {
             if (query.isEmpty()) {
                 activeSource
@@ -100,13 +121,15 @@ internal fun JotArchiveSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.archive_24px),
+                    painter = painterResource(
+                        if (tab == 0) R.drawable.calendar_today_24px else R.drawable.archive_24px
+                    ),
                     contentDescription = null,
                     tint = scheme.primary,
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
-                    text = "Jots Archive",
+                    text = "Upcoming & Archive",
                     style = typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -118,7 +141,7 @@ internal fun JotArchiveSheet(
                         .clip(CircleShape)
                         .clickable(
                             role = Role.Button,
-                            onClickLabel = "Close archive",
+                            onClickLabel = "Close sheet",
                             onClick = onDismiss,
                         ),
                     contentAlignment = Alignment.Center,
@@ -136,12 +159,17 @@ internal fun JotArchiveSheet(
                 modifier = Modifier.padding(horizontal = 20.dp),
                 segments = listOf(
                     JotSegment(
+                        label = "Upcoming (${upcomingTasks.size})",
+                        selectedContainer = scheme.secondaryContainer,
+                        selectedContent = scheme.onSecondaryContainer,
+                    ),
+                    JotSegment(
                         label = "Archived (${parked.size})",
                         selectedContainer = scheme.secondaryContainer,
                         selectedContent = scheme.onSecondaryContainer,
                     ),
                     JotSegment(
-                        label = "Completed (${completed.size})",
+                        label = "Done (${completed.size})",
                         selectedContainer = scheme.secondaryContainer,
                         selectedContent = scheme.onSecondaryContainer,
                     ),
@@ -149,6 +177,15 @@ internal fun JotArchiveSheet(
                 selectedIndex = tab,
                 onSelect = { tab = it },
             )
+
+            if (tab == 0 && upcomingTasks.isNotEmpty()) {
+                Text(
+                    text = "Scheduled beyond 1 week. These appear on your home screen automatically 7 days before they're due.",
+                    style = typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
 
             if (activeSource.size > 4 || query.isNotEmpty()) {
                 Row(
@@ -211,8 +248,9 @@ internal fun JotArchiveSheet(
                 ) {
                     Text(
                         text = when {
-                            query.isNotEmpty() -> "No archived jots match \"$query\"."
-                            tab == 0 -> "Nothing archived yet. Swipe left on any jot on your home screen to park it here."
+                            query.isNotEmpty() -> "No jots match \"$query\"."
+                            tab == 0 -> "No reminders scheduled beyond 1 week. Pick a later date from the calendar and it will stay here until 7 days before."
+                            tab == 1 -> "Nothing archived yet. Swipe left on any jot on your home screen to park it here."
                             else -> "No cleared tasks yet."
                         },
                         style = typography.bodyMedium,
@@ -230,15 +268,144 @@ internal fun JotArchiveSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(items = visibleItems, key = { it.id }) { item ->
-                        JotArchiveCard(
-                            task = item,
-                            nowMillis = nowMillis,
-                            twentyFourHours = twentyFourHours,
-                            onUnarchive = { onUnarchive(item) },
-                            onDelete = { onDelete(item) },
-                        )
+                        if (tab == 0) {
+                            JotUpcomingCard(
+                                task = item,
+                                nowMillis = nowMillis,
+                                twentyFourHours = twentyFourHours,
+                                onEdit = { onEditUpcoming(item) },
+                                onDelete = { onDeleteUpcoming(item) },
+                            )
+                        } else {
+                            JotArchiveCard(
+                                task = item,
+                                nowMillis = nowMillis,
+                                twentyFourHours = twentyFourHours,
+                                onUnarchive = { onUnarchive(item) },
+                                onDelete = { onDelete(item) },
+                            )
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JotUpcomingCard(
+    task: JotTask,
+    nowMillis: Long,
+    twentyFourHours: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val due = task.dueAt
+    val dueSummary = remember(due, nowMillis, twentyFourHours) {
+        due?.let {
+            JotTimeParser.formatLocalDueSummary(
+                targetMillis = it,
+                nowMillis = nowMillis,
+                twentyFourHours = twentyFourHours,
+            )
+        }
+    }
+    val worldTag = remember(due, twentyFourHours, task.sourceCity, task.sourceZoneId) {
+        due?.let {
+            JotWorldClockBridge.formatSourceZoneTag(
+                dueAt = it,
+                sourceCity = task.sourceCity,
+                sourceZoneId = task.sourceZoneId,
+                twentyFourHours = twentyFourHours,
+            )
+        }
+    }
+    val tierColor = when (task.alertTier) {
+        JotAlertTier.Alarm -> scheme.error
+        JotAlertTier.Nudge -> scheme.primary
+        JotAlertTier.Passive -> scheme.onSurfaceVariant
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(scheme.surfaceContainerHigh)
+            .clickable(role = Role.Button, onClickLabel = "Edit upcoming jot", onClick = onEdit)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painter = painterResource(task.alertTier.icon()),
+                    contentDescription = null,
+                    tint = tierColor,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(18.dp),
+                )
+                Text(
+                    text = task.text,
+                    style = typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (dueSummary != null) {
+                JotDueLines(
+                    localSummary = dueSummary,
+                    worldTag = worldTag,
+                    primaryColor = tierColor,
+                    secondaryColor = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 26.dp),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onEdit,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.edit_24px),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Edit",
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            OutlinedButton(
+                onClick = onDelete,
+                modifier = Modifier.height(44.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.delete_24px),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Delete",
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

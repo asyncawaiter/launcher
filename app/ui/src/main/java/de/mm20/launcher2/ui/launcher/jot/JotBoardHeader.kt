@@ -52,12 +52,14 @@ internal fun JotBoardHeader(
     large: Boolean,
     nextAlert: JotTask?,
     completedCount: Int,
+    upcomingCount: Int = 0,
     archivedCount: Int,
     showDone: Boolean,
     showClock: Boolean = true,
     onToggleShowClock: ((Boolean) -> Unit)? = null,
     onOpenClockApp: () -> Unit,
     onOpenNextAlert: () -> Unit,
+    onOpenUpcoming: (() -> Unit)? = null,
     onOpenArchive: () -> Unit,
     onToggleShowDone: () -> Unit,
     onClearDone: () -> Unit,
@@ -130,10 +132,12 @@ internal fun JotBoardHeader(
             }
             JotBoardMenu(
                 completedCount = completedCount,
+                upcomingCount = upcomingCount,
                 archivedCount = archivedCount,
                 showDone = showDone,
                 showClock = showClock,
                 onToggleShowClock = onToggleShowClock,
+                onOpenUpcoming = onOpenUpcoming,
                 onOpenArchive = onOpenArchive,
                 onToggleShowDone = onToggleShowDone,
                 onClearDone = onClearDone,
@@ -180,10 +184,12 @@ private fun NextAlertPill(
 @Composable
 internal fun JotBoardMenu(
     completedCount: Int,
+    upcomingCount: Int = 0,
     archivedCount: Int,
     showDone: Boolean,
     showClock: Boolean = false,
     onToggleShowClock: ((Boolean) -> Unit)? = null,
+    onOpenUpcoming: (() -> Unit)? = null,
     onOpenArchive: () -> Unit,
     onToggleShowDone: () -> Unit,
     onClearDone: () -> Unit,
@@ -202,6 +208,15 @@ internal fun JotBoardMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
+            if (upcomingCount > 0 && onOpenUpcoming != null) {
+                DropdownMenuItem(
+                    text = { Text("Upcoming ($upcomingCount)") },
+                    onClick = {
+                        expanded = false
+                        onOpenUpcoming()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = {
                     Text(if (archivedCount > 0) "Archive ($archivedCount)" else "Archive")

@@ -71,7 +71,7 @@ fun HomescreenSettingsScreen() {
 
     val dock by viewModel.dock.collectAsStateWithLifecycle(null)
     val dockRows by viewModel.dockRows.collectAsStateWithLifecycle(1)
-    val homeScreenGoogleBar by viewModel.homeScreenGoogleBar.collectAsStateWithLifecycle(true)
+    val homeScreenGoogleBar by viewModel.homeScreenGoogleBar.collectAsStateWithLifecycle(false)
     val homeScreenJotBoard by viewModel.homeScreenJotBoard.collectAsStateWithLifecycle(true)
     val homeScreenClock by viewModel.homeScreenClock.collectAsStateWithLifecycle(false)
     var showConfigureDockSheet by remember { mutableStateOf(false) }

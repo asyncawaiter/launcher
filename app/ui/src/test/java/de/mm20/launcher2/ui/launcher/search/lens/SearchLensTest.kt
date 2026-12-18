@@ -123,8 +123,9 @@ class SearchLensTest {
     }
 
     @Test
-    fun `the deck offers eight lenses`() {
-        assertEquals(8, SearchLens.selectable.size)
+    fun `the deck offers seven local lenses`() {
+        assertEquals(7, SearchLens.selectable.size)
         assertFalse(SearchLens.All in SearchLens.selectable)
+        assertFalse(SearchLens.Web in SearchLens.selectable)
     }
 }

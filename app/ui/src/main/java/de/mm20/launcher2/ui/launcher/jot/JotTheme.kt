@@ -252,8 +252,8 @@ internal fun JotQuickTimeGrid(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             JotChip(
-                label = "Pick time",
-                icon = R.drawable.schedule_24px,
+                label = "Date & time",
+                icon = R.drawable.calendar_today_24px,
                 style = style,
                 fillWidth = true,
                 onClick = onPickTime,
@@ -364,7 +364,7 @@ internal fun JotSegmented(
                 Text(
                     text = segment.label,
                     color = if (selected) segment.selectedContent else scheme.onSurfaceVariant,
-                    fontSize = 15.sp,
+                    fontSize = if (segments.size >= 3) 13.sp else 15.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,

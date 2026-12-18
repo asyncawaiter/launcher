@@ -66,8 +66,6 @@ import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
 import de.mm20.launcher2.ui.launcher.search.deck.DeckIdleChipsItem
 import de.mm20.launcher2.ui.launcher.search.deck.SearchSurfaces
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
-import de.mm20.launcher2.ui.launcher.search.favorites.SearchFavorites
-import de.mm20.launcher2.ui.launcher.search.favorites.SearchFavoritesVM
 import de.mm20.launcher2.ui.launcher.search.files.FileResults
 import de.mm20.launcher2.ui.launcher.search.files.RecentFilesStripCard
 import de.mm20.launcher2.ui.launcher.search.inspect.InspectorPane
@@ -86,7 +84,6 @@ import de.mm20.launcher2.ui.launcher.search.results.CompactResults
 import de.mm20.launcher2.ui.launcher.search.results.FileRowResults
 import de.mm20.launcher2.ui.launcher.search.results.HeroCard
 import de.mm20.launcher2.ui.launcher.search.results.LocalSearchQuery
-import de.mm20.launcher2.ui.launcher.search.results.MoreChips
 import de.mm20.launcher2.ui.launcher.search.results.OptInChip
 import de.mm20.launcher2.ui.launcher.search.results.SearchOptIn
 import de.mm20.launcher2.ui.launcher.search.results.SettingResults
@@ -95,7 +92,6 @@ import de.mm20.launcher2.ui.launcher.search.shortcut.ShortcutResults
 import de.mm20.launcher2.ui.launcher.search.unitconverter.UnitConverterResults
 import de.mm20.launcher2.ui.launcher.search.website.WebsiteResults
 import de.mm20.launcher2.ui.launcher.search.wikipedia.ArticleResults
-import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalGridSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import kotlinx.coroutines.flow.map
@@ -195,31 +191,10 @@ private fun SearchPanes(
     val columns = LocalGridSettings.current.columnCount
     val showList = LocalGridSettings.current.showList
     val isUnfolded = LocalIsUnfolded.current
-    val foldableSettings = LocalFoldableSettings.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val viewModel: SearchVM = viewModel()
-
-    val favoritesVM: SearchFavoritesVM = viewModel()
-    LaunchedEffect(columns, isUnfolded, foldableSettings.separateLayout, foldableSettings.unfoldedFavoritesFrequentlyUsedRows) {
-        favoritesVM.updateLayoutOverrides(
-            columns = columns,
-            frequentlyUsedRows = if (isUnfolded && foldableSettings.separateLayout) {
-                foldableSettings.unfoldedFavoritesFrequentlyUsedRows
-            } else {
-                null
-            },
-        )
-    }
-    val favorites by favoritesVM.favorites.collectAsState(emptyList())
-    val pinnedTags by favoritesVM.pinnedTags.collectAsState(emptyList())
-    val selectedTag by favoritesVM.effectiveSelectedTag.collectAsState(null)
-    val favoritesEditButton by favoritesVM.showEditButton.collectAsState(false)
-    val showFavoritesTab by favoritesVM.showFavoritesTab.collectAsState(false)
-
-    val hideFavs by viewModel.hideFavorites
-    val favoritesEnabled by viewModel.favoritesEnabled.collectAsState(false)
 
     val profiles by viewModel.profiles.collectAsState(emptyList())
     val profileStates by viewModel.profileStates.collectAsState(emptyMap())
@@ -233,7 +208,6 @@ private fun SearchPanes(
 
     val topHits = viewModel.topHits
     val sectionOrder by viewModel.sectionOrder
-    val moreChips by viewModel.moreChips
     val fallback by viewModel.fallback
     val fileRows by viewModel.fileRows
     val hiddenInAll by viewModel.hiddenInAll
@@ -379,56 +353,34 @@ private fun SearchPanes(
                 contentPadding = paddingValues,
                 reverseLayout = reverse,
             ) {
-                val quickAccess = {
-                    if (!hideFavs && favoritesEnabled) {
-                        SearchFavorites(
-                            favorites = favorites,
-                            selectedTag = selectedTag,
-                            pinnedTags = pinnedTags,
-                            onSelectTag = { favoritesVM.selectTag(it) },
-                            reverse = reverse,
-                            editButton = favoritesEditButton,
-                            showFavoritesTab = showFavoritesTab,
-                        )
-                    } else {
-                        // Empty item to maintain scroll position
-                        item(key = "favorites") {}
-                    }
-                }
                 val nowStack = {
                     NowStack(
                         otps = viewModel.nowOtps,
                         meeting = viewModel.nowMeeting.value,
-                        jots = viewModel.nowJots,
+                        jots = emptyList(),
                         reverse = reverse,
                         viewModel = viewModel,
                     )
                 }
 
                 when {
-                    // Unfolded, All with nothing typed is half of a two-pane page. This half is for
-                    // acting: quick access, then what is next. The clipboard, the recent files and
-                    // the last searches are in the dashboard beside it, and are not shown twice.
+                    // Unfolded, All with nothing typed is half of a two-pane page. This half shows
+                    // what needs attention now; clipboard and recent files live in the dashboard beside it.
                     isSearchEmpty && isAll && split -> {
-                        quickAccess()
                         nowStack()
-                        val nothingNext = viewModel.nowOtps.isEmpty() && viewModel.nowMeeting.value == null &&
-                                viewModel.nowJots.isEmpty()
-                        // Without it the half under the quick access card would be bare.
+                        val nothingNext = viewModel.nowOtps.isEmpty() && viewModel.nowMeeting.value == null
                         if (nothingNext) QuietLine(key = "now-empty", text = R.string.search_now_empty)
                     }
 
-                    // On the cover screen it is one column, most pressing first: paste and the last
-                    // searches (which used to sit above the keyboard), what needs attention, what was
-                    // just made, and then quick access.
+                    // On the cover screen it is one column, most pressing first: paste, what needs
+                    // attention, and recent files.
                     isSearchEmpty && isAll -> {
                         DeckIdleChipsItem(onInsert = { viewModel.search(it) })
                         nowStack()
                         RecentFilesStripCard(files = viewModel.recentMediaFiles)
-                        quickAccess()
                     }
 
-                    else -> quickAccess()
+                    else -> Unit
                 }
 
                 if (isSearchEmpty) {
@@ -920,11 +872,6 @@ private fun SearchPanes(
                         ResultKind.Command, ResultKind.Tool -> Unit
                     }
                     if (label != null && reverse) SectionLabel(label, reverse)
-                }
-
-                // What All found and did not list, farthest from the field: a count per lens.
-                if (isAll && !isSearchEmpty) {
-                    MoreChips(chips = moreChips, reverse = reverse, onSelect = { viewModel.selectLens(it) })
                 }
             }
         }

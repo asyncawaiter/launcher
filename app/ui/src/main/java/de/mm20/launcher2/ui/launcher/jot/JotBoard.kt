@@ -111,7 +111,7 @@ fun JotBoard(
 
     val tasks by JotBoardRepository.tasks.collectAsState()
     val archivedTasks by JotArchive.tasks.collectAsState()
-    val model = remember(tasks) { JotBoardModel.from(tasks) }
+    val model = remember(tasks, nowMillis) { JotBoardModel.from(tasks, nowMillis) }
     val showDone = controller.showDone
 
     // The right-hand list when unfolded, the only list when folded.
@@ -162,13 +162,15 @@ fun JotBoard(
                 large = isUnfolded,
                 nextAlert = model.nextAlert,
                 completedCount = model.completed.size,
+                upcomingCount = model.upcoming.size,
                 archivedCount = archivedTasks.size,
                 showDone = showDone,
                 showClock = true,
                 onToggleShowClock = onToggleShowClock,
                 onOpenClockApp = onOpenClockApp,
                 onOpenNextAlert = { model.nextAlert?.let(controller::edit) },
-                onOpenArchive = controller::openArchive,
+                onOpenUpcoming = { controller.openArchive(JotVaultTab.Upcoming) },
+                onOpenArchive = { controller.openArchive(JotVaultTab.Archived) },
                 onToggleShowDone = controller::toggleShowDone,
                 onClearDone = controller::clearDone,
                 onSwitchToClassicClock = onSwitchToClassicClock,
@@ -261,17 +263,20 @@ fun JotBoard(
             trailingIdleAction = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     JotArchiveIconButton(
-                        count = archivedTasks.size,
-                        onClick = controller::openArchive,
+                        upcomingCount = model.upcoming.size,
+                        archivedCount = archivedTasks.size,
+                        onClick = { controller.openArchive() },
                     )
                     if (!showClock) {
                         JotBoardMenu(
                             completedCount = model.completed.size,
+                            upcomingCount = model.upcoming.size,
                             archivedCount = archivedTasks.size,
                             showDone = showDone,
                             showClock = false,
                             onToggleShowClock = onToggleShowClock,
-                            onOpenArchive = controller::openArchive,
+                            onOpenUpcoming = { controller.openArchive(JotVaultTab.Upcoming) },
+                            onOpenArchive = { controller.openArchive(JotVaultTab.Archived) },
                             onToggleShowDone = controller::toggleShowDone,
                             onClearDone = controller::clearDone,
                             onOpenClockApp = onOpenClockApp,
@@ -299,10 +304,14 @@ fun JotBoard(
 
     JotArchiveSheet(
         expanded = controller.archiveSheetOpen,
+        upcomingTasks = model.upcoming,
         archivedTasks = archivedTasks,
+        initialTab = controller.archiveInitialTab,
         nowMillis = nowMillis,
         twentyFourHours = twentyFourHours,
         onDismiss = controller::closeArchive,
+        onEditUpcoming = controller::editFromVault,
+        onDeleteUpcoming = controller::delete,
         onUnarchive = controller::unarchive,
         onDelete = controller::deleteArchived,
     )
@@ -351,34 +360,40 @@ private fun floorToMinute(millis: Long): Long = millis - millis % 60_000L
 
 @Composable
 private fun JotArchiveIconButton(
-    count: Int,
+    upcomingCount: Int,
+    archivedCount: Int,
     onClick: () -> Unit,
 ) {
+    val totalCount = upcomingCount + archivedCount
     Box(
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
             .clickable(
                 role = Role.Button,
-                onClickLabel = if (count > 0) "Open archive ($count)" else "Open archive",
+                onClickLabel = when {
+                    upcomingCount > 0 -> "Open upcoming and archive ($upcomingCount upcoming)"
+                    archivedCount > 0 -> "Open archive ($archivedCount)"
+                    else -> "Open upcoming and archive"
+                },
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(R.drawable.archive_24px),
-            contentDescription = "Jots archive",
-            tint = if (count > 0) JotColors.Ink.copy(alpha = 0.86f) else JotColors.InkFaint,
+            contentDescription = "Upcoming and archive",
+            tint = if (totalCount > 0) JotColors.Ink.copy(alpha = 0.86f) else JotColors.InkFaint,
             modifier = Modifier.size(22.dp),
         )
-        if (count > 0) {
+        if (totalCount > 0) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 11.dp, end = 11.dp)
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(JotColors.Archive),
+                    .background(if (upcomingCount > 0) JotColors.Nudge else JotColors.Archive),
             )
         }
     }

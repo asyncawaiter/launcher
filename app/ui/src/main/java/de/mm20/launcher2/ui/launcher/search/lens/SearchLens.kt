@@ -18,8 +18,8 @@ enum class SearchLens {
     Web;
 
     companion object {
-        /** The lenses offered in the deck, in display order. [All] is the absence of a choice. */
-        val selectable: List<SearchLens> = listOf(Apps, People, Events, Files, Jots, Alerts, System, Web)
+        /** The local lenses offered in the deck, in display order. [All] is the absence of a choice. */
+        val selectable: List<SearchLens> = listOf(Apps, People, Events, Files, Jots, Alerts, System)
     }
 }
 

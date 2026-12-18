@@ -14,42 +14,65 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.ZoneId
+
+internal enum class JotVaultTab { Upcoming, Archived, Done }
 
 /** The board's tasks, split into the sections it renders. Built once per change of the store. */
 @Immutable
 internal data class JotBoardModel(
-    /** Pinned jots (both scheduled and untimed), always placed at the top of the board. */
+    /** Pinned jots within the home rolling window (or untimed), always placed at the top. */
     val pinned: List<JotTask>,
-    /** Unpinned armed nudges and alarms, soonest first. */
+    /** Unpinned armed nudges and alarms within the 1-week rolling window, soonest first. */
     val scheduled: List<JotTask>,
     /** Unpinned morning jots without an armed reminder. */
     val morning: List<JotTask>,
     /** Everything else that is still open; newest last, so it lands next to the capture bar. */
     val today: List<JotTask>,
+    /** Active armed reminders scheduled beyond the 1-week rolling window, soonest first. */
+    val upcoming: List<JotTask>,
     val completed: List<JotTask>,
 ) {
-    private val allArmed: List<JotTask> = (pinned + scheduled)
+    private val visibleArmed: List<JotTask> = (pinned + scheduled)
         .filter { it.hasActiveTrigger }
         .sortedWith(
             compareBy<JotTask> { it.dueAt ?: Long.MAX_VALUE }
                 .thenByDescending { it.alertTier == JotAlertTier.Alarm }
         )
 
-    val nextAlert: JotTask? get() = allArmed.firstOrNull()
+    private val allArmed: List<JotTask> = (pinned + scheduled + upcoming)
+        .filter { it.hasActiveTrigger }
+
+    val nextAlert: JotTask? get() = visibleArmed.firstOrNull()
     val hasArmedAlarm: Boolean = allArmed.any { it.alertTier == JotAlertTier.Alarm }
     val hasArmedNudge: Boolean = allArmed.any { it.alertTier == JotAlertTier.Nudge }
 
     companion object {
-        fun from(tasks: List<JotTask>): JotBoardModel {
+        fun from(
+            tasks: List<JotTask>,
+            nowMillis: Long = System.currentTimeMillis(),
+            zone: ZoneId = ZoneId.systemDefault(),
+        ): JotBoardModel {
             val active = tasks.filter { !it.isCompleted && !it.isArchived }
-            val pinned = active
+            val (beyondWindow, homeActive) = active.partition { task ->
+                task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(
+                    dueAt = task.dueAt,
+                    nowMillis = nowMillis,
+                    zone = zone,
+                )
+            }
+            val upcoming = beyondWindow.sortedWith(
+                compareBy<JotTask> { it.dueAt ?: Long.MAX_VALUE }
+                    .thenByDescending { it.alertTier == JotAlertTier.Alarm }
+            )
+            val pinned = homeActive
                 .filter { it.pinned }
                 .sortedWith(
                     compareBy<JotTask> { it.dueAt ?: Long.MAX_VALUE }
                         .thenByDescending { it.alertTier == JotAlertTier.Alarm }
                         .thenByDescending { it.createdAt }
                 )
-            val unpinned = active.filter { !it.pinned }
+            val unpinned = homeActive.filter { !it.pinned }
             val scheduled = unpinned
                 .filter { it.hasActiveTrigger }
                 .sortedWith(
@@ -69,6 +92,7 @@ internal data class JotBoardModel(
                         compareBy<JotTask> { if (it.bucket == JotBucket.Now) 0 else 1 }
                             .thenBy { it.createdAt }
                     ),
+                upcoming = upcoming,
                 completed = tasks
                     .filter { it.isCompleted }
                     .sortedByDescending { it.completedAt ?: 0L },
@@ -224,6 +248,9 @@ internal class JotBoardController(
     var archiveSheetOpen by mutableStateOf(false)
         private set
 
+    var archiveInitialTab by mutableStateOf<JotVaultTab?>(null)
+        private set
+
     var timePickRequest by mutableStateOf<JotTimePickRequest?>(null)
         private set
 
@@ -250,14 +277,20 @@ internal class JotBoardController(
         swipedTaskId = null
     }
 
-    fun openArchive() {
+    fun openArchive(initialTab: JotVaultTab? = null) {
         expandedTaskId = null
         swipedTaskId = null
+        archiveInitialTab = initialTab
         archiveSheetOpen = true
     }
 
     fun closeArchive() {
         archiveSheetOpen = false
+    }
+
+    fun editFromVault(task: JotTask) {
+        archiveSheetOpen = false
+        edit(task)
     }
 
     fun add(
@@ -280,7 +313,11 @@ internal class JotBoardController(
             sourceCity = sourceCity,
             sourceZoneId = sourceZoneId,
         )
-        revealTaskId = task.id
+        if (task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(task.dueAt)) {
+            notifyHiddenBeyondWeek(task)
+        } else {
+            revealTaskId = task.id
+        }
     }
 
     fun consumeReveal(taskId: String) {
@@ -378,6 +415,9 @@ internal class JotBoardController(
     fun save(task: JotTask) {
         JotBoardRepository.updateTask(context, task)
         editingTask = null
+        if (task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(task.dueAt)) {
+            notifyHiddenBeyondWeek(task)
+        }
     }
 
     fun previewAlarm(task: JotTask) {
@@ -492,16 +532,33 @@ internal class JotBoardController(
     ) {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         expandedTaskId = null
-        JotBoardRepository.updateTask(
-            context,
-            task.copy(
-                dueAt = dueAt,
-                alertTier = if (alarm) JotAlertTier.Alarm else JotAlertTier.Nudge,
-                bucket = bucket ?: task.bucket,
-                sourceCity = sourceCity,
-                sourceZoneId = sourceZoneId,
-            ),
+        val updated = task.copy(
+            dueAt = dueAt,
+            alertTier = if (alarm) JotAlertTier.Alarm else JotAlertTier.Nudge,
+            bucket = bucket ?: task.bucket,
+            sourceCity = sourceCity,
+            sourceZoneId = sourceZoneId,
         )
+        JotBoardRepository.updateTask(context, updated)
+        if (updated.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(updated.dueAt)) {
+            notifyHiddenBeyondWeek(updated)
+        }
+    }
+
+    private fun notifyHiddenBeyondWeek(task: JotTask) {
+        val due = task.dueAt ?: return
+        val formatted = JotTimeParser.formatShortTime(due)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message = "Saved for $formatted · Appears 1 week before",
+                actionLabel = "View",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                openArchive(JotVaultTab.Upcoming)
+            }
+        }
     }
 
     private fun showUndo(message: String, onUndo: () -> Unit) {

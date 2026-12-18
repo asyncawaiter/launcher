@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -327,8 +326,8 @@ private fun SymbolWithCount(
 }
 
 /**
- * All, the eight lenses and both modifiers for the unfolded screen, named, in the same rail as on
- * the cover: white glass for the lens that is picked, and Online and Hidden at the trailing end.
+ * All and the seven local lenses for the unfolded screen, named, in the same rail as on the cover:
+ * white glass for the lens that is picked.
  */
 @Composable
 internal fun DeckLensRow(
@@ -337,8 +336,6 @@ internal fun DeckLensRow(
     hasQuery: Boolean,
     colors: DeckColors,
     onSelect: (SearchLens) -> Unit,
-    onToggleOnline: () -> Unit,
-    onToggleHidden: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val countStyle = LocalTextStyle.current.merge(CountStyle)
@@ -369,31 +366,6 @@ internal fun DeckLensRow(
                 modifier = Modifier.weight(lens.rowWeight),
             )
         }
-        Spacer(
-            Modifier
-                .padding(horizontal = 3.dp)
-                .width(1.dp)
-                .height(18.dp)
-                .background(colors.divider)
-        )
-        ModifierSegment(
-            icon = R.drawable.public_20px,
-            label = stringResource(R.string.search_deck_online),
-            checked = scope.online,
-            tone = colors.signal,
-            colors = colors,
-            onToggle = onToggleOnline,
-            modifier = Modifier.weight(0.95f),
-        )
-        ModifierSegment(
-            icon = if (scope.hidden) R.drawable.visibility_20px else R.drawable.visibility_off_20px,
-            label = stringResource(R.string.search_deck_hidden),
-            checked = scope.hidden,
-            tone = colors.content,
-            colors = colors,
-            onToggle = onToggleHidden,
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 
@@ -508,67 +480,6 @@ private fun Modifier.onlyIfItFits(): Modifier = layout { measurable, constraints
         layout(0, 0) {}
     } else {
         layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
-    }
-}
-
-/**
- * Online or Hidden on the unfolded screen. On, it is its glyph in [tone] inside a whisper-thin
- * ring of the same colour: lit, never filled, and not to be mistaken for the lens that is picked.
- */
-@Composable
-private fun ModifierSegment(
-    @DrawableRes icon: Int,
-    label: String,
-    checked: Boolean,
-    tone: Color,
-    colors: DeckColors,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val ring by animateColorAsState(if (checked) tone.copy(alpha = 0.34f) else Color.Transparent, tween(120))
-    val iconTint by animateColorAsState(if (checked) tone else colors.contentMuted, tween(120))
-    val content = if (checked) colors.content else colors.contentMuted
-    val interactions = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .toggleable(
-                value = checked,
-                interactionSource = interactions,
-                indication = null,
-                role = Role.Switch,
-                onValueChange = { onToggle() },
-            ),
-    ) {
-        Row(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(vertical = RailInset)
-                .clip(CapsuleShape)
-                .border(BorderStroke(0.75.dp, ring), CapsuleShape)
-                .indication(interactions, LocalIndication.current)
-                .padding(horizontal = 3.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(17.dp),
-                tint = iconTint,
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                letterSpacing = 0.1.sp,
-                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
-                color = content,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
     }
 }
 

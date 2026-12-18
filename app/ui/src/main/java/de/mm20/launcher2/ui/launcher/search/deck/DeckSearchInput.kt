@@ -1,12 +1,14 @@
 package de.mm20.launcher2.ui.launcher.search.deck
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -39,14 +41,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
@@ -132,7 +134,7 @@ internal fun DeckSearchInput(
             .background(colors.field)
             .border(0.75.dp, rim, FieldShape)
             // A reply's pill sits the same 7dp from the field's edge on every side it touches.
-            .padding(start = if (replying) 7.dp else 16.dp, end = 5.dp),
+            .padding(start = if (replying) 7.dp else 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (reply != null) {
@@ -142,10 +144,10 @@ internal fun DeckSearchInput(
             Icon(
                 painter = painterResource(leadingIcon),
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
                 tint = glyph,
             )
-            Spacer(Modifier.width(11.dp))
+            Spacer(Modifier.width(9.dp))
         }
         Box(
             modifier = Modifier.weight(1f),
@@ -286,7 +288,7 @@ internal fun DeckIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(width = 36.dp, height = 40.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -305,53 +307,63 @@ internal fun DeckIconButton(
 }
 
 /**
- * A bare icon toggle that lives inside the command pill on the cover screen. Off, it is a quiet
- * glyph. On, the glyph takes [tone] and a small dot of it appears underneath: the state reads at a
- * glance, and no disc of colour ever sits in the field.
- *
- * @param tone the colour of the glyph and its dot while the toggle is on.
+ * A dedicated smoked-glass quick-launch button sitting right beside the Search command pill
+ * (used for Gemini Live and Google Lens). Full [FieldHeight] tall for effortless right-thumb
+ * reach; icon-only on Cover and labelled on Unfolded.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun DeckIconToggle(
+internal fun DeckAssistButton(
     @DrawableRes icon: Int,
-    checked: Boolean,
-    label: String,
-    stateDescription: String,
+    contentDescription: String,
     colors: DeckColors,
-    onToggle: () -> Unit,
-    tone: Color = colors.signal,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    signal: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
-    val tint by animateColorAsState(if (checked) tone else colors.contentMuted, tween(120))
-    val lit by animateFloatAsState(if (checked) 1f else 0f, tween(140))
-    Box(
-        modifier = Modifier
-            .size(width = 40.dp, height = FieldHeight)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Switch,
-                onClick = onToggle,
+    val fill = if (signal) colors.signalTile else colors.tile
+    val rim = if (signal) colors.signalBorder else colors.tileBorder
+    val tint = if (signal) colors.signal else colors.content
+    Row(
+        modifier = modifier
+            .height(FieldHeight)
+            .then(if (label == null) Modifier.width(46.dp) else Modifier)
+            .deckGlass(
+                fill = fill,
+                rim = rim,
+                shape = FieldShape,
+                rimWidth = if (signal) 0.75.dp else 0.5.dp,
             )
-            .semantics { this.stateDescription = stateDescription },
-        contentAlignment = Alignment.Center,
+            .semantics { this.contentDescription = contentDescription }
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = if (label == null) 0.dp else 14.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(icon),
-            contentDescription = label,
-            modifier = Modifier.size(19.dp),
+            contentDescription = null,
+            modifier = Modifier.size(if (label == null) 21.dp else 19.dp),
             tint = tint,
         )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 7.dp)
-                .size(4.dp)
-                .graphicsLayer {
-                    alpha = lit
-                    scaleX = lit
-                    scaleY = lit
-                }
-                .background(tone, CircleShape),
-        )
+        if (label != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = if (signal) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (signal) colors.signal else colors.content,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }

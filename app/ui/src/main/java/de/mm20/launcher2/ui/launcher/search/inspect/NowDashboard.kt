@@ -15,7 +15,6 @@ import de.mm20.launcher2.ui.launcher.search.deck.rememberClipboardPeek
 import de.mm20.launcher2.ui.launcher.search.files.RecentFilesStrip
 import de.mm20.launcher2.ui.launcher.search.files.RecentStripFiles
 import de.mm20.launcher2.ui.launcher.search.files.RecentTileUnfolded
-import de.mm20.launcher2.ui.launcher.search.jots.JotRow
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.launcher.search.now.MeetingRow
@@ -47,7 +46,6 @@ internal fun NowDashboard(
     val otps = if (nowIsInList || activeLens == SearchLens.Alerts) emptyList() else viewModel.nowOtps
     val nextMeeting by viewModel.nowMeeting
     val meeting = nextMeeting.takeUnless { nowIsInList || activeLens == SearchLens.Events }
-    val jots = if (nowIsInList || activeLens == SearchLens.Jots) emptyList() else viewModel.nowJots
     val files = if (activeLens == SearchLens.Files) emptyList() else viewModel.recentMediaFiles
     val clipboard = rememberClipboardPeek()
 
@@ -91,14 +89,6 @@ internal fun NowDashboard(
             }
         }
 
-        if (jots.isNotEmpty()) {
-            PaneSection(title = stringResource(R.string.search_now_jots)) {
-                PaneTile {
-                    jots.forEach { task -> JotRow(task = task, highlight = false, viewModel = viewModel) }
-                }
-            }
-        }
-
         if (files.isNotEmpty()) {
             PaneSection(title = stringResource(R.string.search_recent_strip_title)) {
                 RecentFilesStrip(files = files.take(RecentStripFiles), tile = RecentTileUnfolded)
@@ -127,7 +117,7 @@ internal fun NowDashboard(
             }
         }
 
-        val nothing = otps.isEmpty() && meeting == null && jots.isEmpty() && files.isEmpty() &&
+        val nothing = otps.isEmpty() && meeting == null && files.isEmpty() &&
                 clipboard.kind == null
         if (nothing) {
             PaneHint(stringResource(if (nowIsInList) R.string.search_recent_empty else R.string.search_now_empty))

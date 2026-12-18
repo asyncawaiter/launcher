@@ -151,4 +151,60 @@ class JotBoardModelTest {
         assertEquals("Tmrw 05:51 · in 13h 19m", local)
         assertEquals("19:21 Toronto", world)
     }
+
+    @Test
+    fun rollingOneWeekWindowHidesFarRemindersUntilTheyEnterTheWeek() {
+        val kolkata = ZoneId.of("Asia/Kolkata")
+        val day0 = ZonedDateTime.of(2026, 12, 18, 10, 0, 0, 0, kolkata).toInstant().toEpochMilli()
+        val day1 = ZonedDateTime.of(2026, 12, 19, 10, 0, 0, 0, kolkata).toInstant().toEpochMilli()
+
+        val untimedOld = JotTask(
+            id = "untimed",
+            text = "Spa booking 14th feb",
+            createdAt = day0 - 30L * 86_400_000L,
+            bucket = JotBucket.Now,
+        )
+        val withinWeek = JotTask(
+            id = "within_week",
+            text = "Dentist",
+            dueAt = ZonedDateTime.of(2026, 12, 25, 18, 0, 0, 0, kolkata).toInstant().toEpochMilli(),
+            alertTier = JotAlertTier.Nudge,
+        )
+        val day8Task = JotTask(
+            id = "day_8",
+            text = "Renew passport",
+            dueAt = ZonedDateTime.of(2026, 12, 26, 9, 0, 0, 0, kolkata).toInstant().toEpochMilli(),
+            alertTier = JotAlertTier.Alarm,
+        )
+        val farPinned = JotTask(
+            id = "far_pinned",
+            text = "Tax filing",
+            pinned = true,
+            dueAt = ZonedDateTime.of(2027, 1, 15, 10, 0, 0, 0, kolkata).toInstant().toEpochMilli(),
+            alertTier = JotAlertTier.Alarm,
+        )
+
+        val modelDay0 = JotBoardModel.from(
+            tasks = listOf(untimedOld, withinWeek, day8Task, farPinned),
+            nowMillis = day0,
+            zone = kolkata,
+        )
+        assertEquals(listOf("within_week"), modelDay0.scheduled.map { it.id })
+        assertEquals(listOf("untimed"), modelDay0.today.map { it.id })
+        assertTrue(modelDay0.pinned.isEmpty())
+        assertEquals(listOf("day_8", "far_pinned"), modelDay0.upcoming.map { it.id })
+        // Permissions still stay gated because an upcoming full-screen alarm is armed.
+        assertTrue(modelDay0.hasArmedAlarm)
+        assertTrue(modelDay0.hasArmedNudge)
+        assertEquals("within_week", modelDay0.nextAlert?.id)
+
+        // One day later, Dec 26 enters the 7-day rolling window and surfaces on Home automatically.
+        val modelDay1 = JotBoardModel.from(
+            tasks = listOf(untimedOld, withinWeek, day8Task, farPinned),
+            nowMillis = day1,
+            zone = kolkata,
+        )
+        assertEquals(listOf("within_week", "day_8"), modelDay1.scheduled.map { it.id })
+        assertEquals(listOf("far_pinned"), modelDay1.upcoming.map { it.id })
+    }
 }

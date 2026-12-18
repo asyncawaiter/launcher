@@ -3,7 +3,9 @@ package de.mm20.launcher2.ui.launcher.jot
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.Month
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -19,12 +21,37 @@ data class ParsedJotInput(
 
 object JotTimeParser {
 
+    /** Active reminders due within today..today+7d (inclusive) appear on the home screen. */
+    const val HOME_ROLLING_WINDOW_DAYS = 7L
+
     private val time12hFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
     private val time24hFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-    private val dayTimeFmt = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.getDefault())
+    private val weekdayFmt = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
+    private val monthDayFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    private val monthDayYearFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+    private val weekdayMonthDayFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+    private val weekdayMonthDayYearFmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
 
     private val relativeRegex = Regex(
         """(?i)(?:\b(?:in|after)\s+|\+)(\d{1,3})\s*(?:(h|hr|hrs|hour|hours)\s*(?:(\d{1,2})\s*(?:m|min|mins|minute|minutes))?|(m|min|mins|minute|minutes))\b"""
+    )
+
+    private val relativeDayWeekRegex = Regex(
+        """(?i)(?:\b(?:in|after)\s+|\+)(\d{1,3})\s*(d|day|days|w|wk|wks|week|weeks)\b"""
+    )
+
+    private val monthPattern =
+        """jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"""
+
+    // Matches "Dec 25 9am", "on Jan 14, 2027 at 3:30pm" — requires an explicit clock time so plain
+    // notes like "Spa booking 14th feb" stay untimed.
+    private val monthDayWithTimeRegex = Regex(
+        """(?i)\b(?:on\s+)?($monthPattern)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b"""
+    )
+
+    // Matches "25 Dec 9am", "14th Jan 2027 at 3:30pm".
+    private val dayMonthWithTimeRegex = Regex(
+        """(?i)\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+($monthPattern)(?:,?\s+(\d{4}))?(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b"""
     )
 
     private val tomorrowTimeRegex = Regex(
@@ -79,6 +106,49 @@ object JotTimeParser {
                 bucket = if (totalMins <= 90L) JotBucket.Now else JotBucket.Today
                 matchedLabel = formatShortTime(dueAt, nowMillis, zone)
                 working = removeSpan(working, relMatch.range)
+            }
+        }
+
+        // 1b. Relative days/weeks: "in 3 days", "+2w"
+        if (dueAt == null) {
+            val dayWeekMatch = relativeDayWeekRegex.find(working)
+            if (dayWeekMatch != null) {
+                val count = dayWeekMatch.groupValues[1].toLongOrNull() ?: 0L
+                val unit = dayWeekMatch.groupValues[2].lowercase()
+                val days = if (unit.startsWith("w")) count * 7L else count
+                if (days > 0L) {
+                    val target = nowZdt.plusDays(days)
+                    dueAt = target.toInstant().toEpochMilli()
+                    bucket = JotBucket.Today
+                    matchedLabel = formatShortTime(dueAt, nowMillis, zone)
+                    working = removeSpan(working, dayWeekMatch.range)
+                }
+            }
+        }
+
+        // 1c. Explicit calendar date + clock time: "Dec 25 9am", "14th Jan 2027 at 3:30pm"
+        if (dueAt == null) {
+            val mdMatch = monthDayWithTimeRegex.find(working)
+            val dmMatch = if (mdMatch == null) dayMonthWithTimeRegex.find(working) else null
+            val match = mdMatch ?: dmMatch
+            if (match != null) {
+                val monthStr = if (mdMatch != null) match.groupValues[1] else match.groupValues[2]
+                val dayRaw = (if (mdMatch != null) match.groupValues[2] else match.groupValues[1]).toIntOrNull()
+                val yearRaw = match.groupValues[3].toIntOrNull()
+                val parsedTime = resolveClockTime(
+                    hourRaw = match.groupValues[4].toIntOrNull(),
+                    minRaw = match.groupValues[5].toIntOrNull() ?: 0,
+                    ampm = match.groupValues[6].lowercase(),
+                    defaultAmPmIfAmbiguous = null,
+                )
+                val resolvedDate = resolveCalendarDate(monthStr, dayRaw, yearRaw, nowZdt, parsedTime)
+                if (parsedTime != null && resolvedDate != null) {
+                    val target = resolvedDate.atTime(parsedTime).atZone(zone)
+                    dueAt = target.toInstant().toEpochMilli()
+                    bucket = JotBucket.Today
+                    matchedLabel = formatShortTime(dueAt, nowMillis, zone)
+                    working = removeSpan(working, match.range)
+                }
             }
         }
 
@@ -232,6 +302,40 @@ object JotTimeParser {
         return LocalTime.of(hour24, minRaw)
     }
 
+    private fun resolveCalendarDate(
+        monthRaw: String,
+        dayRaw: Int?,
+        yearRaw: Int?,
+        nowZdt: ZonedDateTime,
+        time: LocalTime?,
+    ): LocalDate? {
+        if (dayRaw == null || dayRaw !in 1..31 || time == null) return null
+        val month = when (monthRaw.lowercase().take(3)) {
+            "jan" -> Month.JANUARY
+            "feb" -> Month.FEBRUARY
+            "mar" -> Month.MARCH
+            "apr" -> Month.APRIL
+            "may" -> Month.MAY
+            "jun" -> Month.JUNE
+            "jul" -> Month.JULY
+            "aug" -> Month.AUGUST
+            "sep" -> Month.SEPTEMBER
+            "oct" -> Month.OCTOBER
+            "nov" -> Month.NOVEMBER
+            "dec" -> Month.DECEMBER
+            else -> return null
+        }
+        val zone = nowZdt.zone
+        if (yearRaw != null) {
+            return runCatching { LocalDate.of(yearRaw, month, dayRaw) }.getOrNull()
+        }
+        val thisYear = runCatching { LocalDate.of(nowZdt.year, month, dayRaw) }.getOrNull()
+        if (thisYear != null && thisYear.atTime(time).atZone(zone).isAfter(nowZdt)) {
+            return thisYear
+        }
+        return runCatching { LocalDate.of(nowZdt.year + 1, month, dayRaw) }.getOrNull()
+    }
+
     private fun removeSpan(text: String, range: IntRange): String {
         val before = text.substring(0, range.first)
         val after = text.substring((range.last + 1).coerceAtMost(text.length))
@@ -260,6 +364,23 @@ object JotTimeParser {
         return target.toInstant().toEpochMilli()
     }
 
+    fun customDateTimeMillis(
+        date: LocalDate,
+        hour24: Int,
+        minute: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val nowZdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
+        val today = nowZdt.toLocalDate()
+        val safeDate = if (date.isBefore(today)) today else date
+        var target = safeDate.atTime(hour24.coerceIn(0, 23), minute.coerceIn(0, 59)).atZone(zone)
+        if (safeDate == today && !target.isAfter(nowZdt)) {
+            target = target.plusDays(1)
+        }
+        return target.toInstant().toEpochMilli()
+    }
+
     fun customTimeMillis(
         hour24: Int,
         minute: Int,
@@ -267,13 +388,50 @@ object JotTimeParser {
         nowMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): Long {
-        val nowZdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
-        val baseDate = if (tomorrow) nowZdt.toLocalDate().plusDays(1) else nowZdt.toLocalDate()
-        var target = baseDate.atTime(hour24.coerceIn(0, 23), minute.coerceIn(0, 59)).atZone(zone)
-        if (!tomorrow && !target.isAfter(nowZdt)) {
-            target = target.plusDays(1)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val baseDate = if (tomorrow) today.plusDays(1) else today
+        return customDateTimeMillis(baseDate, hour24, minute, nowMillis, zone)
+    }
+
+    /**
+     * True when [dueAt] lies strictly past the 1-week rolling home-screen window (today through
+     * today + 7 calendar days inclusive). Untimed tasks (`dueAt == null`) always return false.
+     */
+    fun isBeyondHomeRollingWindow(
+        dueAt: Long?,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (dueAt == null) return false
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val cutoffMillis = today.plusDays(HOME_ROLLING_WINDOW_DAYS + 1)
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+        return dueAt >= cutoffMillis
+    }
+
+    /** Converts a local calendar date to Material3 DatePicker's UTC midnight epoch millis. */
+    fun localDateToUtcPickerMillis(date: LocalDate): Long =
+        date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    /** Converts Material3 DatePicker's UTC midnight epoch millis back to a [LocalDate]. */
+    fun utcPickerMillisToLocalDate(utcMillis: Long): LocalDate =
+        Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+
+    /** Human-readable full date label for the date+time picker banner (zero truncation). */
+    fun formatPickerDateLabel(
+        date: LocalDate,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        return when {
+            date == today -> "Today · ${date.format(weekdayMonthDayFmt)}"
+            date == today.plusDays(1) -> "Tomorrow · ${date.format(weekdayMonthDayFmt)}"
+            date.year == today.year -> date.format(weekdayMonthDayFmt)
+            else -> date.format(weekdayMonthDayYearFmt)
         }
-        return target.toInstant().toEpochMilli()
     }
 
     fun formatShortTime(
@@ -290,7 +448,12 @@ object JotTimeParser {
             targetDate == nowDate -> timePart
             targetDate == nowDate.plusDays(1) -> "Tmrw $timePart"
             targetDate == nowDate.minusDays(1) -> "Yest $timePart"
-            else -> targetZdt.format(dayTimeFmt)
+            targetDate.isAfter(nowDate) && !targetDate.isAfter(nowDate.plusDays(6)) ->
+                "${targetZdt.format(weekdayFmt)} $timePart"
+            targetDate.year == nowDate.year ->
+                "${targetZdt.format(monthDayFmt)}, $timePart"
+            else ->
+                "${targetZdt.format(monthDayYearFmt)}, $timePart"
         }
     }
 

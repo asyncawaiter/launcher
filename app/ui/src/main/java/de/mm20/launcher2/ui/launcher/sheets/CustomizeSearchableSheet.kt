@@ -120,16 +120,14 @@ fun CustomizeSearchableSheet(
             )
 
             var tags by remember { mutableStateOf(emptyList<String>()) }
-            var visibility by remember { mutableStateOf(VisibilityLevel.Default) }
 
             LaunchedEffect(searchable.key) {
-                visibility = viewModel.getVisibility().first()
                 tags = viewModel.getTags().first()
             }
 
             OutlinedTagsInputField(
                 modifier = Modifier
-                    .padding(top = 8.dp)
+                    .padding(top = 8.dp, bottom = 16.dp)
                     .fillMaxWidth(),
                 tags = tags, onTagsChange = { tags = it.distinct() },
                 label = {
@@ -143,137 +141,10 @@ fun CustomizeSearchableSheet(
                 }
             )
 
-            var showDropdown by remember {
-                mutableStateOf(false)
-            }
-
-            ExposedDropdownMenuBox(
-                expanded = showDropdown,
-                onExpandedChange = { showDropdown = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp),
-            ) {
-                OutlinedTextField(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                    value = when (visibility) {
-                        VisibilityLevel.Default -> {
-                            when (searchable) {
-                                is Application -> stringResource(R.string.item_visibility_app_default)
-                                is CalendarEvent -> stringResource(R.string.item_visibility_calendar_default)
-                                else -> stringResource(R.string.item_visibility_search_only)
-                            }
-                        }
-
-                        VisibilityLevel.SearchOnly -> stringResource(R.string.item_visibility_search_only)
-                        VisibilityLevel.Hidden -> stringResource(R.string.item_visibility_hidden)
-                    },
-                    label = {
-                        Text(stringResource(R.string.customize_item_visibility))
-                    },
-                    onValueChange = {},
-                    readOnly = true,
-                    singleLine = true,
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = showDropdown) },
-                    leadingIcon = {
-                        Icon(
-                            painterResource(
-                                when (visibility) {
-                                    VisibilityLevel.Default -> R.drawable.visibility_24px_filled
-                                    VisibilityLevel.SearchOnly -> R.drawable.visibility_24px
-                                    VisibilityLevel.Hidden -> R.drawable.visibility_off_24px
-                                }
-                            ),
-                            null
-                        )
-                    },
-                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                )
-                ExposedDropdownMenu(
-                    expanded = showDropdown,
-                    onDismissRequest = {
-                        showDropdown = false
-                    }
-                ) {
-                    if (searchable is Application) {
-                        DropdownMenuItem(
-                            onClick = {
-                                visibility = VisibilityLevel.Default
-                                showDropdown = false
-                            },
-                            text = {
-                                Text(stringResource(R.string.item_visibility_app_default))
-                            },
-                            leadingIcon = {
-                                Icon(painterResource(R.drawable.visibility_24px_filled), null)
-                            }
-                        )
-                    } else if (searchable is CalendarEvent) {
-                        DropdownMenuItem(
-                            onClick = {
-                                visibility = VisibilityLevel.Default
-                                showDropdown = false
-                            },
-                            text = {
-                                Text(stringResource(R.string.item_visibility_calendar_default))
-                            },
-                            leadingIcon = {
-                                Icon(painterResource(R.drawable.visibility_24px_filled), null)
-                            }
-                        )
-                    } else {
-                        DropdownMenuItem(
-                            onClick = {
-                                visibility = VisibilityLevel.Default
-                                showDropdown = false
-                            },
-                            text = {
-                                Text(stringResource(R.string.item_visibility_search_only))
-                            },
-                            leadingIcon = {
-                                Icon(painterResource(R.drawable.visibility_24px_filled), null)
-                            }
-                        )
-                    }
-                    if (searchable is Application || searchable is CalendarEvent) {
-                        DropdownMenuItem(
-                            onClick = {
-                                visibility = VisibilityLevel.SearchOnly
-                                showDropdown = false
-                            },
-                            text = {
-                                Text(stringResource(R.string.item_visibility_search_only))
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    painterResource(R.drawable.visibility_24px),
-                                    null
-                                )
-                            }
-                        )
-                    }
-                    DropdownMenuItem(
-                        onClick = {
-                            visibility = VisibilityLevel.Hidden
-                            showDropdown = false
-                        },
-                        text = {
-                            Text(stringResource(R.string.item_visibility_hidden))
-                        },
-                        leadingIcon = {
-                            Icon(painterResource(R.drawable.visibility_off_24px), null)
-                        }
-                    )
-                }
-            }
-
             DisposableEffect(searchable.key) {
                 onDispose {
                     viewModel.setCustomLabel(customLabelValue)
                     viewModel.setTags(tags)
-                    viewModel.setVisibility(visibility)
                 }
             }
         }

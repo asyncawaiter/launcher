@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,6 +56,9 @@ import de.mm20.launcher2.ui.launcher.search.command.dispatchQueryToTarget
 import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.launcher.search.lens.hintRes
 import de.mm20.launcher2.ui.launcher.search.lens.iconRes
+import de.mm20.launcher2.ui.launcher.widgets.clock.launchGeminiApp
+import de.mm20.launcher2.ui.launcher.widgets.clock.launchGeminiVoiceMode
+import de.mm20.launcher2.ui.launcher.widgets.clock.launchGoogleLens
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 
@@ -121,14 +125,6 @@ fun SearchBottomDeck(
         tick()
         viewModel.selectLens(it)
     }
-    val onToggleOnline = {
-        tick()
-        viewModel.toggleOnline()
-    }
-    val onToggleHidden = {
-        tick()
-        viewModel.toggleHidden()
-    }
 
     val reply = replyTarget?.let { target ->
         ReplyField(
@@ -185,8 +181,6 @@ fun SearchBottomDeck(
                 hasQuery = query.isNotEmpty(),
                 colors = colors,
                 onSelect = onSelectLens,
-                onToggleOnline = onToggleOnline,
-                onToggleHidden = onToggleHidden,
             )
         } else {
             DeckLensGrid(
@@ -249,8 +243,66 @@ fun SearchBottomDeck(
             ) {
                 lenses()
                 launchKeys()
+                val geminiDesc = stringResource(R.string.google_bar_gemini_voice)
+                val lensDesc = stringResource(R.string.google_bar_lens)
+
                 if (isUnfolded) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Row(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DeckSearchInput(
+                                query = query,
+                                onQueryChange = { viewModel.search(it) },
+                                hint = stringResource(scope.lens.hintRes),
+                                leadingIcon = scope.lens.iconRes,
+                                focused = focused,
+                                onFocused = onFocused,
+                                onGo = onGo,
+                                colors = colors,
+                                reply = reply,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (reply == null) {
+                                DeckAssistButton(
+                                    icon = R.drawable.ic_gemini_voice_20dp,
+                                    contentDescription = geminiDesc,
+                                    label = "Live",
+                                    signal = true,
+                                    colors = colors,
+                                    onClick = {
+                                        tick()
+                                        launchGeminiVoiceMode(context)
+                                    },
+                                    onLongClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        launchGeminiApp(context)
+                                    },
+                                )
+                                DeckAssistButton(
+                                    icon = R.drawable.ic_google_lens_20dp,
+                                    contentDescription = lensDesc,
+                                    label = "Lens",
+                                    signal = false,
+                                    colors = colors,
+                                    onClick = {
+                                        tick()
+                                        launchGoogleLens(context)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         DeckSearchInput(
                             query = query,
                             onQueryChange = { viewModel.search(it) },
@@ -261,47 +313,34 @@ fun SearchBottomDeck(
                             onGo = onGo,
                             colors = colors,
                             reply = reply,
-                            modifier = Modifier
-                                .widthIn(max = 720.dp)
-                                .fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                } else {
-                    DeckSearchInput(
-                        query = query,
-                        onQueryChange = { viewModel.search(it) },
-                        hint = stringResource(scope.lens.hintRes),
-                        leadingIcon = scope.lens.iconRes,
-                        focused = focused,
-                        onFocused = onFocused,
-                        onGo = onGo,
-                        colors = colors,
-                        reply = reply,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        DeckIconToggle(
-                            icon = R.drawable.public_20px,
-                            checked = scope.online,
-                            label = stringResource(R.string.search_deck_online),
-                            stateDescription = stringResource(
-                                if (scope.online) R.string.search_deck_online_on else R.string.search_deck_online_off
-                            ),
-                            colors = colors,
-                            onToggle = onToggleOnline,
-                        )
-                        DeckIconToggle(
-                            icon = if (scope.hidden) R.drawable.visibility_20px else R.drawable.visibility_off_20px,
-                            checked = scope.hidden,
-                            label = stringResource(R.string.search_deck_hidden),
-                            stateDescription = stringResource(
-                                if (scope.hidden) R.string.search_deck_hidden_on else R.string.search_deck_hidden_off
-                            ),
-                            colors = colors,
-                            onToggle = onToggleHidden,
-                            // Online is a live connection and takes the signal colour. Hidden is
-                            // only a filter, and is plain white when it is on.
-                            tone = colors.content,
-                        )
+                        if (reply == null) {
+                            DeckAssistButton(
+                                icon = R.drawable.ic_gemini_voice_20dp,
+                                contentDescription = geminiDesc,
+                                signal = true,
+                                colors = colors,
+                                onClick = {
+                                    tick()
+                                    launchGeminiVoiceMode(context)
+                                },
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    launchGeminiApp(context)
+                                },
+                            )
+                            DeckAssistButton(
+                                icon = R.drawable.ic_google_lens_20dp,
+                                contentDescription = lensDesc,
+                                signal = false,
+                                colors = colors,
+                                onClick = {
+                                    tick()
+                                    launchGoogleLens(context)
+                                },
+                            )
+                        }
                     }
                 }
             }

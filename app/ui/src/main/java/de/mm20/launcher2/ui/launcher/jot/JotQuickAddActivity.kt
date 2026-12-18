@@ -148,7 +148,12 @@ class JotQuickAddActivity : ComponentActivity() {
             twentyFourHours = DateFormat.is24HourFormat(this),
         )
         val prefix = if (tier == JotAlertTier.Alarm) "Jot alarm set" else "Jot reminder set"
-        Toast.makeText(this, "$prefix · $localTime", Toast.LENGTH_SHORT).show()
+        val suffix = if (JotTimeParser.isBeyondHomeRollingWindow(request.epochMs)) {
+            " · Upcoming"
+        } else {
+            ""
+        }
+        Toast.makeText(this, "$prefix · $localTime$suffix", Toast.LENGTH_SHORT).show()
         finish()
     }
 }

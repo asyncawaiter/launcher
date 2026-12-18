@@ -334,14 +334,6 @@ fun SearchSettingsScreen() {
         item {
             PreferenceCategory {
                 Preference(
-                    title = stringResource(R.string.preference_hidden_items),
-                    summary = stringResource(R.string.preference_hidden_items_summary),
-                    icon = R.drawable.visibility_off_24px,
-                    onClick = {
-                        backStack.add(HiddenItemsSettingsRoute)
-                    }
-                )
-                Preference(
                     title = stringResource(R.string.preference_screen_tags),
                     summary = stringResource(R.string.preference_screen_tags_summary),
                     icon = R.drawable.tag_24px,

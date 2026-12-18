@@ -121,8 +121,14 @@ internal fun DeckActionStrip(
                 StripMode.Notice -> NoticeRow(notice = notice, colors = colors)
 
                 StripMode.Typing -> {
+                    val googleTarget = targets.firstOrNull { it == DispatchTarget.Google }
+                    val leadingTargets = if (googleTarget != null) {
+                        targets.filterNot { it == DispatchTarget.Google }
+                    } else {
+                        targets
+                    }
                     LaunchKeys(
-                        targets = targets,
+                        targets = leadingTargets,
                         colors = colors,
                         labelFor = labelFor,
                         onDispatch = onDispatch,
@@ -140,6 +146,17 @@ internal fun DeckActionStrip(
                         shape = DeckKeyShape,
                         onClick = onSaveJot,
                     )
+                    if (googleTarget != null) {
+                        val googleLabel = labelFor(googleTarget)
+                        DispatchTile(
+                            target = googleTarget,
+                            label = googleLabel,
+                            enabled = true,
+                            colors = colors,
+                            onClick = { onDispatch(googleTarget) },
+                            modifier = if (googleLabel == null) Modifier.width(42.dp) else Modifier,
+                        )
+                    }
                 }
             }
         }

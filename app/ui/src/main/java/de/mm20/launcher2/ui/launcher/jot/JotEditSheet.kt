@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,14 +28,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.DismissableBottomSheet
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -396,32 +402,100 @@ internal fun JotTimePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit,
 ) {
-    val initial = remember(initialMillis) {
-        Instant.ofEpochMilli(initialMillis).atZone(ZoneId.systemDefault())
+    val zone = remember { ZoneId.systemDefault() }
+    val today = remember(zone) { LocalDate.now(zone) }
+    val tomorrow = remember(today) { today.plusDays(1) }
+    val initial = remember(initialMillis, zone) {
+        Instant.ofEpochMilli(initialMillis).atZone(zone)
     }
     val pickerState = rememberTimePickerState(
         initialHour = initial.hour,
         initialMinute = initial.minute,
         is24Hour = twentyFourHours,
     )
-    var tomorrow by remember { mutableStateOf(false) }
+    var selectedDate by remember(initialMillis, today) {
+        val candidate = initial.toLocalDate()
+        mutableStateOf(if (candidate.isBefore(today)) today else candidate)
+    }
+    var showDatePicker by remember { mutableStateOf(false) }
+
     val scheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val isCustomDate = selectedDate != today && selectedDate != tomorrow
+    val dateBannerLabel = remember(selectedDate, today) {
+        JotTimeParser.formatPickerDateLabel(
+            date = selectedDate,
+            nowMillis = today.atStartOfDay(zone).toInstant().toEpochMilli(),
+            zone = zone,
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         text = {
             Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(scheme.surfaceContainerHighest)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Choose date from calendar",
+                            onClick = { showDatePicker = true },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.calendar_today_24px),
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = dateBannerLabel,
+                        style = typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "Change",
+                        style = typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
                 JotSegmented(
                     segments = listOf(
                         JotSegment("Today", scheme.secondaryContainer, scheme.onSecondaryContainer),
                         JotSegment("Tomorrow", scheme.secondaryContainer, scheme.onSecondaryContainer),
+                        JotSegment("Calendar", scheme.secondaryContainer, scheme.onSecondaryContainer),
                     ),
-                    selectedIndex = if (tomorrow) 1 else 0,
-                    onSelect = { tomorrow = it == 1 },
+                    selectedIndex = when {
+                        selectedDate == today -> 0
+                        selectedDate == tomorrow -> 1
+                        else -> 2
+                    },
+                    onSelect = { index ->
+                        when (index) {
+                            0 -> selectedDate = today
+                            1 -> selectedDate = tomorrow
+                            else -> showDatePicker = true
+                        }
+                    },
                 )
+
                 TimePicker(state = pickerState)
             }
         },
@@ -429,16 +503,17 @@ internal fun JotTimePickerDialog(
             Button(
                 onClick = {
                     onConfirm(
-                        JotTimeParser.customTimeMillis(
+                        JotTimeParser.customDateTimeMillis(
+                            date = selectedDate,
                             hour24 = pickerState.hour,
                             minute = pickerState.minute,
-                            tomorrow = tomorrow,
+                            zone = zone,
                         )
                     )
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Set time")
+                Text(if (isCustomDate) "Set reminder" else "Set time")
             }
         },
         dismissButton = {
@@ -447,4 +522,47 @@ internal fun JotTimePickerDialog(
             }
         },
     )
+
+    if (showDatePicker) {
+        val todayUtcMillis = remember(today) { JotTimeParser.localDateToUtcPickerMillis(today) }
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = JotTimeParser.localDateToUtcPickerMillis(selectedDate),
+            selectableDates = remember(todayUtcMillis, today.year) {
+                object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                        utcTimeMillis >= todayUtcMillis
+
+                    override fun isSelectableYear(year: Int): Boolean =
+                        year >= today.year
+                }
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { utcMillis ->
+                            selectedDate = JotTimeParser.utcPickerMillisToLocalDate(utcMillis)
+                        }
+                        showDatePicker = false
+                    },
+                    enabled = datePickerState.selectedDateMillis != null,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Done")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDatePicker = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
 }

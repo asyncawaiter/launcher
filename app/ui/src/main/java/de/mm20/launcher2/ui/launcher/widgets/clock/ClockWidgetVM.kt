@@ -76,7 +76,7 @@ class ClockWidgetVM : ViewModel(), KoinComponent {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     val showGoogleBar = uiSettings.homeScreenGoogleBar
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
 
     val showJotBoard = uiSettings.homeScreenJotBoard
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), true)
