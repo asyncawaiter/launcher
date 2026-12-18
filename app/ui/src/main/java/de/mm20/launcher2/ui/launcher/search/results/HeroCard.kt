@@ -86,6 +86,7 @@ import de.mm20.launcher2.ui.launcher.search.files.rememberCopyFlash
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.listItemViewModel
 import de.mm20.launcher2.ui.launcher.search.rank.EntityFolding
+import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
 import org.koin.compose.koinInject
 
 /** The picture of a hero card: a little larger than a row's, and cut to the same corner. */
@@ -205,6 +206,7 @@ private fun HeroFrame(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .consumeHorizontalScrolling()
                 .horizontalScroll(rememberScrollState())
                 .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

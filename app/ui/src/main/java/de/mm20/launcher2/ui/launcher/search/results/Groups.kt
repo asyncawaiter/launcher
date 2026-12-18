@@ -47,6 +47,7 @@ import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.launcher.search.lens.iconRes
+import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
 import de.mm20.launcher2.ui.launcher.search.lens.labelRes
 import de.mm20.launcher2.ui.launcher.search.rank.FileRow
 import de.mm20.launcher2.ui.launcher.search.rank.MoreChip
@@ -81,6 +82,7 @@ fun LazyListScope.MoreChips(
             modifier = Modifier
                 .animateItem()
                 .fillMaxWidth()
+                .consumeHorizontalScrolling()
                 .horizontalScroll(rememberScrollState())
                 .padding(
                     start = 12.dp,

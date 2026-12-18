@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
 
 private const val TYPE_SECTION = 0
 private const val TYPE_ACTIVE = 1
@@ -335,6 +336,7 @@ private fun JotQuickScheduleStrip(task: JotTask, controller: JotBoardController)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .consumeHorizontalScrolling()
             .horizontalScroll(rememberScrollState())
             .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

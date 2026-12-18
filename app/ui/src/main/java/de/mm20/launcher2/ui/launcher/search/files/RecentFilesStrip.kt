@@ -53,6 +53,7 @@ import de.mm20.launcher2.ui.launcher.search.deck.DeckColors
 import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
 import de.mm20.launcher2.ui.launcher.search.deck.SearchGlassCard
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
+import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
 
 private val ThumbShape = RoundedCornerShape(14.dp)
 private val ThumbGap = 10.dp
@@ -101,7 +102,9 @@ internal fun RecentFilesStrip(
 ) {
     val colors = deckColors()
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .consumeHorizontalScrolling(),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(ThumbGap),
     ) {

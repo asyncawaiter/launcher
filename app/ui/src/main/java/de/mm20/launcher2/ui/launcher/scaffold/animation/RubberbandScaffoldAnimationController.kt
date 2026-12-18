@@ -60,7 +60,11 @@ internal class RubberbandScaffoldAnimationController(
         currentPage: ScaffoldPage,
         size: Size,
     ): Float {
-        val axisOffset = (offset.x + offset.y).absoluteValue.coerceAtMost(rubberbandThreshold)
+        val axisOffset = when (direction) {
+            Gesture.SwipeLeft, Gesture.SwipeRight -> offset.x.absoluteValue
+            Gesture.SwipeUp, Gesture.SwipeDown -> offset.y.absoluteValue
+            else -> 0f
+        }.coerceAtMost(rubberbandThreshold)
         return when (currentPage) {
             ScaffoldPage.Secondary -> 1f - axisOffset / (rubberbandThreshold * 2f)
             ScaffoldPage.Home -> axisOffset / (rubberbandThreshold * 2f)
@@ -74,12 +78,17 @@ internal class RubberbandScaffoldAnimationController(
         currentPage: ScaffoldPage,
         size: Size,
     ): ScaffoldPage {
+        val shouldToggle = when (direction) {
+            Gesture.SwipeLeft, Gesture.SwipeRight ->
+                offset.x <= -rubberbandThreshold || (offset.x < 0f && velocity.x < -velocityThreshold) ||
+                        offset.x >= rubberbandThreshold || (offset.x > 0f && velocity.x > velocityThreshold)
 
-        val shouldToggle =
-            offset.x <= -rubberbandThreshold || offset.x < 0f && velocity.x < -velocityThreshold ||
-                    offset.x >= rubberbandThreshold || offset.x > 0f && velocity.x > velocityThreshold ||
-                    offset.y <= -rubberbandThreshold || offset.y < 0f && velocity.y < -velocityThreshold ||
-                    offset.y >= rubberbandThreshold || offset.y > 0f && velocity.y > velocityThreshold
+            Gesture.SwipeUp, Gesture.SwipeDown ->
+                offset.y <= -rubberbandThreshold || (offset.y < 0f && velocity.y < -velocityThreshold) ||
+                        offset.y >= rubberbandThreshold || (offset.y > 0f && velocity.y > velocityThreshold)
+
+            else -> false
+        }
 
         if (!shouldToggle) return currentPage
 

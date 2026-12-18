@@ -49,6 +49,7 @@ import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.deck.searchGlass
 import de.mm20.launcher2.ui.launcher.sheets.LocalBottomSheetManager
 import de.mm20.launcher2.ui.locals.LocalGridSettings
+import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
 import kotlin.math.floor
 
 /** The icon of one item in the strip, whatever size the user's grid draws them at. */
@@ -160,6 +161,7 @@ internal fun CompactTaggedQuickAccess(
             Row(
                 modifier = Modifier
                     .weight(1f)
+                    .consumeHorizontalScrolling()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -246,7 +248,9 @@ internal fun CompactTaggedQuickAccess(
                 val slot = quickAccessSlotWidth((maxWidth - StripMargin * 2).value, items.size).dp
                 CompositionLocalProvider(LocalGridSettings provides grid.copy(iconSize = QuickIconSize)) {
                     LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .consumeHorizontalScrolling(),
                         state = rowState,
                         contentPadding = PaddingValues(horizontal = StripMargin),
                     ) {

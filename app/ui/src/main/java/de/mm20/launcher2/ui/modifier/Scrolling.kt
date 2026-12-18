@@ -32,6 +32,12 @@ import kotlin.math.sign
  */
 fun Modifier.consumeAllScrolling() = this.nestedScroll(ConsumeAllScrollConnection)
 
+/**
+ * Consumes leftover horizontal scroll and fling velocity, while leaving vertical scrolling free
+ * to bubble to parent vertical lists.
+ */
+fun Modifier.consumeHorizontalScrolling() = this.nestedScroll(ConsumeHorizontalScrollConnection)
+
 private object ConsumeAllScrollConnection :
     NestedScrollConnection {
 
@@ -45,5 +51,21 @@ private object ConsumeAllScrollConnection :
         source: NestedScrollSource
     ): Offset {
         return available
+    }
+}
+
+private object ConsumeHorizontalScrollConnection :
+    NestedScrollConnection {
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        return Velocity(available.x, 0f)
+    }
+
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+    ): Offset {
+        return Offset(available.x, 0f)
     }
 }

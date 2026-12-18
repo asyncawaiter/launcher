@@ -170,7 +170,8 @@ internal class SearchComponent(
 
                         if (state.isSettledOnSecondaryPage) {
                             // Swipe down while already at top closes Search; scrolling up/past
-                            // the bottom of results never closes Search.
+                            // the bottom of results or sideways in horizontal strips (recent files,
+                            // quick access, hero chips) never leaks to the outer scaffold.
                             if (!scrolledDuringGesture && isAtTop.value == true && available.y > 0f) {
                                 pullDownPx += available.y
                                 if (pullDownPx >= dismissThresholdPx) {
@@ -180,7 +181,7 @@ internal class SearchComponent(
                             } else if (available.y < 0f) {
                                 pullDownPx = 0f
                             }
-                            return Offset(0f, available.y)
+                            return available
                         }
                     }
                     return super.onPostScroll(consumed, available, source)
@@ -202,7 +203,7 @@ internal class SearchComponent(
                     pullDownPx = 0f
                     scrolledDuringGesture = false
                     return if (state.isSettledOnSecondaryPage) {
-                        Velocity(0f, available.y)
+                        available
                     } else {
                         super.onPostFling(consumed, available)
                     }

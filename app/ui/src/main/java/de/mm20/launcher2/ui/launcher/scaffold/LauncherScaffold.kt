@@ -13,6 +13,7 @@ import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -132,11 +133,6 @@ import de.mm20.launcher2.ui.launcher.searchbar.LauncherSearchBar
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.theme.transparency.transparency
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -336,10 +332,14 @@ internal class LauncherScaffoldState(
     var isSearchBarFocused by mutableStateOf(config.homeComponent is SearchComponent)
 
     val statusBarScrim by derivedStateOf {
+        val active = if (isSettledOnSecondaryPage) currentComponent else config.homeComponent
+        if (active is SearchComponent || active?.ownsHeader == true) return@derivedStateOf false
         !isAtTop
     }
 
     val navBarScrim by derivedStateOf {
+        val active = if (isSettledOnSecondaryPage) currentComponent else config.homeComponent
+        if (active is SearchComponent || active?.ownsHeader == true) return@derivedStateOf false
         !isAtBottom
     }
 
@@ -510,6 +510,13 @@ internal class LauncherScaffoldState(
         }
 
         val direction = currentGesture ?: return
+        if (isSettledOnSecondaryPage) {
+            when (direction.orientation) {
+                Orientation.Vertical -> if (offset.y == 0f) return
+                Orientation.Horizontal -> if (offset.x == 0f) return
+                null -> return
+            }
+        }
 
         val gesture = config[direction] ?: return
         val controller = getAnimationController(gesture.animation) ?: return
@@ -666,6 +673,16 @@ internal class LauncherScaffoldState(
 
 
         val settleTarget = currentOffset3D.copy(x = targetOffset.x, y = targetOffset.y)
+        val axisVelocity = when (direction.orientation) {
+            Orientation.Horizontal -> Offset3D(velocity.x, 0f, 0f)
+            Orientation.Vertical -> Offset3D(0f, velocity.y, 0f)
+            null -> Offset3D.Zero
+        }
+        val alreadySettled =
+            (currentOffset3D.x - settleTarget.x).absoluteValue < 0.5f &&
+                (currentOffset3D.y - settleTarget.y).absoluteValue < 0.5f &&
+                (currentOffset3D.z - settleTarget.z).absoluteValue < 0.5f
+
         if (didPageChange) {
             transitionToPage(
                 targetPage = if (isSettledOnSecondaryPage) ScaffoldPage.Secondary else ScaffoldPage.Home,
@@ -673,17 +690,27 @@ internal class LauncherScaffoldState(
             ) {
                 animateOffset3DTo(
                     target = settleTarget,
-                    initialVelocity = Offset3D(velocity.x, velocity.y, 0f),
+                    initialVelocity = axisVelocity,
                 )
             }
+        } else if (alreadySettled) {
+            currentOffset3D = settleTarget
         } else {
             animateOffset3DTo(
                 target = settleTarget,
-                initialVelocity = Offset3D(velocity.x, velocity.y, 0f),
+                initialVelocity = axisVelocity,
             )
         }
 
         if (!isSettledOnSecondaryPage) currentGesture = null
+    }
+
+    fun clearIdleGesture() {
+        isDragged = false
+        if (!isSettledOnSecondaryPage && currentGesture != null && currentProgress == 0f) {
+            currentGesture = null
+            currentOffset3D = Offset3D.Zero
+        }
     }
 
     suspend fun onDoubleTap() {
@@ -1030,8 +1057,6 @@ internal fun LauncherScaffold(
 
     val searchVM = viewModel<SearchVM>()
 
-    val hazeState = rememberHazeState()
-
     BoxWithConstraints(
         modifier = modifier,
     ) {
@@ -1177,15 +1202,9 @@ internal fun LauncherScaffold(
         }
 
 
-        LaunchedEffect(
-            config, activity, view,
-            state.darkStatusBarIcons,
-            state.darkNavBarIcons,
-        ) {
+        LaunchedEffect(config.showStatusBar, config.showNavBar, activity, view) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 val insetsController = WindowInsetsControllerCompat(activity.window, view)
-                insetsController.isAppearanceLightStatusBars = state.darkStatusBarIcons
-                insetsController.isAppearanceLightNavigationBars = state.darkNavBarIcons
                 if (config.showStatusBar) {
                     insetsController.show(WindowInsetsCompat.Type.statusBars())
                 } else {
@@ -1196,6 +1215,18 @@ internal fun LauncherScaffold(
                 } else {
                     insetsController.hide(WindowInsetsCompat.Type.navigationBars())
                 }
+            }
+        }
+
+        LaunchedEffect(
+            activity, view,
+            state.darkStatusBarIcons,
+            state.darkNavBarIcons,
+        ) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val insetsController = WindowInsetsControllerCompat(activity.window, view)
+                insetsController.isAppearanceLightStatusBars = state.darkStatusBarIcons
+                insetsController.isAppearanceLightNavigationBars = state.darkNavBarIcons
             }
         }
 
@@ -1222,8 +1253,22 @@ internal fun LauncherScaffold(
 
         val nestedScrollConnection = remember(state) {
             object : NestedScrollConnection {
+                private var childConsumedX = false
+                private var childConsumedY = false
+                private var lastEventTimeMs = 0L
+
+                private fun resetIfStale() {
+                    val now = System.currentTimeMillis()
+                    if (now - lastEventTimeMs > 300L) {
+                        childConsumedX = false
+                        childConsumedY = false
+                    }
+                    lastEventTimeMs = now
+                }
+
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput) return Offset.Zero
+                    resetIfStale()
 
                     if (state.currentProgress != 0f && state.currentProgress != 1f) {
                         state.onDrag(available)
@@ -1238,11 +1283,35 @@ internal fun LauncherScaffold(
                     available: Offset,
                     source: NestedScrollSource
                 ): Offset {
-                    if (source == NestedScrollSource.UserInput) {
-                        state.onDrag(available)
-                        return available
+                    if (source != NestedScrollSource.UserInput) return Offset.Zero
+                    resetIfStale()
+
+                    if (consumed.x.absoluteValue > 0f) childConsumedX = true
+                    if (consumed.y.absoluteValue > 0f) childConsumedY = true
+
+                    // Never let an inner list/carousel that already scrolled along an axis
+                    // spill edge overscroll into a scaffold page drag during the same gesture.
+                    var filteredX = if (childConsumedX) 0f else available.x
+                    var filteredY = if (childConsumedY) 0f else available.y
+
+                    if (state.isSettledOnSecondaryPage) {
+                        when (state.currentGesture?.orientation) {
+                            Orientation.Vertical -> filteredX = 0f
+                            Orientation.Horizontal -> filteredY = 0f
+                            null -> {
+                                filteredX = 0f
+                                filteredY = 0f
+                            }
+                        }
                     }
-                    return Offset.Zero
+
+                    if (filteredX == 0f && filteredY == 0f) {
+                        return Offset.Zero
+                    }
+
+                    val filtered = Offset(filteredX, filteredY)
+                    state.onDrag(filtered)
+                    return filtered
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
@@ -1253,17 +1322,22 @@ internal fun LauncherScaffold(
                     consumed: Velocity,
                     available: Velocity
                 ): Velocity {
+                    childConsumedX = false
+                    childConsumedY = false
 
-                    if (state.currentProgress > 0f && !state.isSettledOnSecondaryPage) {
+                    val isInTransition =
+                        (!state.isSettledOnSecondaryPage && state.currentProgress > 0f) ||
+                            (state.isSettledOnSecondaryPage && state.currentProgress < 1f)
+
+                    if (isInTransition) {
                         state.onDragStopped(available)
-                        return available
-                    } else if (state.currentProgress < 1f && state.isSettledOnSecondaryPage) {
-                        state.onDragStopped(available)
-                        return available
-                    } else {
-                        state.onDragStopped(available, disallowPageChange = true)
                         return available
                     }
+
+                    // The page is already settled at rest: never launch a spring with residual
+                    // child fling velocity, which would overshoot and flicker the whole page.
+                    state.clearIdleGesture()
+                    return Velocity.Zero
                 }
             }
         }
@@ -1284,7 +1358,6 @@ internal fun LauncherScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(hazeState)
                 .nestedScroll(nestedScrollConnection)
                 .draggable2D(
                     state = rememberDraggable2DState {
@@ -1561,47 +1634,34 @@ internal fun LauncherScaffold(
         }
 
 
-        AnimatedVisibility(
-            state.statusBarScrim,
-            enter = fadeIn(tween(90)),
-            exit = fadeOut(tween(75)),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-        ) {
+        val statusBarScrimAlpha by animateFloatAsState(
+            targetValue = if (state.statusBarScrim) 1f else 0f,
+            animationSpec = tween(if (state.statusBarScrim) 90 else 75),
+            label = "statusBarScrim",
+        )
+        if (statusBarScrimAlpha > 0f) {
             Box(
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .hazeBlur(
-                        input = HazeInput.Backdrop(hazeState),
-                        style = HazeBlurStyle {
-                            blurEnabled(isAtLeastApiLevel(33))
-                            blurRadius(4.dp)
-                        }
-                    )
+                    .graphicsLayer { alpha = statusBarScrimAlpha }
                     .background(
                         MaterialTheme.colorScheme.surfaceContainer.copy(alpha = MaterialTheme.transparency.background),
                     )
                     .statusBarsPadding()
             )
         }
-        AnimatedVisibility(
-            state.navBarScrim,
-            enter = fadeIn(tween(90)),
-            exit = fadeOut(tween(75)),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-        ) {
+        val navBarScrimAlpha by animateFloatAsState(
+            targetValue = if (state.navBarScrim) 1f else 0f,
+            animationSpec = tween(if (state.navBarScrim) 90 else 75),
+            label = "navBarScrim",
+        )
+        if (navBarScrimAlpha > 0f) {
             Box(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .hazeBlur(
-                        input = HazeInput.Backdrop(hazeState),
-                        style = HazeBlurStyle {
-                            blurRadius(4.dp)
-                        }
-                    )
+                    .graphicsLayer { alpha = navBarScrimAlpha }
                     .background(
                         MaterialTheme.colorScheme.surfaceContainer.copy(alpha = MaterialTheme.transparency.background)
                     )

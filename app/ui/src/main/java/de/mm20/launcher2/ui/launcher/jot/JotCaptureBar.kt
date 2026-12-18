@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
 
 /**
  * The board's one input, anchored at the bottom edge of the board, directly above the dock and
@@ -307,6 +308,7 @@ internal fun JotCaptureBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .consumeHorizontalScrolling()
                     .horizontalScroll(scroll)
                     .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
