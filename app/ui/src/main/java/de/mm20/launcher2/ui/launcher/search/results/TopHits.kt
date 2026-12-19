@@ -1,6 +1,7 @@
 package de.mm20.launcher2.ui.launcher.search.results
 
 import android.content.Intent
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
@@ -29,15 +30,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.core.net.toUri
+import de.mm20.launcher2.icons.StaticIconLayer
+import de.mm20.launcher2.icons.StaticLauncherIcon
 import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.search.AppShortcut
 import de.mm20.launcher2.search.Application
@@ -59,6 +65,7 @@ import de.mm20.launcher2.ui.launcher.search.common.SearchableItemVM
 import de.mm20.launcher2.ui.launcher.search.common.ShowAllButton
 import de.mm20.launcher2.ui.launcher.search.common.list.ListItem
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactWhatsAppChatButton
+import de.mm20.launcher2.ui.launcher.search.files.FileDragAndDrop
 import de.mm20.launcher2.ui.launcher.search.jots.JotRow
 import de.mm20.launcher2.ui.launcher.search.jots.SaveJotRow
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
@@ -247,6 +254,8 @@ private fun CompactSearchableRow(
     conversation: AppShortcut? = null,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
     val itemVM: SearchableItemVM = listItemViewModel(key = "top-compact-${item.key}")
     val iconPx = HitIconSize.toPixels().toInt()
     LaunchedEffect(item, iconPx) {
@@ -257,6 +266,18 @@ private fun CompactSearchableRow(
 
     val title = item.labelOverride ?: item.label
     val subtitle = remember(item.key, context) { compactSubtitle(context, item) }
+    val rowLongClick: () -> Unit = if (item is File && FileDragAndDrop.canDragLocalFile(item.path, item.isDirectory)) {
+        {
+            val bmp = ((icon as? StaticLauncherIcon)?.foregroundLayer as? StaticIconLayer)
+                ?.icon?.let { (it as? BitmapDrawable)?.bitmap }
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (!FileDragAndDrop.startDrag(view, item, bmp)) {
+                onLongClick()
+            }
+        }
+    } else {
+        onLongClick
+    }
 
     HitRow(
         title = title,
@@ -272,7 +293,7 @@ private fun CompactSearchableRow(
                 onExpand()
             }
         },
-        onLongClick = onLongClick,
+        onLongClick = rowLongClick,
         leading = {
             when (item) {
                 is Article -> RowIcon(R.drawable.wikipedia)

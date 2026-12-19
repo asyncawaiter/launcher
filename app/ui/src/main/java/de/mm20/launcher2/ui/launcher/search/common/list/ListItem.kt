@@ -18,9 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
@@ -38,6 +41,7 @@ import de.mm20.launcher2.ui.launcher.search.apps.AppItem
 import de.mm20.launcher2.ui.launcher.search.calendar.CalendarItem
 import de.mm20.launcher2.ui.launcher.search.common.SearchableItemVM
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactItem
+import de.mm20.launcher2.ui.launcher.search.files.FileDragAndDrop
 import de.mm20.launcher2.ui.launcher.search.files.FileItem
 import de.mm20.launcher2.ui.launcher.search.listItemViewModel
 import de.mm20.launcher2.ui.launcher.search.location.LocationItem
@@ -121,6 +125,8 @@ fun ListItem(
                 }
 
                 is File -> {
+                    val view = LocalView.current
+                    val haptics = LocalHapticFeedback.current
                     FileItem(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -131,7 +137,16 @@ fun ListItem(
                                         onShowDetails(true)
                                     }
                                 },
-                                onLongClick = { onShowDetails(true) }
+                                onLongClick = {
+                                    if (FileDragAndDrop.canDragLocalFile(item.path, item.isDirectory)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (!FileDragAndDrop.startDrag(view, item)) {
+                                            onShowDetails(true)
+                                        }
+                                    } else {
+                                        onShowDetails(true)
+                                    }
+                                }
                             ),
                         file = item,
                         showDetails = showDetails,

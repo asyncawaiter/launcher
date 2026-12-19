@@ -1333,6 +1333,7 @@
     <string name="search_file_copy">Copy %1$s</string>
     <string name="search_file_copied">Copied</string>
     <string name="search_file_copy_failed">Couldn\'t copy this file</string>
+    <string name="search_file_drag">Drag to another app</string>
     <string name="search_section_recent_calls">Recent calls</string>
     <string name="search_call_incoming">Incoming</string>
     <string name="search_call_outgoing">Outgoing</string>

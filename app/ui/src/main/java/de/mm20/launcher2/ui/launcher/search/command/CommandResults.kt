@@ -10,10 +10,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -63,6 +67,7 @@ import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
 import de.mm20.launcher2.ui.launcher.search.deck.SearchGlassCard
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.files.CopyGlyph
+import de.mm20.launcher2.ui.launcher.search.files.FileDragAndDrop
 import de.mm20.launcher2.ui.launcher.search.files.rememberCopyFlash
 import de.mm20.launcher2.ui.launcher.search.files.typeIcon
 import de.mm20.launcher2.ui.component.ShapedLauncherIcon
@@ -574,18 +579,31 @@ fun LazyListScope.RecentFilesCard(
     }
 }
 
-/** One recent file: open on tap, with copy and share on the row. */
+/** One recent file: open on tap, long-press to drag across apps, with copy and share on the row. */
 @Composable
 private fun RecentFileRow(file: RecentMediaItem) {
     val context = LocalContext.current
+    val view = LocalView.current
     val haptics = LocalHapticFeedback.current
     val flash = rememberCopyFlash(file.id)
     val copyLabel = stringResource(R.string.search_file_copy, file.name)
     val copiedLabel = stringResource(R.string.search_file_copied)
+    val dragLabel = stringResource(R.string.search_file_drag)
+    var previewBitmap by remember(file.id) { mutableStateOf<Bitmap?>(null) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { file.open(context) }
+            .combinedClickable(
+                onClickLabel = file.name,
+                onLongClickLabel = dragLabel,
+                onClick = { file.open(context) },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (!FileDragAndDrop.startDrag(view, file, previewBitmap)) {
+                        file.share(context)
+                    }
+                },
+            )
             .padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -597,6 +615,9 @@ private fun RecentFileRow(file: RecentMediaItem) {
                     .size(40.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                onSuccess = { state ->
+                    previewBitmap = (state.result.drawable as? BitmapDrawable)?.bitmap
+                },
             )
         } else {
             Box(

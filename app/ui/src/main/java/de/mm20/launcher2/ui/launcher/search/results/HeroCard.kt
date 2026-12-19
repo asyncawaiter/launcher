@@ -1,6 +1,8 @@
 package de.mm20.launcher2.ui.launcher.search.results
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
@@ -33,7 +35,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +48,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -82,6 +87,7 @@ import de.mm20.launcher2.ui.launcher.search.contacts.openWhatsAppChat
 import de.mm20.launcher2.ui.launcher.search.deck.SearchGlassCard
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.files.FileClipboard
+import de.mm20.launcher2.ui.launcher.search.files.FileDragAndDrop
 import de.mm20.launcher2.ui.launcher.search.files.rememberCopyFlash
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.listItemViewModel
@@ -448,6 +454,7 @@ private fun FileHero(
     onDetails: () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val haptics = LocalHapticFeedback.current
     val colors = deckColors()
     val itemVM: SearchableItemVM = listItemViewModel(key = "hero-${file.key}")
@@ -456,13 +463,23 @@ private fun FileHero(
     val open = { viewModel.launch(context, SearchHit.Item(file, ResultKind.File)) }
     val subtitle = remember(file.key) { fileSubtitle(context, file) }
     val showsPicture = path != null && (file.mimeType.startsWith("image/") || file.mimeType.startsWith("video/"))
+    var previewBitmap by remember(file.key) { mutableStateOf<Bitmap?>(null) }
 
     HeroFrame(
         title = matchedTitle(name, ResultKind.File, colors.content),
         subtitle = subtitle,
         highlight = highlight,
         onClick = open,
-        onLongClick = onDetails,
+        onLongClick = {
+            if (FileDragAndDrop.canDragLocalFile(path, file.isDirectory)) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (!FileDragAndDrop.startDrag(view, file, previewBitmap)) {
+                    onDetails()
+                }
+            } else {
+                onDetails()
+            }
+        },
         leading = {
             if (showsPicture) {
                 AsyncImage(
@@ -473,6 +490,9 @@ private fun FileHero(
                         .clip(HeroIconShape)
                         .background(colors.tile),
                     contentScale = ContentScale.Crop,
+                    onSuccess = { state ->
+                        previewBitmap = (state.result.drawable as? BitmapDrawable)?.bitmap
+                    },
                 )
             } else {
                 HeroIcon(file, itemVM)

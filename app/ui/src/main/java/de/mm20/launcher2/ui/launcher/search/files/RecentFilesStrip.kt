@@ -1,6 +1,8 @@
 package de.mm20.launcher2.ui.launcher.search.files
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,6 +49,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -229,9 +232,11 @@ private fun RecentImageTile(
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val haptics = LocalHapticFeedback.current
-    val share = stringResource(R.string.menu_share)
+    val dragLabel = stringResource(R.string.search_file_drag)
     val flash = rememberCopyFlash(file.id)
+    var previewBitmap by remember(file.id) { mutableStateOf<Bitmap?>(null) }
 
     Box(modifier = Modifier.size(tile)) {
         Box(
@@ -243,10 +248,12 @@ private fun RecentImageTile(
                 .combinedClickable(
                     role = Role.Button,
                     onClickLabel = file.name,
-                    onLongClickLabel = share,
+                    onLongClickLabel = dragLabel,
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        file.share(context)
+                        if (!FileDragAndDrop.startDrag(view, file, previewBitmap)) {
+                            file.share(context)
+                        }
                     },
                     onClick = { file.open(context) },
                 ),
@@ -256,6 +263,9 @@ private fun RecentImageTile(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+                onSuccess = { state ->
+                    previewBitmap = (state.result.drawable as? BitmapDrawable)?.bitmap
+                },
             )
         }
         // Placed diagonally opposite Copy (TopStart vs BottomEnd) so you never hit Delete by mistake.
@@ -293,8 +303,10 @@ private fun RecentFileTile(
     colors: DeckColors,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val haptics = LocalHapticFeedback.current
     val shareLabel = stringResource(R.string.menu_share)
+    val dragLabel = stringResource(R.string.search_file_drag)
     val stem = remember(file.name) { file.name.substringBeforeLast('.').ifBlank { file.name } }
     val ext = remember(file.name) { file.name.substringAfterLast('.', "").uppercase().take(6) }
     val meta = remember(ext, file.sizeBytes) {
@@ -312,10 +324,12 @@ private fun RecentFileTile(
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = file.name,
-                onLongClickLabel = shareLabel,
+                onLongClickLabel = dragLabel,
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    file.share(context)
+                    if (!FileDragAndDrop.startDrag(view, file)) {
+                        file.share(context)
+                    }
                 },
                 onClick = { file.open(context) },
             )
