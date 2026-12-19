@@ -620,7 +620,7 @@ private fun RecentFileRow(file: RecentMediaItem) {
                 text = file.name,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
@@ -631,28 +631,31 @@ private fun RecentFileRow(file: RecentMediaItem) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        // One tap puts the file itself on the clipboard; the icon ticks to say so.
-        IconButton(
-            onClick = {
-                if (file.copy(context)) {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    flash.show()
-                } else {
-                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                }
-            },
-            modifier = Modifier.size(44.dp),
-        ) {
-            CopyGlyph(
-                copied = flash.copied,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                copiedTint = deckColors().live,
-                size = 18.dp,
-                modifier = Modifier.semantics {
-                    contentDescription = copyLabel
-                    if (flash.copied) stateDescription = copiedLabel
+        // Images copy straight to the clipboard for pasting into chats; binary files (PDFs,
+        // archives, etc.) cannot be pasted from the clipboard on Android, so Share is the action.
+        if (file.isImage) {
+            IconButton(
+                onClick = {
+                    if (file.copy(context)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        flash.show()
+                    } else {
+                        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                    }
                 },
-            )
+                modifier = Modifier.size(44.dp),
+            ) {
+                CopyGlyph(
+                    copied = flash.copied,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    copiedTint = deckColors().live,
+                    size = 18.dp,
+                    modifier = Modifier.semantics {
+                        contentDescription = copyLabel
+                        if (flash.copied) stateDescription = copiedLabel
+                    },
+                )
+            }
         }
         IconButton(onClick = { file.share(context) }, modifier = Modifier.size(44.dp)) {
             Icon(

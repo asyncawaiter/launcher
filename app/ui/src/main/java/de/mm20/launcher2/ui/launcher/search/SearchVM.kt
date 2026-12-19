@@ -818,7 +818,7 @@ class SearchVM : ViewModel(), KoinComponent {
         results.locations?.forEach { add(SearchHit.Item(it, ResultKind.Web)) }
         inputs.jots.forEach { add(SearchHit.Jot(it)) }
         NotificationAlertEngine.filterItems(inputs.alerts, inputs.query).forEach { add(SearchHit.Alert(it)) }
-        SystemSettingsIndex.available(context).forEach { add(SearchHit.Setting(it)) }
+        SystemSettingsIndex.matching(context, inputs.query).forEach { add(SearchHit.Setting(it)) }
         AppSettingsVerbs.match(inputs.query, installedApps).forEachIndexed { rank, match ->
             add(SearchHit.Setting(SystemSettingsIndex.appEntry(match, rank)))
         }

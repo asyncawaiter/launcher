@@ -786,9 +786,11 @@ data class RecentMediaItem(
     }
 
     fun share(context: Context) {
+        val shareUri = FileClipboard.shareableUri(context, filePath, contentUri)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType.ifBlank { "*/*" }
-            putExtra(Intent.EXTRA_STREAM, contentUri)
+            putExtra(Intent.EXTRA_STREAM, shareUri)
+            clipData = ClipData.newRawUri(name, shareUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, name).apply {

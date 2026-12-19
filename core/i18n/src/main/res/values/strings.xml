@@ -1231,6 +1231,7 @@
     <string name="google_bar_search_hint">Search Google</string>
     <string name="google_bar_gemini_voice">Gemini Voice mode</string>
     <string name="google_bar_lens">Google Lens</string>
+    <string name="google_bar_song_search">Song search</string>
     <string name="google_bar_app_unavailable">Google app is not available on this device</string>
     <string name="preference_home_google_bar">Persistent Google search bar</string>
     <string name="preference_home_google_bar_summary">Show a sleek Google Search, Gemini Voice, and Lens bar at the bottom of the home screen</string>

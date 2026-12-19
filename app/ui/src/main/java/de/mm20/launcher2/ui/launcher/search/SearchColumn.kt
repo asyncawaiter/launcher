@@ -60,6 +60,7 @@ import de.mm20.launcher2.ui.launcher.search.command.AlertSource
 import de.mm20.launcher2.ui.launcher.search.command.DateMathResultCard
 import de.mm20.launcher2.ui.launcher.search.command.QuickContactsCard
 import de.mm20.launcher2.ui.launcher.search.command.RecentFilesCard
+import de.mm20.launcher2.ui.launcher.search.command.SystemSettingsIndex
 import de.mm20.launcher2.ui.launcher.search.command.TimezoneResultCard
 import de.mm20.launcher2.ui.launcher.search.command.TopAppInlineShortcuts
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactResults
@@ -794,15 +795,22 @@ private fun SearchPanes(
                             bodyLines = if (isAll) 1 else 2,
                         )
 
-                        ResultKind.Setting -> SettingResults(
-                            settings = settings,
-                            enterId = enterId,
-                            reverse = reverse,
-                            viewModel = viewModel,
-                            limit = if (isAll && expandedCategory != SearchCategory.Settings) RowsInAll else Int.MAX_VALUE,
-                            onShowAll = { viewModel.expandCategory(SearchCategory.Settings) },
-                            onInspect = inspect,
-                        )
+                        ResultKind.Setting -> {
+                            val displayedSettings = if (!isAll && query.isNotBlank()) {
+                                settings + SystemSettingsIndex.nativeSearchEntry(query.trim())
+                            } else {
+                                settings
+                            }
+                            SettingResults(
+                                settings = displayedSettings,
+                                enterId = enterId,
+                                reverse = reverse,
+                                viewModel = viewModel,
+                                limit = if (isAll && expandedCategory != SearchCategory.Settings) RowsInAll else Int.MAX_VALUE,
+                                onShowAll = { viewModel.expandCategory(SearchCategory.Settings) },
+                                onInspect = inspect,
+                            )
+                        }
 
                         // Places, articles and websites share one card in All, one row each. The Web
                         // lens gives each its own card with the summary, map or preview.

@@ -43,6 +43,12 @@ object LocalFileIndex {
     @Volatile
     private var job: Job? = null
 
+    /** Drops a deleted/trashed item immediately so the UI updates without waiting for a rescan. */
+    fun remove(id: Long) {
+        _files.value = _files.value.filterNot { it.id == id }
+        loadedAt = 0L
+    }
+
     /** Reads the media store again unless what is held is fresh. Returns at once. */
     fun refresh(context: Context, force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()

@@ -403,8 +403,11 @@ object SearchRanker {
         var band = labelBand
         var base = labelBand.base
 
+        // Settings aliases/summaries must match at a word boundary so "scale" does not pull up
+        // "VPN" via "tailscale". Labels keep the full policy.
+        val keywordPolicy = if (candidate.kind == ResultKind.Setting) policy.withoutSubstring() else policy
         for (keyword in candidate.keywords) {
-            val keywordBand = TextMatcher.match(q, Folded.of(keyword), policy)?.band ?: continue
+            val keywordBand = TextMatcher.match(q, Folded.of(keyword), keywordPolicy)?.band ?: continue
             val keywordBase = keywordBand.base * KeywordFactor
             if (keywordBase > base) {
                 base = keywordBase

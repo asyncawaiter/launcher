@@ -56,9 +56,9 @@ import de.mm20.launcher2.ui.launcher.search.command.dispatchQueryToTarget
 import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.launcher.search.lens.hintRes
 import de.mm20.launcher2.ui.launcher.search.lens.iconRes
-import de.mm20.launcher2.ui.launcher.widgets.clock.launchGeminiApp
-import de.mm20.launcher2.ui.launcher.widgets.clock.launchGeminiVoiceMode
 import de.mm20.launcher2.ui.launcher.widgets.clock.launchGoogleLens
+import de.mm20.launcher2.ui.launcher.widgets.clock.launchGoogleSongSearch
+import de.mm20.launcher2.ui.launcher.widgets.clock.launchShazam
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 
@@ -232,8 +232,8 @@ fun SearchBottomDeck(
             ) {
                 lenses()
                 launchKeys()
-                val geminiDesc = stringResource(R.string.google_bar_gemini_voice)
                 val lensDesc = stringResource(R.string.google_bar_lens)
+                val songDesc = stringResource(R.string.google_bar_song_search)
 
                 if (isUnfolded) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -258,18 +258,18 @@ fun SearchBottomDeck(
                             )
                             if (reply == null) {
                                 DeckAssistButton(
-                                    icon = R.drawable.ic_gemini_voice_20dp,
-                                    contentDescription = geminiDesc,
-                                    label = "Live",
-                                    signal = true,
+                                    icon = R.drawable.music_note_24px,
+                                    contentDescription = songDesc,
+                                    label = "Song",
+                                    signal = false,
                                     colors = colors,
                                     onClick = {
                                         tick()
-                                        launchGeminiVoiceMode(context)
+                                        launchGoogleSongSearch(context)
                                     },
                                     onLongClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        launchGeminiApp(context)
+                                        launchShazam(context)
                                     },
                                 )
                                 DeckAssistButton(
@@ -306,17 +306,17 @@ fun SearchBottomDeck(
                         )
                         if (reply == null) {
                             DeckAssistButton(
-                                icon = R.drawable.ic_gemini_voice_20dp,
-                                contentDescription = geminiDesc,
-                                signal = true,
+                                icon = R.drawable.music_note_24px,
+                                contentDescription = songDesc,
+                                signal = false,
                                 colors = colors,
                                 onClick = {
                                     tick()
-                                    launchGeminiVoiceMode(context)
+                                    launchGoogleSongSearch(context)
                                 },
                                 onLongClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    launchGeminiApp(context)
+                                    launchShazam(context)
                                 },
                             )
                             DeckAssistButton(

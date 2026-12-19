@@ -1,5 +1,11 @@
 package de.mm20.launcher2.ui.launcher.search.files
 
+import android.app.Activity
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -13,10 +19,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -26,7 +36,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +68,7 @@ import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
 import de.mm20.launcher2.ui.launcher.search.deck.SearchGlassCard
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.modifier.consumeHorizontalScrolling
+import de.mm20.launcher2.ui.utils.formatFileSize
 
 private val ThumbShape = RoundedCornerShape(14.dp)
 private val ThumbGap = 10.dp
@@ -63,15 +76,20 @@ private val ThumbGap = 10.dp
 /** The rim that stays crisp on any picture, light or dark. */
 private val PhotoRim = Color.White.copy(alpha = 0.14f)
 
-private val NameStyle = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
-private val TypeStyle = TextStyle(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
+private val FileCardNameStyle = TextStyle(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val FileCardMetaStyle = TextStyle(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
+
+private val FileCardWidthCover = 196.dp
+private val FileCardWidthUnfolded = 232.dp
+private val FileCardHeightCover = 64.dp
+private val FileCardHeightUnfolded = 72.dp
 
 /** How many files each recent section (Screenshots / Images / Files) offers in the strip. */
 const val RecentStripPerSection = 8
 
 /** The side of one thumbnail on the cover screen, and on the unfolded one. */
-internal val RecentTileCover = 64.dp
-internal val RecentTileUnfolded = 84.dp
+internal val RecentTileCover = 84.dp
+internal val RecentTileUnfolded = 104.dp
 
 internal data class RecentMediaBuckets<T>(
     val screenshots: List<T>,
@@ -133,7 +151,54 @@ internal fun RecentFilesStrip(
     tile: Dp = RecentTileCover,
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val colors = deckColors()
+
+    var pendingDelete by remember { mutableStateOf<RecentMediaItem?>(null) }
+    val trashLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val item = pendingDelete
+        pendingDelete = null
+        if (result.resultCode == Activity.RESULT_OK && item != null) {
+            LocalFileIndex.remove(item.id)
+            LocalFileIndex.refresh(context, force = true)
+        }
+    }
+
+    val requestDelete: (RecentMediaItem) -> Unit = { item ->
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        var launched = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val pending = MediaStore.createTrashRequest(
+                    context.contentResolver,
+                    listOf(item.contentUri),
+                    true,
+                )
+                pendingDelete = item
+                trashLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+                launched = true
+            } catch (_: Exception) {
+                pendingDelete = null
+            }
+        }
+        if (!launched) {
+            val removed = runCatching {
+                context.contentResolver.delete(item.contentUri, null, null) > 0 ||
+                    item.filePath?.let { java.io.File(it).delete() } == true
+            }.getOrDefault(false)
+            if (removed) {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                LocalFileIndex.remove(item.id)
+                LocalFileIndex.refresh(context, force = true)
+            } else {
+                haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            }
+        }
+    }
+
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
@@ -142,16 +207,26 @@ internal fun RecentFilesStrip(
         horizontalArrangement = Arrangement.spacedBy(ThumbGap),
     ) {
         items(files, key = { it.id }) { file ->
-            RecentTile(file = file, tile = tile, colors = colors)
+            if (file.isImage) {
+                RecentImageTile(
+                    file = file,
+                    tile = tile,
+                    colors = colors,
+                    onDelete = { requestDelete(file) },
+                )
+            } else {
+                RecentFileTile(file = file, compact = tile <= RecentTileCover, colors = colors)
+            }
         }
     }
 }
 
 @Composable
-private fun RecentTile(
+private fun RecentImageTile(
     file: RecentMediaItem,
     tile: Dp,
     colors: DeckColors,
+    onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -164,7 +239,7 @@ private fun RecentTile(
                 .fillMaxSize()
                 .clip(ThumbShape)
                 .background(colors.tile)
-                .border(BorderStroke(0.5.dp, if (file.isImage) PhotoRim else colors.tileBorder), ThumbShape)
+                .border(BorderStroke(0.5.dp, PhotoRim), ThumbShape)
                 .combinedClickable(
                     role = Role.Button,
                     onClickLabel = file.name,
@@ -176,53 +251,23 @@ private fun RecentTile(
                     onClick = { file.open(context) },
                 ),
         ) {
-            if (file.isImage) {
-                AsyncImage(
-                    model = file.contentUri,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                val tight = tile < 72.dp
-                // Its type, its name and its extension, stacked from the top corner and clear of
-                // the copy badge in the bottom one.
-                Column(
-                    modifier = Modifier.padding(
-                        start = if (tight) 8.dp else 10.dp,
-                        top = if (tight) 8.dp else 10.dp,
-                        end = if (tight) 6.dp else 8.dp,
-                    ),
-                ) {
-                    Icon(
-                        painter = painterResource(file.typeIcon),
-                        contentDescription = null,
-                        modifier = Modifier.size(if (tight) 18.dp else 20.dp),
-                        tint = colors.content,
-                    )
-                    Text(
-                        text = file.name.substringBeforeLast('.'),
-                        modifier = Modifier.padding(top = if (tight) 4.dp else 6.dp),
-                        style = NameStyle,
-                        color = colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = file.name.substringAfterLast('.', "").uppercase().take(5),
-                        modifier = Modifier.padding(top = 1.dp),
-                        style = TypeStyle,
-                        color = colors.contentFaint,
-                        maxLines = 1,
-                    )
-                }
-            }
+            AsyncImage(
+                model = file.contentUri,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
         }
+        // Placed diagonally opposite Copy (TopStart vs BottomEnd) so you never hit Delete by mistake.
+        DeleteBadge(
+            modifier = Modifier.align(Alignment.TopStart),
+            onDelete = onDelete,
+        )
         CopyBadge(
             name = file.name,
             copied = flash.copied,
             colors = colors,
-            touchSize = if (tile < 72.dp) 32.dp else 36.dp,
+            touchSize = 36.dp,
             modifier = Modifier.align(Alignment.BottomEnd),
             onCopy = {
                 if (file.copy(context)) {
@@ -236,11 +281,147 @@ private fun RecentTile(
     }
 }
 
+/**
+ * Wide readable card for non-image files (PDFs, docs, archives, APKs): shows the filename across
+ * two lines so it is readable at a glance, with a one-tap Share action (since Android keyboards
+ * and chat apps like WhatsApp only paste images/text from the clipboard, not binary files).
+ */
+@Composable
+private fun RecentFileTile(
+    file: RecentMediaItem,
+    compact: Boolean,
+    colors: DeckColors,
+) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val shareLabel = stringResource(R.string.menu_share)
+    val stem = remember(file.name) { file.name.substringBeforeLast('.').ifBlank { file.name } }
+    val ext = remember(file.name) { file.name.substringAfterLast('.', "").uppercase().take(6) }
+    val meta = remember(ext, file.sizeBytes) {
+        val size = if (file.sizeBytes > 0L) formatFileSize(context, file.sizeBytes) else ""
+        listOf(ext, size).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
+    Row(
+        modifier = Modifier
+            .width(if (compact) FileCardWidthCover else FileCardWidthUnfolded)
+            .height(if (compact) FileCardHeightCover else FileCardHeightUnfolded)
+            .clip(ThumbShape)
+            .background(colors.tile)
+            .border(BorderStroke(0.5.dp, colors.tileBorder), ThumbShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = file.name,
+                onLongClickLabel = shareLabel,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    file.share(context)
+                },
+                onClick = { file.open(context) },
+            )
+            .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(file.typeIcon),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = colors.contentMuted,
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stem,
+                style = FileCardNameStyle,
+                color = colors.content,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (meta.isNotEmpty()) {
+                Text(
+                    text = meta,
+                    modifier = Modifier.padding(top = 2.dp),
+                    style = FileCardMetaStyle,
+                    color = colors.contentFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = shareLabel,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        file.share(context)
+                    },
+                )
+                .semantics { contentDescription = shareLabel },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.share_20px),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = colors.contentMuted,
+            )
+        }
+    }
+}
+
 private val BadgeShape = RoundedCornerShape(8.dp)
 
 /** Smoked glass dark enough to read on a white screenshot, thin enough not to hide the picture. */
 private val BadgeGlass = Color(0xA60B0D12)
 private val BadgeRim = Color.White.copy(alpha = 0.24f)
+private val DeleteTint = Color(0xFFF87171)
+
+/**
+ * Trash button tucked into the top-start corner of an image/screenshot tile, diagonally opposite
+ * [CopyBadge] so a thumb reaching for Copy never triggers Delete. Invokes Android's native Trash
+ * confirmation dialog on API 30+ (30-day Recycle Bin safety net).
+ */
+@Composable
+private fun DeleteBadge(
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = stringResource(R.string.menu_delete)
+    Box(
+        modifier = modifier
+            .size(34.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = description,
+                onClick = onDelete,
+            )
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.TopStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(6.dp)
+                .size(24.dp)
+                .clip(BadgeShape)
+                .background(BadgeGlass)
+                .border(BorderStroke(0.5.dp, BadgeRim), BadgeShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.delete_24px),
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = DeleteTint,
+            )
+        }
+    }
+}
 
 /**
  * The one-tap copy button in the corner of a tile: a slim badge of smoked glass tucked into the

@@ -50,6 +50,7 @@ import de.mm20.launcher2.ui.theme.transparency.transparency
 
 private const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
 private const val GEMINI_APP_PACKAGE = "com.google.android.apps.bard"
+private const val SHAZAM_APP_PACKAGE = "com.shazam.android"
 
 /**
  * Tasteful persistent home-screen search pill combining:
@@ -283,6 +284,34 @@ internal fun launchGoogleLens(context: Context) {
             .setPackage(GOOGLE_APP_PACKAGE),
         Intent(Intent.ACTION_VIEW, Uri.parse("https://search.google/ways-to-search/lens/try"))
             .addCategory(Intent.CATEGORY_BROWSABLE),
+    )
+    if (!tryLaunchFirst(context, candidates)) {
+        Toast.makeText(context, R.string.google_bar_app_unavailable, Toast.LENGTH_SHORT).show()
+    }
+}
+
+internal fun launchGoogleSongSearch(context: Context) {
+    val candidates = listOf(
+        Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH")
+            .setPackage(GOOGLE_APP_PACKAGE),
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/songsearch"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(GOOGLE_APP_PACKAGE),
+        Intent("com.shazam.android.intent.actions.START_TAGGING")
+            .setPackage(SHAZAM_APP_PACKAGE),
+    )
+    if (!tryLaunchFirst(context, candidates)) {
+        Toast.makeText(context, R.string.google_bar_app_unavailable, Toast.LENGTH_SHORT).show()
+    }
+}
+
+internal fun launchShazam(context: Context) {
+    val candidates = listOfNotNull(
+        Intent("com.shazam.android.intent.actions.START_TAGGING")
+            .setPackage(SHAZAM_APP_PACKAGE),
+        context.packageManager.getLaunchIntentForPackage(SHAZAM_APP_PACKAGE),
+        Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH")
+            .setPackage(GOOGLE_APP_PACKAGE),
     )
     if (!tryLaunchFirst(context, candidates)) {
         Toast.makeText(context, R.string.google_bar_app_unavailable, Toast.LENGTH_SHORT).show()

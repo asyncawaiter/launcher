@@ -1,5 +1,6 @@
 package de.mm20.launcher2.ui.launcher.search.command
 
+import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -40,6 +41,7 @@ data class SystemSettingEntry(
     val within: String? = null,
     val toggle: SystemToggle? = null,
     val packageName: String? = null,
+    val searchQuery: String? = null,
 ) {
     /** Opens the screen. Returns false if the device has nothing to open for it. */
     fun launch(context: Context): Boolean {
@@ -79,6 +81,10 @@ data class SystemSettingEntry(
                 if (action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) {
                     data = Uri.fromParts("package", packageName, null)
                 }
+            }
+            if (searchQuery != null) {
+                putExtra("query", searchQuery)
+                putExtra(SearchManager.QUERY, searchQuery)
             }
             return this
         }
@@ -447,13 +453,35 @@ object SystemSettingsIndex {
             iconRes = R.drawable.terminal_24px,
         ),
         SystemSettingEntry(
-            id = "animation_scale",
-            title = "Animation Scale",
+            id = "window_animation_scale",
+            title = "Window Animation Scale",
             category = "Developer",
-            subtitle = "Window & transition animation speed (0.5x)",
-            aliases = listOf("animation", "animation scale", "transition scale", "0.5x", "faster"),
+            subtitle = "Window transition animation speed",
+            aliases = listOf("window animation", "animation scale", "scale", "0.5x", "faster"),
             actions = listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
             highlightKey = "window_animation_scale",
+            within = "Developer options",
+            iconRes = R.drawable.terminal_24px,
+        ),
+        SystemSettingEntry(
+            id = "transition_animation_scale",
+            title = "Transition Animation Scale",
+            category = "Developer",
+            subtitle = "Activity transition animation speed",
+            aliases = listOf("transition animation", "transition scale", "animation scale", "scale", "0.5x"),
+            actions = listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            highlightKey = "transition_animation_scale",
+            within = "Developer options",
+            iconRes = R.drawable.terminal_24px,
+        ),
+        SystemSettingEntry(
+            id = "animator_duration_scale",
+            title = "Animator Duration Scale",
+            category = "Developer",
+            subtitle = "UI animator speed across apps",
+            aliases = listOf("animator duration", "animator scale", "animation scale", "scale", "0.5x"),
+            actions = listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            highlightKey = "animator_duration_scale_pref_key",
             within = "Developer options",
             iconRes = R.drawable.terminal_24px,
         ),
@@ -850,6 +878,9 @@ object SystemSettingsIndex {
     private var available: List<SystemSettingEntry>? = null
 
     @Volatile
+    private var indexedBlobs: List<Pair<SystemSettingEntry, String>>? = null
+
+    @Volatile
     private var discovered: List<SystemSettingEntry>? = null
 
     /**
@@ -857,8 +888,8 @@ object SystemSettingsIndex {
      * Settings screens does not change while the launcher is running.
      */
     fun resolve(context: Context, entry: SystemSettingEntry): SettingResolution {
-        // Pages of an app's settings are built per query, so remembering them would only leak.
-        if (entry.packageName != null) return resolveNow(context, entry)
+        // Dynamic per-query entries (per-app settings, native search) are not cached.
+        if (entry.packageName != null || entry.searchQuery != null) return resolveNow(context, entry)
         return resolutions.getOrPut(entry.id) { resolveNow(context, entry) }
     }
 
@@ -881,12 +912,73 @@ object SystemSettingsIndex {
             resolve(appContext, entry).intent != null ||
                     (toggle != null && SystemToggleEngine.status(appContext, toggle) != ToggleStatus.Unavailable)
         }
-        return (known + discovered.orEmpty()).also { available = it }
+        return (known + discovered.orEmpty()).also {
+            available = it
+            indexedBlobs = null
+        }
     }
 
     /**
-     * Adds every screen the Settings app exports that is not already listed. Looks once, off the
-     * main thread. Returns true if anything was added.
+     * Fast pre-filter over [available] so searching 1,500+ discovered settings stays sub-millisecond
+     * on every keystroke before [de.mm20.launcher2.ui.launcher.search.rank.SearchRanker] runs full
+     * precision scoring and typo matching.
+     */
+    fun matching(context: Context, query: String): List<SystemSettingEntry> {
+        val all = available(context)
+        val trimmed = query.trim().lowercase()
+        if (trimmed.isEmpty()) return all
+        val blobs = indexedBlobs ?: all.map { entry ->
+            entry to buildSearchBlob(entry)
+        }.also { indexedBlobs = it }
+        return filterCandidates(blobs, trimmed)
+    }
+
+    internal fun buildSearchBlob(entry: SystemSettingEntry): String = buildString {
+        append(entry.title.lowercase())
+        append(' ')
+        append(entry.category.lowercase())
+        if (entry.aliases.isNotEmpty()) {
+            for (alias in entry.aliases) {
+                append(' ')
+                append(alias.lowercase())
+            }
+        }
+    }
+
+    /**
+     * Keeps every setting whose [blob] contains all query tokens, OR (for queries of 5+ chars where
+     * typo matching is enabled) contains a 3-char prefix/middle/suffix probe so 1–2 edit typos still
+     * reach the ranker.
+     */
+    internal fun filterCandidates(
+        blobs: List<Pair<SystemSettingEntry, String>>,
+        lowerQuery: String,
+    ): List<SystemSettingEntry> {
+        val tokens = lowerQuery.split(' ').filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return blobs.map { it.first }
+        val allowTypoProbes = tokens.size == 1 && tokens[0].length >= 5
+        val probeHead = if (allowTypoProbes) tokens[0].substring(0, 3) else ""
+        val probeTail = if (allowTypoProbes) tokens[0].substring(tokens[0].length - 3) else ""
+
+        val out = ArrayList<SystemSettingEntry>(32)
+        for ((entry, blob) in blobs) {
+            var matchAll = true
+            for (token in tokens) {
+                if (!blob.contains(token)) {
+                    matchAll = false
+                    break
+                }
+            }
+            if (matchAll || (allowTypoProbes && (blob.contains(probeHead) || blob.contains(probeTail)))) {
+                out += entry
+            }
+        }
+        return out
+    }
+
+    /**
+     * Adds every screen and preference row the Settings app exports that is not already listed.
+     * Looks once, off the main thread. Returns true if anything was added.
      */
     suspend fun discover(context: Context): Boolean {
         if (discovered != null) return false
@@ -895,8 +987,25 @@ object SystemSettingsIndex {
         }
         discovered = found
         available = null
+        indexedBlobs = null
         return found.isNotEmpty()
     }
+
+    /** Fallback jump into Samsung/Android's native Settings search, pre-filled with [query]. */
+    fun nativeSearchEntry(query: String): SystemSettingEntry = SystemSettingEntry(
+        id = "settings:native-search",
+        title = "Search \"$query\" in Settings",
+        category = "System",
+        subtitle = "Open Android Settings search",
+        aliases = emptyList(),
+        actions = listOf(
+            "android.settings.APP_SEARCH_SETTINGS",
+            "com.android.settings.action.SETTINGS_SEARCH",
+            Settings.ACTION_SETTINGS,
+        ),
+        iconRes = R.drawable.settings_24px,
+        searchQuery = query.trim(),
+    )
 
     /** The page of an app's settings that [match] asks for. */
     fun appEntry(match: AppVerbMatch, rank: Int): SystemSettingEntry {

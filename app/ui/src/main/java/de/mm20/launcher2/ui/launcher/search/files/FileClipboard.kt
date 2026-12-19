@@ -75,6 +75,14 @@ internal object FileClipboard {
         return copied
     }
 
+    /**
+     * Returns a launcher-owned [FileProvider] URI when [path] is shareable, so target apps
+     * (WhatsApp, Gmail, etc.) reliably receive `FLAG_GRANT_READ_URI_PERMISSION`, falling back to
+     * [fallback] otherwise.
+     */
+    fun shareableUri(context: Context, path: String?, fallback: Uri): Uri =
+        path?.let { providerUri(context, it) } ?: fallback
+
     private fun providerUri(context: Context, path: String): Uri? = try {
         FileProvider.getUriForFile(context, "${context.applicationContext.packageName}.fileprovider", File(path))
     } catch (_: IllegalArgumentException) {
