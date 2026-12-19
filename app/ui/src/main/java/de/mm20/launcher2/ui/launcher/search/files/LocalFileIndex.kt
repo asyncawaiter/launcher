@@ -29,6 +29,8 @@ object LocalFileIndex {
 
     const val StaleMillis = 30_000L
     private const val MaxFiles = 60
+    private const val MaxPerBucket = 20
+    private const val MaxCursorScan = 300
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -95,13 +97,18 @@ object LocalFileIndex {
                     val dataCol = cursor.getColumnIndex(FileColumns.DATA)
                     val pathCol = if (hasRelativePath) cursor.getColumnIndex(FileColumns.RELATIVE_PATH) else -1
 
-                    while (cursor.moveToNext() && items.size < MaxFiles) {
+                    var screenshotsCount = 0
+                    var imagesCount = 0
+                    var filesCount = 0
+                    var scanned = 0
+                    while (cursor.moveToNext() && items.size < MaxFiles && scanned < MaxCursorScan) {
+                        scanned++
                         val id = cursor.getLong(idCol)
                         val name = cursor.getString(nameCol) ?: continue
                         val mime = cursor.getString(mimeCol) ?: continue
                         val path = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
                         if (!LocalFileFilter.isRecentFile(name, mime, path)) continue
-                        items += RecentMediaItem(
+                        val item = RecentMediaItem(
                             id = id,
                             name = name,
                             mimeType = mime,
@@ -120,6 +127,15 @@ object LocalFileIndex {
                                 name = name,
                             ),
                         )
+                        val keep = when {
+                            item.isScreenshot -> (screenshotsCount < MaxPerBucket).also { if (it) screenshotsCount++ }
+                            item.isImage -> (imagesCount < MaxPerBucket).also { if (it) imagesCount++ }
+                            else -> (filesCount < MaxPerBucket).also { if (it) filesCount++ }
+                        }
+                        if (keep) items += item
+                        if (screenshotsCount >= MaxPerBucket && imagesCount >= MaxPerBucket && filesCount >= MaxPerBucket) {
+                            break
+                        }
                     }
                 }
             items

@@ -1326,6 +1326,9 @@
     <string name="search_toggle_allow">Allow</string>
     <string name="search_recent_again">Search %1$s again</string>
     <string name="search_recent_strip_title">Recent screenshots &amp; files</string>
+    <string name="search_recent_screenshots">Screenshots</string>
+    <string name="search_recent_images">Images</string>
+    <string name="search_recent_files">Files</string>
     <string name="search_file_copy">Copy %1$s</string>
     <string name="search_file_copied">Copied</string>
     <string name="search_file_copy_failed">Couldn\'t copy this file</string>
@@ -1339,6 +1342,8 @@
     <string name="search_opt_in_dismiss">Not now</string>
     <string name="search_open_in_panes">Open in Panes</string>
     <string name="search_now_title">Now</string>
+    <string name="search_now_code_pill">Code</string>
+    <string name="search_now_meeting_in_short">In %1$dm</string>
     <string name="search_now_codes">Fresh codes</string>
     <string name="search_now_next_meeting">Next meeting</string>
     <string name="search_now_jots">Overdue &amp; pinned</string>

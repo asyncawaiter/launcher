@@ -13,8 +13,8 @@ import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.deck.ClipKind
 import de.mm20.launcher2.ui.launcher.search.deck.rememberClipboardPeek
 import de.mm20.launcher2.ui.launcher.search.files.RecentFilesStrip
-import de.mm20.launcher2.ui.launcher.search.files.RecentStripFiles
 import de.mm20.launcher2.ui.launcher.search.files.RecentTileUnfolded
+import de.mm20.launcher2.ui.launcher.search.files.partitionRecentMedia
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.launcher.search.now.MeetingRow
@@ -90,8 +90,21 @@ internal fun NowDashboard(
         }
 
         if (files.isNotEmpty()) {
-            PaneSection(title = stringResource(R.string.search_recent_strip_title)) {
-                RecentFilesStrip(files = files.take(RecentStripFiles), tile = RecentTileUnfolded)
+            val buckets = remember(files.toList()) { partitionRecentMedia(files) }
+            if (buckets.screenshots.isNotEmpty()) {
+                PaneSection(title = stringResource(R.string.search_recent_screenshots)) {
+                    RecentFilesStrip(files = buckets.screenshots, tile = RecentTileUnfolded)
+                }
+            }
+            if (buckets.images.isNotEmpty()) {
+                PaneSection(title = stringResource(R.string.search_recent_images)) {
+                    RecentFilesStrip(files = buckets.images, tile = RecentTileUnfolded)
+                }
+            }
+            if (buckets.files.isNotEmpty()) {
+                PaneSection(title = stringResource(R.string.search_recent_files)) {
+                    RecentFilesStrip(files = buckets.files, tile = RecentTileUnfolded)
+                }
             }
         }
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.search.command.RecentMediaItem
+import de.mm20.launcher2.ui.launcher.search.command.RecentMediaKind
 import de.mm20.launcher2.ui.launcher.search.deck.DeckColors
 import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
 import de.mm20.launcher2.ui.launcher.search.deck.SearchGlassCard
@@ -64,12 +66,43 @@ private val PhotoRim = Color.White.copy(alpha = 0.14f)
 private val NameStyle = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
 private val TypeStyle = TextStyle(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
 
-/** How many files the strip offers. Older ones are a search or the Files lens away. */
-const val RecentStripFiles = 12
+/** How many files each recent section (Screenshots / Images / Files) offers in the strip. */
+const val RecentStripPerSection = 8
 
 /** The side of one thumbnail on the cover screen, and on the unfolded one. */
-internal val RecentTileCover = 80.dp
-internal val RecentTileUnfolded = 96.dp
+internal val RecentTileCover = 64.dp
+internal val RecentTileUnfolded = 84.dp
+
+internal data class RecentMediaBuckets<T>(
+    val screenshots: List<T>,
+    val images: List<T>,
+    val files: List<T>,
+) {
+    val isEmpty: Boolean get() = screenshots.isEmpty() && images.isEmpty() && files.isEmpty()
+}
+
+internal fun <T> partitionRecentByKind(
+    items: List<T>,
+    maxPerBucket: Int = RecentStripPerSection,
+    kindOf: (T) -> RecentMediaKind,
+): RecentMediaBuckets<T> {
+    val screenshots = ArrayList<T>()
+    val images = ArrayList<T>()
+    val files = ArrayList<T>()
+    for (item in items) {
+        when (kindOf(item)) {
+            RecentMediaKind.Screenshot -> if (screenshots.size < maxPerBucket) screenshots += item
+            RecentMediaKind.Image -> if (images.size < maxPerBucket) images += item
+            RecentMediaKind.File -> if (files.size < maxPerBucket) files += item
+        }
+    }
+    return RecentMediaBuckets(screenshots = screenshots, images = images, files = files)
+}
+
+internal fun partitionRecentMedia(
+    items: List<RecentMediaItem>,
+    maxPerBucket: Int = RecentStripPerSection,
+): RecentMediaBuckets<RecentMediaItem> = partitionRecentByKind(items, maxPerBucket) { it.kind }
 
 @get:DrawableRes
 internal val RecentMediaItem.typeIcon: Int
@@ -151,18 +184,25 @@ private fun RecentTile(
                     contentScale = ContentScale.Crop,
                 )
             } else {
+                val tight = tile < 72.dp
                 // Its type, its name and its extension, stacked from the top corner and clear of
                 // the copy badge in the bottom one.
-                Column(modifier = Modifier.padding(start = 10.dp, top = 10.dp, end = 8.dp)) {
+                Column(
+                    modifier = Modifier.padding(
+                        start = if (tight) 8.dp else 10.dp,
+                        top = if (tight) 8.dp else 10.dp,
+                        end = if (tight) 6.dp else 8.dp,
+                    ),
+                ) {
                     Icon(
                         painter = painterResource(file.typeIcon),
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(if (tight) 18.dp else 20.dp),
                         tint = colors.content,
                     )
                     Text(
                         text = file.name.substringBeforeLast('.'),
-                        modifier = Modifier.padding(top = 6.dp),
+                        modifier = Modifier.padding(top = if (tight) 4.dp else 6.dp),
                         style = NameStyle,
                         color = colors.content,
                         maxLines = 1,
@@ -182,6 +222,7 @@ private fun RecentTile(
             name = file.name,
             copied = flash.copied,
             colors = colors,
+            touchSize = if (tile < 72.dp) 32.dp else 36.dp,
             modifier = Modifier.align(Alignment.BottomEnd),
             onCopy = {
                 if (file.copy(context)) {
@@ -214,6 +255,7 @@ private fun CopyBadge(
     colors: DeckColors,
     onCopy: () -> Unit,
     modifier: Modifier = Modifier,
+    touchSize: Dp = 36.dp,
 ) {
     val description = stringResource(R.string.search_file_copy, name)
     val copiedState = stringResource(R.string.search_file_copied)
@@ -221,7 +263,7 @@ private fun CopyBadge(
     val rim by animateColorAsState(if (copied) Color.Transparent else BadgeRim, tween(140))
     Box(
         modifier = modifier
-            .size(36.dp)
+            .size(touchSize)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -253,30 +295,63 @@ private fun CopyBadge(
     }
 }
 
-/** The strip as a card of its own, for the Now stack on the cover screen. */
-fun LazyListScope.RecentFilesStripCard(files: List<RecentMediaItem>) {
-    if (files.isEmpty()) return
-    item(key = "recent-files-strip", contentType = "recent-files-strip") {
-        SearchGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-        ) {
-            Column(modifier = Modifier.padding(top = 11.dp, bottom = 12.dp)) {
+/** The sectioned recent card (Screenshots, Images, Files) for zero-query Search. */
+@Composable
+internal fun RecentFilesSectionedCard(
+    files: List<RecentMediaItem>,
+    compact: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val buckets = remember(files.toList()) { partitionRecentMedia(files) }
+    if (buckets.isEmpty) return
+    val colors = deckColors()
+    val sections = listOf(
+        R.string.search_recent_screenshots to buckets.screenshots,
+        R.string.search_recent_images to buckets.images,
+        R.string.search_recent_files to buckets.files,
+    ).filter { it.second.isNotEmpty() }
+
+    val tile = if (compact) RecentTileCover else RecentTileUnfolded
+    val cardPadY = if (compact) 8.dp else 10.dp
+    val eyebrowPadBottom = if (compact) 5.dp else 8.dp
+    val dividerPadY = if (compact) 7.dp else 10.dp
+
+    SearchGlassCard(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(vertical = cardPadY)) {
+            sections.forEachIndexed { index, (titleRes, sectionFiles) ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = dividerPadY),
+                        thickness = 0.5.dp,
+                        color = colors.hairline,
+                    )
+                }
                 Text(
-                    text = stringResource(R.string.search_recent_strip_title).uppercase(),
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 9.dp),
+                    text = stringResource(titleRes).uppercase(),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = eyebrowPadBottom),
                     style = DeckEyebrowStyle,
-                    color = deckColors().contentFaint,
+                    color = colors.contentFaint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // The tiles start on the same line as the title above them.
                 RecentFilesStrip(
-                    files = files.take(RecentStripFiles),
+                    files = sectionFiles,
+                    tile = tile,
                     contentPadding = PaddingValues(horizontal = 12.dp),
                 )
             }
         }
+    }
+}
+
+/** LazyList wrapper kept for any caller that embeds the sectioned recent card directly. */
+fun LazyListScope.RecentFilesStripCard(files: List<RecentMediaItem>) {
+    if (files.isEmpty()) return
+    item(key = "recent-files-strip", contentType = "recent-files-strip") {
+        RecentFilesSectionedCard(
+            files = files,
+            compact = true,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
     }
 }

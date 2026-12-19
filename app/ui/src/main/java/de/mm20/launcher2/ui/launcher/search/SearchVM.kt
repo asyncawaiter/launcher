@@ -169,6 +169,9 @@ class SearchVM : ViewModel(), KoinComponent {
 
     val expandedCategory = mutableStateOf<SearchCategory?>(null)
 
+    /** Zero-query shelf currently revealed above the command deck, or null for a clear canvas. */
+    val expandedIdleShelf = mutableStateOf<IdleShelf?>(null)
+
     val profiles = profileManager.profiles
     val profileStates = profileManager.profileStates
     val hasProfilesPermission = permissionsManager.hasPermission(PermissionGroup.ManageProfiles)
@@ -400,6 +403,7 @@ class SearchVM : ViewModel(), KoinComponent {
         val after = before.select(lens)
         scope.value = after
         expandedCategory.value = null
+        expandedIdleShelf.value = null
         loadBrowseData()
         // Only the network setting changes what is fetched. Everything else is already here.
         if (before.allowNetwork != after.allowNetwork) {
@@ -425,9 +429,14 @@ class SearchVM : ViewModel(), KoinComponent {
     }
 
     /** Back to All with nothing typed. Online stays as the user left it. */
+    fun toggleIdleShelf(shelf: IdleShelf) {
+        expandedIdleShelf.value = if (expandedIdleShelf.value == shelf) null else shelf
+    }
+
     fun reset() {
         scope.value = SearchScope(online = scope.value.online)
         expandedCategory.value = null
+        expandedIdleShelf.value = null
         editingJot.value = null
         cancelReply()
         search("", forceRestart = true)
@@ -441,6 +450,7 @@ class SearchVM : ViewModel(), KoinComponent {
     fun search(query: String, forceRestart: Boolean = false) {
         if (searchQuery.value == query && !forceRestart) return
         if (searchQuery.value != query) expandedCategory.value = null
+        if (query.isNotEmpty()) expandedIdleShelf.value = null
         searchQuery.value = query
         SearchHistoryRepository.draft = query
         isSearchEmpty.value = query.isEmpty()
@@ -1441,4 +1451,10 @@ enum class SearchCategory {
     Jots,
     Alerts,
     Settings,
+}
+
+/** A zero-query panel that starts collapsed above the command deck and expands on tap. */
+enum class IdleShelf {
+    Recents,
+    Now,
 }

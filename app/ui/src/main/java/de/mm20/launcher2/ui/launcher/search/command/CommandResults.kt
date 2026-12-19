@@ -511,40 +511,59 @@ fun LazyListScope.RecentFilesCard(
                 return@SearchGlassCard
             }
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.search_section_recent_files).uppercase(),
-                    style = DeckEyebrowStyle,
-                    color = deckColors().contentFaint,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
-                    maxLines = 1,
-                )
-                val rows = remember(files) {
-                    EntityFolding.groupBursts(
-                        files = files,
-                        id = { it.id.toString() },
-                        isMachineNamed = { FileNames.isMachineGenerated(it.name) },
-                        folder = { it.folderHint },
-                        modified = { it.dateModifiedSec * 1000L },
-                    )
+                val sections = remember(files) {
+                    val screenshots = files.filter { it.isScreenshot }
+                    val images = files.filter { it.isImage && !it.isScreenshot }
+                    val docs = files.filter { !it.isImage }
+                    listOf(
+                        R.string.search_recent_screenshots to screenshots,
+                        R.string.search_recent_images to images,
+                        R.string.search_recent_files to docs,
+                    ).filter { it.second.isNotEmpty() }.map { (titleRes, list) ->
+                        titleRes to EntityFolding.groupBursts(
+                            files = list,
+                            id = { it.id.toString() },
+                            isMachineNamed = { FileNames.isMachineGenerated(it.name) },
+                            folder = { it.folderHint },
+                            modified = { it.dateModifiedSec * 1000L },
+                        )
+                    }
                 }
                 // The bursts whose files are listed. A burst is one row until it is opened.
                 var openBursts by remember { mutableStateOf(emptySet<String>()) }
                 val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                rows.forEachIndexed { index, row ->
-                    if (index > 0) HorizontalDivider(color = divider)
-                    when (row) {
-                        is FileRow.Single -> RecentFileRow(row.file)
-                        is FileRow.Burst -> {
-                            val open = row.key in openBursts
-                            RecentBurstRow(
-                                burst = row,
-                                open = open,
-                                onToggle = { openBursts = if (open) openBursts - row.key else openBursts + row.key },
-                            )
-                            if (open) {
-                                row.files.forEach { file ->
-                                    HorizontalDivider(color = divider)
-                                    RecentFileRow(file)
+                val colors = deckColors()
+                sections.forEachIndexed { sectionIndex, (titleRes, rows) ->
+                    if (sectionIndex > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(top = 6.dp),
+                            thickness = 0.5.dp,
+                            color = colors.hairline,
+                        )
+                    }
+                    Text(
+                        text = stringResource(titleRes).uppercase(),
+                        style = DeckEyebrowStyle,
+                        color = colors.contentFaint,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                        maxLines = 1,
+                    )
+                    rows.forEachIndexed { index, row ->
+                        if (index > 0) HorizontalDivider(color = divider)
+                        when (row) {
+                            is FileRow.Single -> RecentFileRow(row.file)
+                            is FileRow.Burst -> {
+                                val open = row.key in openBursts
+                                RecentBurstRow(
+                                    burst = row,
+                                    open = open,
+                                    onToggle = { openBursts = if (open) openBursts - row.key else openBursts + row.key },
+                                )
+                                if (open) {
+                                    row.files.forEach { file ->
+                                        HorizontalDivider(color = divider)
+                                        RecentFileRow(file)
+                                    }
                                 }
                             }
                         }

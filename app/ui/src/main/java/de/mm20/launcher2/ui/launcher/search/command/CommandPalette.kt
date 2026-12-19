@@ -737,6 +737,25 @@ object NotificationAlertEngine {
     private const val MaxAlerts = 60
 }
 
+enum class RecentMediaKind {
+    Screenshot,
+    Image,
+    File,
+}
+
+internal fun classifyRecentMedia(
+    mimeType: String,
+    name: String,
+    folderHint: String,
+    filePath: String? = null,
+): RecentMediaKind {
+    if (!mimeType.startsWith("image/")) return RecentMediaKind.File
+    val isShot = folderHint.contains("screenshot", ignoreCase = true) ||
+        name.startsWith("Screenshot", ignoreCase = true) ||
+        filePath?.contains("/screenshots/", ignoreCase = true) == true
+    return if (isShot) RecentMediaKind.Screenshot else RecentMediaKind.Image
+}
+
 data class RecentMediaItem(
     val id: Long,
     val name: String,
@@ -748,11 +767,13 @@ data class RecentMediaItem(
     /** Where the file is on disk, when it is a file the launcher can read there. */
     val filePath: String? = null,
 ) {
+    val kind: RecentMediaKind
+        get() = classifyRecentMedia(mimeType, name, folderHint, filePath)
+
     val isImage: Boolean get() = mimeType.startsWith("image/")
 
     val isScreenshot: Boolean
-        get() = isImage && (folderHint.contains("screenshot", ignoreCase = true) ||
-                name.startsWith("Screenshot", ignoreCase = true))
+        get() = kind == RecentMediaKind.Screenshot
 
     fun open(context: Context) {
         val intent = Intent(Intent.ACTION_VIEW).apply {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -63,19 +64,16 @@ import de.mm20.launcher2.ui.launcher.search.command.TimezoneResultCard
 import de.mm20.launcher2.ui.launcher.search.command.TopAppInlineShortcuts
 import de.mm20.launcher2.ui.launcher.search.contacts.ContactResults
 import de.mm20.launcher2.ui.launcher.search.deck.DeckEyebrowStyle
-import de.mm20.launcher2.ui.launcher.search.deck.DeckIdleChipsItem
 import de.mm20.launcher2.ui.launcher.search.deck.SearchSurfaces
+import de.mm20.launcher2.ui.launcher.search.deck.ZeroQueryIdleShelf
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.files.FileResults
-import de.mm20.launcher2.ui.launcher.search.files.RecentFilesStripCard
 import de.mm20.launcher2.ui.launcher.search.inspect.InspectorPane
-import de.mm20.launcher2.ui.launcher.search.inspect.NowDashboard
 import de.mm20.launcher2.ui.launcher.search.jots.JotResults
 import de.mm20.launcher2.ui.launcher.search.jots.SaveJotRow
 import de.mm20.launcher2.ui.launcher.search.lens.ResultKind
 import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.launcher.search.location.LocationResults
-import de.mm20.launcher2.ui.launcher.search.now.NowStack
 import de.mm20.launcher2.ui.launcher.search.people.RecentCallsCard
 import de.mm20.launcher2.ui.launcher.search.results.AlertResults
 import de.mm20.launcher2.ui.launcher.search.results.CardRows
@@ -158,24 +156,16 @@ fun SearchColumn(
     onHideKeyboard: () -> Unit = {},
 ) {
     val isUnfolded = LocalIsUnfolded.current
-    val grid = LocalGridSettings.current
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val split = isSearchSplit(isUnfolded, maxWidth)
-        val listGrid = if (split) {
-            grid.copy(columnCount = (grid.columnCount * ListShare).roundToInt().coerceAtLeast(MinSplitColumns))
-        } else {
-            grid
-        }
-        CompositionLocalProvider(LocalGridSettings provides listGrid) {
-            SearchPanes(
-                split = split,
-                paddingValues = paddingValues,
-                state = state,
-                reverse = reverse,
-                userScrollEnabled = userScrollEnabled,
-                onHideKeyboard = onHideKeyboard,
-            )
-        }
+        SearchPanes(
+            split = split,
+            paddingValues = paddingValues,
+            state = state,
+            reverse = reverse,
+            userScrollEnabled = userScrollEnabled,
+            onHideKeyboard = onHideKeyboard,
+        )
     }
 }
 
@@ -188,8 +178,8 @@ private fun SearchPanes(
     userScrollEnabled: Boolean,
     onHideKeyboard: () -> Unit,
 ) {
-    val columns = LocalGridSettings.current.columnCount
-    val showList = LocalGridSettings.current.showList
+    val grid = LocalGridSettings.current
+    val showList = grid.showList
     val isUnfolded = LocalIsUnfolded.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -220,6 +210,7 @@ private fun SearchPanes(
     val timezoneResult by viewModel.timezoneResult
     val dateMathResult by viewModel.dateMathResult
     val expandedCategory by viewModel.expandedCategory
+    val expandedIdleShelf by viewModel.expandedIdleShelf
     val firstHit by viewModel.firstHit
     val smsAccess by viewModel.smsAccess
     val callLogAccess by viewModel.callLogAccess
@@ -249,6 +240,13 @@ private fun SearchPanes(
     // A picked result that has since left the results lets go of the inspector.
     val pinned: SearchHit? = if (split) picked?.let { viewModel.current(it) } else null
     val inspected: SearchHit? = if (split) pinned ?: firstHit else null
+    val showSplitPane = split && inspected != null
+    val listGrid = if (showSplitPane) {
+        grid.copy(columnCount = (grid.columnCount * ListShare).roundToInt().coerceAtLeast(MinSplitColumns))
+    } else {
+        grid
+    }
+    val columns = listGrid.columnCount
 
     /** In a split Search a row never opens its details in place: they go to the inspector. */
     fun shownIndex(index: Int): Int = if (split) -1 else index
@@ -353,34 +351,17 @@ private fun SearchPanes(
                 contentPadding = paddingValues,
                 reverseLayout = reverse,
             ) {
-                val nowStack = {
-                    NowStack(
+                if (isSearchEmpty && isAll) {
+                    ZeroQueryIdleShelf(
+                        expanded = expandedIdleShelf,
+                        recentFiles = viewModel.recentMediaFiles,
                         otps = viewModel.nowOtps,
                         meeting = viewModel.nowMeeting.value,
-                        jots = emptyList(),
-                        reverse = reverse,
+                        compact = !isUnfolded,
                         viewModel = viewModel,
+                        onToggle = { viewModel.toggleIdleShelf(it) },
+                        onPaste = { viewModel.search(it) },
                     )
-                }
-
-                when {
-                    // Unfolded, All with nothing typed is half of a two-pane page. This half shows
-                    // what needs attention now; clipboard and recent files live in the dashboard beside it.
-                    isSearchEmpty && isAll && split -> {
-                        nowStack()
-                        val nothingNext = viewModel.nowOtps.isEmpty() && viewModel.nowMeeting.value == null
-                        if (nothingNext) QuietLine(key = "now-empty", text = R.string.search_now_empty)
-                    }
-
-                    // On the cover screen it is one column, most pressing first: paste, what needs
-                    // attention, and recent files.
-                    isSearchEmpty && isAll -> {
-                        DeckIdleChipsItem(onInsert = { viewModel.search(it) })
-                        nowStack()
-                        RecentFilesStripCard(files = viewModel.recentMediaFiles)
-                    }
-
-                    else -> Unit
                 }
 
                 if (isSearchEmpty) {
@@ -879,16 +860,16 @@ private fun SearchPanes(
 
     // Every card in the list and the pane beside it is cut from the deck's own surfaces.
     SearchSurfaces {
-        if (split) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                list(Modifier.weight(ListShare))
-                // The pane lines up with the first and last card of the list beside it.
-                val pane = Modifier
-                    .weight(1f - ListShare)
-                    .fillMaxHeight()
-                    .padding(paddingValues)
-                    .padding(start = 4.dp, end = 8.dp)
-                if (inspected != null) {
+        CompositionLocalProvider(LocalGridSettings provides listGrid) {
+            if (showSplitPane) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    list(Modifier.weight(ListShare))
+                    // The pane lines up with the first and last card of the list beside it.
+                    val pane = Modifier
+                        .weight(1f - ListShare)
+                        .fillMaxHeight()
+                        .padding(paddingValues)
+                        .padding(start = 4.dp, end = 8.dp)
                     InspectorPane(
                         hit = inspected,
                         pinned = pinned != null,
@@ -896,17 +877,17 @@ private fun SearchPanes(
                         viewModel = viewModel,
                         modifier = pane,
                     )
-                } else {
-                    NowDashboard(
-                        viewModel = viewModel,
-                        modifier = pane,
-                        activeLens = lens,
-                        nowIsInList = isSearchEmpty && isAll,
-                    )
                 }
+            } else if (split && isSearchEmpty && isAll) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    list(Modifier.widthIn(max = 760.dp))
+                }
+            } else {
+                list(Modifier)
             }
-        } else {
-            list(Modifier)
         }
     }
 

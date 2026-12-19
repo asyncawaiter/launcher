@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -117,42 +118,20 @@ internal fun DeckActionStrip(
 
                 StripMode.Typing -> {
                     val googleTarget = targets.firstOrNull { it == DispatchTarget.Google }
-                    val leadingTargets = if (googleTarget != null) {
-                        targets.filterNot { it == DispatchTarget.Google }
+                    val orderedTargets = if (googleTarget != null) {
+                        targets.filterNot { it == DispatchTarget.Google } + googleTarget
                     } else {
                         targets
                     }
-                    val showLabels = targets.any { labelFor(it) != null }
-                    if (showLabels) {
-                        LaunchKeys(
-                            targets = leadingTargets,
-                            colors = colors,
-                            labelFor = labelFor,
-                            onDispatch = onDispatch,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                        )
-                        if (googleTarget != null) {
-                            DispatchTile(
-                                target = googleTarget,
-                                label = labelFor(googleTarget),
-                                enabled = true,
-                                colors = colors,
-                                onClick = { onDispatch(googleTarget) },
-                            )
-                        }
-                    } else {
-                        LaunchKeys(
-                            targets = leadingTargets + listOfNotNull(googleTarget),
-                            colors = colors,
-                            labelFor = labelFor,
-                            onDispatch = onDispatch,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                        )
-                    }
+                    LaunchKeys(
+                        targets = orderedTargets,
+                        colors = colors,
+                        labelFor = labelFor,
+                        onDispatch = onDispatch,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
                 }
             }
         }
@@ -174,38 +153,45 @@ private fun LaunchKeys(
 ) {
     val showLabels = targets.any { labelFor(it) != null }
     if (showLabels) {
-        Row(
-            modifier = modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Gap),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = modifier,
+            contentAlignment = Alignment.Center,
         ) {
-            val (ai, web) = targets.partition { it.isAiTarget }
-            ai.forEach { target ->
-                DispatchTile(
-                    target = target,
-                    label = labelFor(target),
-                    enabled = true,
-                    colors = colors,
-                    onClick = { onDispatch(target) },
-                )
-            }
-            if (ai.isNotEmpty() && web.isNotEmpty()) {
-                Spacer(
-                    Modifier
-                        .padding(horizontal = 2.dp)
-                        .width(1.dp)
-                        .height(16.dp)
-                        .background(colors.divider)
-                )
-            }
-            web.forEach { target ->
-                DispatchTile(
-                    target = target,
-                    label = labelFor(target),
-                    enabled = true,
-                    colors = colors,
-                    onClick = { onDispatch(target) },
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Gap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val (ai, web) = targets.partition { it.isAiTarget }
+                ai.forEach { target ->
+                    DispatchTile(
+                        target = target,
+                        label = labelFor(target),
+                        enabled = true,
+                        colors = colors,
+                        onClick = { onDispatch(target) },
+                    )
+                }
+                if (ai.isNotEmpty() && web.isNotEmpty()) {
+                    Spacer(
+                        Modifier
+                            .padding(horizontal = 2.dp)
+                            .width(1.dp)
+                            .height(16.dp)
+                            .background(colors.divider)
+                    )
+                }
+                web.forEach { target ->
+                    DispatchTile(
+                        target = target,
+                        label = labelFor(target),
+                        enabled = true,
+                        colors = colors,
+                        onClick = { onDispatch(target) },
+                    )
+                }
             }
         }
     } else {

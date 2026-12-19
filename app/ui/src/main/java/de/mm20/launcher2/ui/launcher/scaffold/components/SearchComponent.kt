@@ -36,6 +36,7 @@ import de.mm20.launcher2.ui.launcher.search.SearchColumn
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.isSearchSplit
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
+import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.locals.LocalFoldableSettings
 import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import kotlinx.coroutines.launch
@@ -254,10 +255,12 @@ internal class SearchComponent(
             ),
             contentAlignment = Alignment.Center
         ) {
-            // One column grows upward from the deck while something is typed. Beside the
-            // inspector, and with nothing typed, the page reads from the top.
+            // Zero-query All anchors its collapsed shelf right above the command deck on both
+            // screens; one column also grows upward while typing. Specific lenses and split results
+            // read from the top.
             val split = isSearchSplit(isUnfolded, minOf(maxWidth, contentMaxWidth))
-            val bottomUp = reverse || (!split && searchVM.searchQuery.value.isNotBlank())
+            val isZeroQueryAll = searchVM.searchQuery.value.isBlank() && searchVM.scope.value.lens == SearchLens.All
+            val bottomUp = reverse || isZeroQueryAll || (!split && searchVM.searchQuery.value.isNotBlank())
             SideEffect { reversed = bottomUp }
 
             SearchColumn(

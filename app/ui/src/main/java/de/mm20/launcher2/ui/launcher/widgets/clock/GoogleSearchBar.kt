@@ -231,22 +231,23 @@ internal fun launchGoogleSearch(context: Context) {
 }
 
 internal fun launchGeminiVoiceMode(context: Context) {
-    val candidates = listOf(
-        // Dedicated Gemini voice overlay gateway on Samsung / Google App
-        Intent("com.samsung.android.intent.action.AI_ASSIST").setPackage(GOOGLE_APP_PACKAGE),
-        // Standard Google Voice Assist / Gemini Voice entrypoints
+    // Google App gates Gemini's internal `feature=liveconv` deeplink strictly to the
+    // Google-signed `com.google.android.apps.bard` caller, so third-party launchers cannot
+    // jump straight into Gemini Live via `bard.google.com/android`. Instead, route through
+    // Google App's public Search Live deeplink (`LiveActivity`, real-time voice + camera AI
+    // Live mode with no caller allowlist), falling back to Google Voice Assist.
+    val candidates = listOfNotNull(
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://search.google/ways-to-search/voice/try"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(GOOGLE_APP_PACKAGE),
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/searchliveapp"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(GOOGLE_APP_PACKAGE),
         Intent("android.intent.action.VOICE_ASSIST").setPackage(GOOGLE_APP_PACKAGE),
         Intent(Intent.ACTION_VOICE_COMMAND).setPackage(GOOGLE_APP_PACKAGE),
-        Intent(Intent.ACTION_ASSIST).setPackage(GOOGLE_APP_PACKAGE),
-        // Fallback to Gemini standalone launcher
-        Intent(Intent.ACTION_MAIN).apply {
-            component = ComponentName(
-                GOOGLE_APP_PACKAGE,
-                "com.google.android.apps.search.assistant.surfaces.voice.robin.launcher.RobinEntryPointActivity"
-            )
-        },
+        Intent("com.samsung.android.intent.action.AI_ASSIST").setPackage(GOOGLE_APP_PACKAGE),
         context.packageManager.getLaunchIntentForPackage(GEMINI_APP_PACKAGE),
-    ).filterNotNull()
+    )
 
     if (!tryLaunchFirst(context, candidates)) {
         Toast.makeText(context, R.string.google_bar_app_unavailable, Toast.LENGTH_SHORT).show()
@@ -270,15 +271,18 @@ internal fun launchGeminiApp(context: Context) {
 }
 
 internal fun launchGoogleLens(context: Context) {
+    // `google://lens` resolves to `LensExportedActivity`, which checks Google's first-party
+    // caller allowlist and silently finishes for third-party launchers. Use Google App's
+    // public `LensDeeplink` routes instead (no caller-package restriction).
     val candidates = listOf(
-        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage(GOOGLE_APP_PACKAGE),
-        Intent(Intent.ACTION_MAIN).apply {
-            component = ComponentName(
-                GOOGLE_APP_PACKAGE,
-                "com.google.android.apps.lens.MainActivity"
-            )
-        },
-        Intent(Intent.ACTION_VIEW, Uri.parse("https://search.google/ways-to-search/lens/try")),
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://search.google/ways-to-search/lens/try"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(GOOGLE_APP_PACKAGE),
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google/trylens"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(GOOGLE_APP_PACKAGE),
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://search.google/ways-to-search/lens/try"))
+            .addCategory(Intent.CATEGORY_BROWSABLE),
     )
     if (!tryLaunchFirst(context, candidates)) {
         Toast.makeText(context, R.string.google_bar_app_unavailable, Toast.LENGTH_SHORT).show()
