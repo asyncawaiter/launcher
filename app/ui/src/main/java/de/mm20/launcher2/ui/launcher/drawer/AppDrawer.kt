@@ -44,6 +44,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -70,9 +72,11 @@ import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 /** Air between two rows of apps, on top of what each cell keeps around its icon. */
 private val RowGap = 6.dp
 
-/** The grid's own margin on each side, and above its first row. */
+/** The grid's own margin on each side, above its first row, and below its last row. */
 private val GridMargin = 6.dp
-private val GridTop = 10.dp
+private val GridTop = 8.dp
+private val GridBottom = 18.dp
+private val BottomVeilHeight = 18.dp
 
 /** Below this many rows of apps everything is in view at once, and a rail would be decoration. */
 private const val MinRowsForRail = 4
@@ -135,38 +139,23 @@ internal fun AppDrawer(
     // Another filter is another list: it starts at its top.
     LaunchedEffect(filter) { gridState.requestScrollToItem(0) }
 
+    val topInset = insets.calculateTopPadding()
+    val bottomInset = insets.calculateBottomPadding()
     val startInset = insets.calculateStartPadding(layoutDirection)
     val endInset = insets.calculateEndPadding(layoutDirection)
+
+    // Only ever the list that was made for the filter that is picked.
+    val shown = content.takeIf { it.filter == filter && it.loaded }
+    val profile = (filter as? DrawerFilter.OfProfile)?.let { picked ->
+        profiles.firstOrNull { it.type == picked.type }
+    }
+    val locked = profile != null && profileStates[profile.type]?.locked == true
 
     SearchSurfaces {
         Column(
             modifier = modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AppDrawerHeader(
-                filter = filter,
-                tags = tags,
-                showFavorites = showFavorites,
-                profiles = profiles,
-                colors = colors,
-                topInset = insets.calculateTopPadding(),
-                startInset = startInset,
-                endInset = endInset,
-                contentMaxWidth = contentMaxWidth,
-                onSelect = { viewModel.select(it) },
-                onLongPressTag = { sheetManager.showEditTagSheet(it.tag) },
-                onOpenSearch = onOpenSearch,
-                onEdit = { sheetManager.showEditFavoritesSheet() },
-            )
-
-            // Only ever the list that was made for the filter that is picked.
-            val shown = content.takeIf { it.filter == filter && it.loaded }
-            val profile = (filter as? DrawerFilter.OfProfile)?.let { picked ->
-                profiles.firstOrNull { it.type == picked.type }
-            }
-            val locked = profile != null && profileStates[profile.type]?.locked == true
-            val bottomInset = insets.calculateBottomPadding()
-
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -180,7 +169,7 @@ internal fun AppDrawer(
                         canUnlock = canLockProfiles,
                         colors = colors,
                         onUnlock = { viewModel.setProfileLock(profile, false) },
-                        modifier = Modifier.padding(bottom = bottomInset),
+                        modifier = Modifier.padding(top = topInset),
                     )
 
                     shown == null -> Unit
@@ -188,7 +177,7 @@ internal fun AppDrawer(
                     shown.index.items.isEmpty() -> EmptyDrawer(
                         filter = filter,
                         colors = colors,
-                        modifier = Modifier.padding(bottom = bottomInset),
+                        modifier = Modifier.padding(top = topInset),
                     )
 
                     else -> DrawerGrid(
@@ -201,12 +190,28 @@ internal fun AppDrawer(
                         gridState = gridState,
                         columns = grid.columnCount.coerceAtLeast(1),
                         showLabels = grid.showLabels,
-                        bottomInset = bottomInset,
+                        topInset = topInset,
                         userScrollEnabled = userScrollEnabled,
                         colors = colors,
                     )
                 }
             }
+
+            AppDrawerDeck(
+                filter = filter,
+                tags = tags,
+                showFavorites = showFavorites,
+                profiles = profiles,
+                colors = colors,
+                bottomInset = bottomInset,
+                startInset = startInset,
+                endInset = endInset,
+                contentMaxWidth = contentMaxWidth,
+                onSelect = { viewModel.select(it) },
+                onLongPressTag = { sheetManager.showEditTagSheet(it.tag) },
+                onOpenSearch = onOpenSearch,
+                onEdit = { sheetManager.showEditFavoritesSheet() },
+            )
         }
     }
 }
@@ -226,7 +231,7 @@ private fun DrawerGrid(
     gridState: LazyGridState,
     columns: Int,
     showLabels: Boolean,
-    bottomInset: Dp,
+    topInset: Dp,
     userScrollEnabled: Boolean,
     colors: DeckColors,
 ) {
@@ -260,8 +265,8 @@ private fun DrawerGrid(
             contentPadding = PaddingValues(
                 start = GridMargin,
                 end = if (showRail) AlphaRailInset else GridMargin,
-                top = GridTop,
-                bottom = bottomInset + 20.dp,
+                top = topInset + GridTop,
+                bottom = GridBottom,
             ),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
@@ -275,6 +280,37 @@ private fun DrawerGrid(
             }
         }
 
+        // Keep status bar icons legible when bright app icons scroll behind them.
+        if (topInset > 0.dp) {
+            Spacer(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(topInset + 10.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to colors.scrim,
+                            0.72f to colors.scrim,
+                            1f to Color.Transparent,
+                        )
+                    )
+            )
+        }
+
+        // Soft veil under the rail so scrolling icons melt smoothly into the bottom deck while
+        // the alphabet rail stays crisp on top.
+        Spacer(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(BottomVeilHeight)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, colors.scrim),
+                    )
+                )
+        )
+
         if (showRail) {
             AlphaRail(
                 sections = index.sections,
@@ -284,7 +320,7 @@ private fun DrawerGrid(
                     jumpedTo = section
                     gridState.requestScrollToItem(index.sections[section].start + leading)
                 },
-                modifier = Modifier.padding(top = GridTop, bottom = bottomInset + 12.dp),
+                modifier = Modifier.padding(top = topInset + GridTop, bottom = 10.dp),
             )
         }
     }

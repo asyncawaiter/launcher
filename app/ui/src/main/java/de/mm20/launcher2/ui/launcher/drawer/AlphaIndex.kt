@@ -110,3 +110,27 @@ fun railLabelIndices(count: Int, capacity: Int): List<Int> {
     val step = (count - 1).toFloat() / (capacity - 1)
     return List(capacity) { Math.round(it * step) }.distinct()
 }
+
+/**
+ * Vertical top offset that anchors a rail of [railHeight] to the bottom thumb zone of a viewport
+ * of [availableHeight], keeping [bottomMargin] clear above the bottom deck. Never negative.
+ */
+fun railBottomAnchoredTop(
+    availableHeight: Float,
+    railHeight: Float,
+    bottomMargin: Float = 0f,
+): Float = (availableHeight - railHeight - bottomMargin).coerceAtLeast(0f)
+
+/**
+ * Ergonomic wave factor (`0f..1f`) for a rail label at [labelIndex] while the user scrubs over
+ * [scrubbedIndex], gently lifting the active letter and its immediate neighbors away from the thumb.
+ */
+fun railWaveFactor(labelIndex: Int, scrubbedIndex: Int): Float {
+    if (scrubbedIndex < 0) return 0f
+    return when (kotlin.math.abs(labelIndex - scrubbedIndex)) {
+        0 -> 1f
+        1 -> 0.55f
+        2 -> 0.22f
+        else -> 0f
+    }
+}

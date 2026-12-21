@@ -190,4 +190,23 @@ class AlphaIndexTest {
         assertTrue(railLabelIndices(count = 0, capacity = 10).isEmpty())
         assertEquals(listOf(0), railLabelIndices(count = 27, capacity = 1))
     }
+
+    @Test
+    fun railBottomAnchoredTopPlacesRailInLowerThumbZone() {
+        assertEquals(280f, railBottomAnchoredTop(availableHeight = 680f, railHeight = 400f), 0.01f)
+        assertEquals(268f, railBottomAnchoredTop(availableHeight = 680f, railHeight = 400f, bottomMargin = 12f), 0.01f)
+        assertEquals(0f, railBottomAnchoredTop(availableHeight = 350f, railHeight = 400f), 0.01f)
+    }
+
+    @Test
+    fun railWaveFactorPeaksAtScrubbedLetterAndFadesSmoothly() {
+        assertEquals(0f, railWaveFactor(labelIndex = 5, scrubbedIndex = -1), 0.001f)
+        assertEquals(1f, railWaveFactor(labelIndex = 5, scrubbedIndex = 5), 0.001f)
+        assertEquals(0.55f, railWaveFactor(labelIndex = 4, scrubbedIndex = 5), 0.001f)
+        assertEquals(0.55f, railWaveFactor(labelIndex = 6, scrubbedIndex = 5), 0.001f)
+        assertEquals(0.22f, railWaveFactor(labelIndex = 3, scrubbedIndex = 5), 0.001f)
+        assertEquals(0.22f, railWaveFactor(labelIndex = 7, scrubbedIndex = 5), 0.001f)
+        assertEquals(0f, railWaveFactor(labelIndex = 2, scrubbedIndex = 5), 0.001f)
+        assertEquals(0f, railWaveFactor(labelIndex = 8, scrubbedIndex = 5), 0.001f)
+    }
 }

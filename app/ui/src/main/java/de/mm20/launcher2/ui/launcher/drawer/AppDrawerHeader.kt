@@ -1,6 +1,7 @@
 package de.mm20.launcher2.ui.launcher.drawer
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -48,32 +56,38 @@ import de.mm20.launcher2.ui.launcher.search.deck.FavoritesGlyph
 import de.mm20.launcher2.ui.launcher.search.deck.TagGlyph
 import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 
-/** The header is one row from this width on: the search pill, the filters, then the profiles. */
+/** The deck is one row from this width on: the search pill, filters, profiles, and edit button. */
 private val SingleRowMinWidth = 680.dp
 
-/** The same command pill that heads Search: as tall, as round, with the same hairline. */
-private val SearchPillHeight = 48.dp
-private val SearchPillShape = RoundedCornerShape(24.dp)
+/** Matches SearchBottomDeck's sheet hardware so Search and App Drawer feel like one surface. */
+private val SheetCorner = 20.dp
+private val SheetShape = RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)
+
+/** The same command pill that anchors Search: thumb-sized, round, with a crisp hairline rim. */
+private val SearchPillHeight = 46.dp
+private val SearchPillShape = RoundedCornerShape(23.dp)
+private val ActionButtonShape = RoundedCornerShape(15.dp)
 private val PillGap = 6.dp
 
 /**
- * The top of the app drawer, docked under the status bar on the same obsidian glass as the header
- * of Search, and finished with the same single hairline along its bottom edge.
+ * Bottom ergonomic control deck for the app drawer, resting right above the navigation bar on the
+ * same obsidian sheet hardware as `SearchBottomDeck`, so every filter, profile toggle, search
+ * entry, and edit control sits directly under the thumb.
  *
- * On the cover screen it is two rows: the way into Search and the edit button, then the filters.
- * Unfolded there is room for all of it on one.
+ * On the cover screen it stacks two rows (filters on top, Search + Edit on the bottom row closest
+ * to the thumb). Unfolded there is room for all controls in one balanced bottom bar.
  *
- * @param topInset the height of the status bar, which the glass runs up behind.
+ * @param bottomInset the height of the navigation bar, which the obsidian sheet extends behind.
  * @param startInset room for a display cutout or curved edge at the start, and [endInset] the end.
  */
 @Composable
-internal fun AppDrawerHeader(
+internal fun AppDrawerDeck(
     filter: DrawerFilter,
     tags: List<Tag>,
     showFavorites: Boolean,
     profiles: List<Profile>,
     colors: DeckColors,
-    topInset: Dp,
+    bottomInset: Dp,
     startInset: Dp,
     endInset: Dp,
     contentMaxWidth: Dp,
@@ -86,8 +100,10 @@ internal fun AppDrawerHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.background)
-            .padding(top = topInset),
+            .clip(SheetShape)
+            .background(colors.deck)
+            .drawerDeckTopEdge(colors.headerEdge)
+            .padding(bottom = bottomInset),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BoxWithConstraints(
@@ -128,7 +144,7 @@ internal fun AppDrawerHeader(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SearchJumpPill(
@@ -138,8 +154,8 @@ internal fun AppDrawerHeader(
                     )
                     Spacer(Modifier.width(10.dp))
                     filters(true)
-                    Spacer(Modifier.width(2.dp))
-                    HeaderIconButton(
+                    Spacer(Modifier.width(8.dp))
+                    DeckActionButton(
                         icon = R.drawable.edit_20px,
                         description = stringResource(R.string.menu_item_edit_favs),
                         colors = colors,
@@ -150,41 +166,63 @@ internal fun AppDrawerHeader(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                        .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        filters(false)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         SearchJumpPill(
                             colors = colors,
                             onClick = onOpenSearch,
                             modifier = Modifier.weight(1f),
                         )
-                        Spacer(Modifier.width(2.dp))
-                        HeaderIconButton(
+                        DeckActionButton(
                             icon = R.drawable.edit_20px,
                             description = stringResource(R.string.menu_item_edit_favs),
                             colors = colors,
                             onClick = onEdit,
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        filters(false)
-                    }
                 }
             }
         }
-        Spacer(
-            Modifier
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(colors.headerEdge)
-        )
     }
 }
 
 /**
- * What looks like the search field of Search and is the way to it: a tap leaves the drawer for
- * Search with the keyboard up.
+ * Hairline along the deck's rounded top edge, fading smoothly down the corners — mirrors
+ * `SearchBottomDeck`'s top edge so both bottom sheets feel like one piece of hardware.
+ */
+private fun Modifier.drawerDeckTopEdge(color: Color): Modifier = drawWithCache {
+    val stroke = 0.5.dp.toPx()
+    val half = stroke / 2f
+    val corner = SheetCorner.toPx()
+    val edge = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = half,
+                top = half,
+                right = size.width - half,
+                bottom = size.height + corner,
+                topLeftCornerRadius = CornerRadius(corner),
+                topRightCornerRadius = CornerRadius(corner),
+            )
+        )
+    }
+    val fade = Brush.verticalGradient(0f to color, 1f to Color.Transparent, startY = 0f, endY = corner * 1.5f)
+    onDrawWithContent {
+        drawContent()
+        drawPath(edge, fade, style = Stroke(stroke))
+    }
+}
+
+/**
+ * Matches Search's command pill: tapping leaves the drawer for Search with the keyboard up.
  */
 @Composable
 private fun SearchJumpPill(
@@ -216,8 +254,8 @@ private fun SearchJumpPill(
         Text(
             text = stringResource(R.string.app_drawer_search_hint),
             style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = 16.sp,
-                lineHeight = 22.sp,
+                fontSize = 15.5.sp,
+                lineHeight = 21.sp,
                 letterSpacing = 0.1.sp,
             ),
             color = colors.contentFaint,
@@ -227,9 +265,9 @@ private fun SearchJumpPill(
     }
 }
 
-/** A quiet icon in a round target, the height of the search pill beside it. */
+/** Reachable obsidian glass action key matching the height of the search pill beside it. */
 @Composable
-private fun HeaderIconButton(
+private fun DeckActionButton(
     @DrawableRes icon: Int,
     description: String,
     colors: DeckColors,
@@ -238,7 +276,9 @@ private fun HeaderIconButton(
     Box(
         modifier = Modifier
             .size(SearchPillHeight)
-            .clip(SearchPillShape)
+            .clip(ActionButtonShape)
+            .background(colors.tile)
+            .border(BorderStroke(0.5.dp, colors.tileBorder), ActionButtonShape)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -252,12 +292,10 @@ private fun HeaderIconButton(
 }
 
 /**
- * All, the favourites and one pill per pinned tag, in a row that scrolls sideways when they do
- * not fit.
+ * All, favorites, and one pill per pinned tag, in a row that scrolls sideways only when needed.
  *
- * While it can scroll, the row keeps every sideways drag that starts on it, including the part
- * left over at either end, so reaching the last tag never starts to slide the drawer away. A row
- * that fits has nothing to scroll and lets the drag through to the page.
+ * While scrollable, the row keeps sideways drags so reaching the last tag never slides the drawer
+ * away; when everything fits, sideways drags pass straight through to swipe back to Home.
  */
 @Composable
 private fun FilterPills(
@@ -315,8 +353,8 @@ private fun FilterPills(
 }
 
 /**
- * The work profile and the private space, kept at the end of the header where they cannot scroll
- * out of reach. Icons alone on the cover screen, named when there is room.
+ * Work profile and private space toggles, pinned at the trailing end of the filter row so they
+ * never scroll out of reach. Icon-only on Cover, labelled when unfolded.
  */
 @Composable
 private fun ProfilePills(
