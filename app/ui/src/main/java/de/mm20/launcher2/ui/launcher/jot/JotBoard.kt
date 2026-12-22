@@ -287,7 +287,7 @@ fun JotBoard(
             },
             modifier = Modifier
                 .then(if (isUnfolded) Modifier.widthIn(max = 620.dp) else Modifier)
-                .padding(bottom = 10.dp),
+                .padding(top = 6.dp, bottom = 10.dp),
         )
     }
 

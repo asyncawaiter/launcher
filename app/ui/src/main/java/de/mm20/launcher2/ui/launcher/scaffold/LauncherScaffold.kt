@@ -329,13 +329,17 @@ internal class LauncherScaffoldState(
 
     val statusBarScrim by derivedStateOf {
         val active = if (isSettledOnSecondaryPage) currentComponent else config.homeComponent
-        if (active is SearchComponent || active?.ownsHeader == true) return@derivedStateOf false
+        if (active is SearchComponent || active?.ownsHeader == true || active?.elevatesChromeOnScroll == false) {
+            return@derivedStateOf false
+        }
         !isAtTop
     }
 
     val navBarScrim by derivedStateOf {
         val active = if (isSettledOnSecondaryPage) currentComponent else config.homeComponent
-        if (active is SearchComponent || active?.ownsHeader == true) return@derivedStateOf false
+        if (active is SearchComponent || active?.ownsHeader == true || active?.elevatesChromeOnScroll == false) {
+            return@derivedStateOf false
+        }
         !isAtBottom
     }
 
@@ -391,6 +395,7 @@ internal class LauncherScaffoldState(
             when (config.homeComponent.isAtTop.value) {
                 true if config.homeComponent.drawBackground -> SearchBarLevel.Active
                 true -> SearchBarLevel.Resting
+                false if !config.homeComponent.elevatesChromeOnScroll -> SearchBarLevel.Resting
                 false -> SearchBarLevel.Raised
                 null -> null
             }
@@ -398,6 +403,7 @@ internal class LauncherScaffoldState(
             when (config.homeComponent.isAtBottom.value) {
                 true if config.homeComponent.drawBackground -> SearchBarLevel.Active
                 true -> SearchBarLevel.Resting
+                false if !config.homeComponent.elevatesChromeOnScroll -> SearchBarLevel.Resting
                 false -> SearchBarLevel.Raised
                 null -> null
             }
@@ -414,6 +420,7 @@ internal class LauncherScaffoldState(
             when (component?.isAtTop?.value) {
                 true if (component.drawBackground) -> SearchBarLevel.Active
                 true -> SearchBarLevel.Resting
+                false if !component.elevatesChromeOnScroll -> SearchBarLevel.Resting
                 false -> SearchBarLevel.Raised
                 null -> null
             }
@@ -421,6 +428,7 @@ internal class LauncherScaffoldState(
             when (component?.isAtBottom?.value) {
                 true if (component.drawBackground) -> SearchBarLevel.Active
                 true -> SearchBarLevel.Resting
+                false if !component.elevatesChromeOnScroll -> SearchBarLevel.Resting
                 false -> SearchBarLevel.Raised
                 null -> null
             }

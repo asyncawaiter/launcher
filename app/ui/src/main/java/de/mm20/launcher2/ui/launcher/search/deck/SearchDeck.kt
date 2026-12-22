@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,11 +44,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.ui.R
@@ -55,7 +57,6 @@ import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 import de.mm20.launcher2.ui.launcher.search.command.dispatchQueryToTarget
 import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
 import de.mm20.launcher2.ui.launcher.search.lens.hintRes
-import de.mm20.launcher2.ui.launcher.search.lens.iconRes
 import de.mm20.launcher2.ui.launcher.widgets.clock.launchGoogleLens
 import de.mm20.launcher2.ui.launcher.widgets.clock.launchGoogleSongSearch
 import de.mm20.launcher2.ui.launcher.widgets.clock.launchShazam
@@ -66,25 +67,26 @@ import de.mm20.launcher2.ui.modifier.consumeAllScrolling
 private val SheetCorner = 20.dp
 private val SheetShape = RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)
 
-/** How tall the cover deck is, for the frame before it has been measured. */
-internal val SearchDeckRestingHeight = 154.dp
+private val CoverSlabCorner = 22.dp
+private val CoverSlabShape = RoundedCornerShape(CoverSlabCorner)
+private val UnfoldedSlabCorner = 26.dp
+private val UnfoldedSlabShape = RoundedCornerShape(UnfoldedSlabCorner)
+
+/** How tall the cover deck is, for the frame before it has been measured (4 + 40 + 46 + 42 + 6). */
+internal val SearchDeckRestingHeight = 138.dp
 
 /**
- * The command deck of Search: one sheet of obsidian docked at the bottom of the screen, right on
- * top of the keyboard while it is up and right above the navigation bar while it is not, so
- * everything that is pressed in Search is under the thumbs. Three rows, always visible, that read
- * as one piece of hardware rather than three toolbars:
- * 1. The lens rail (all 8 lenses).
- * 2. The launch keys (AI & web targets) and Jot beside them.
- * 3. The command pill (+ Online / Hidden on cover), last, so the field rests on the keyboard.
+ * The B+ Composer command deck of Search: one obsidian sheet docked at the bottom of the screen,
+ * riding directly above the keyboard when up or the navigation bar when down.
  *
- * The results read top to bottom above it, from under the status bar down to the deck.
- *
- * @param focused whether the search field should hold focus.
- * @param onFocused called when the user puts the cursor in the field.
- * @param onHeightChange reports the deck's own height, without the navigation bar or the keyboard
- * under it, so the results can end above it.
- * @param onDismiss called when the deck is swiped down, which leaves Search for Home.
+ * Three visual languages replace ten bordered grey boxes:
+ * 1. Plain typographic lens words (`Apps · People · Events · Files · Jots · Alerts · System`) that
+ *    filter results above with sky superscript counts and a solid light active pill.
+ * 2. One unified composer slab holding the search input (with a tappable sky inline active-lens
+ *    pill, Song Search / long-press Shazam, and Google Lens inside the field).
+ * 3. Bare colored brand logos (`Gemini · Claude · Maps · YouTube · Play · Google`) on the slab's
+ *    darker base tray — stacked beneath the input on Cover (`138dp`), side-by-side on Unfolded
+ *    (`104dp`).
  */
 @Composable
 fun SearchBottomDeck(
@@ -98,7 +100,6 @@ fun SearchBottomDeck(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val isUnfolded = LocalIsUnfolded.current
-    val wideLabels = LocalConfiguration.current.screenWidthDp >= 900
     val colors = deckColors()
 
     val query by viewModel.searchQuery
@@ -164,104 +165,136 @@ fun SearchBottomDeck(
         dispatchQueryToTarget(context, target, query)
     }
 
-    val lenses: @Composable () -> Unit = {
-        if (isUnfolded) {
-            DeckLensRow(
-                scope = scope,
-                counts = counts,
-                hasQuery = query.isNotEmpty(),
-                colors = colors,
-                onSelect = onSelectLens,
-            )
-        } else {
-            DeckLensGrid(
-                scope = scope,
-                counts = counts,
-                hasQuery = query.isNotEmpty(),
-                colors = colors,
-                onSelect = onSelectLens,
-            )
-        }
-    }
-    val launchKeys: @Composable () -> Unit = {
-        DeckActionStrip(
-            saved = saved,
-            targets = targets,
-            colors = colors,
-            labelFor = { if (!isUnfolded) null else if (wideLabels) it.unfoldedLabel else it.shortLabel },
-            onDispatch = onDispatch,
-            onUndoJot = { viewModel.undoJotSave() },
-            notice = notice,
-        )
-    }
+    val lensDesc = stringResource(R.string.google_bar_lens)
+    val songDesc = stringResource(R.string.google_bar_song_search)
 
-    // The veil and the sheet are one column, so the veil always ends exactly where the sheet
-    // starts. Neither the column nor the veil takes any touch: a tap in the veil reaches the
-    // result under it.
     Column(modifier = modifier.fillMaxWidth()) {
         SearchDeckVeil(colors)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // The sheet is solid, so the two notches its round corners would cut out of the
-                // veil's edge are filled in behind it.
                 .drawBehind { drawRect(colors.deck, size = Size(size.width, SheetCorner.toPx())) }
                 .consumeAllScrolling()
                 .swipeDownToDismiss(onDismiss)
                 .clip(SheetShape)
                 .background(colors.deck)
-                .sheetTopEdge(colors.headerEdge)
-                // The sheet itself runs down behind the navigation bar and the keyboard. Its rows stop
-                // above whichever of the two is taller.
+                .topEdgeHairline(colors.headerEdge, SheetCorner)
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // Measured inside the two paddings above: the results are already kept clear of
-                    // the navigation bar and the keyboard, and only need to know the deck's own height.
                     .onSizeChanged { onHeightChange(it.height) }
                     .padding(
                         start = if (isUnfolded) 12.dp else 8.dp,
                         end = if (isUnfolded) 12.dp else 8.dp,
-                        top = 8.dp,
+                        top = 4.dp,
                         bottom = 6.dp,
                     ),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isUnfolded) 2.dp else 0.dp),
             ) {
-                lenses()
-                launchKeys()
-                val lensDesc = stringResource(R.string.google_bar_lens)
-                val songDesc = stringResource(R.string.google_bar_song_search)
+                DeckLensBar(
+                    scope = scope,
+                    counts = counts,
+                    hasQuery = query.isNotEmpty(),
+                    isUnfolded = isUnfolded,
+                    colors = colors,
+                    onSelect = onSelectLens,
+                )
 
                 if (isUnfolded) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Row(
                             modifier = Modifier
-                                .widthIn(max = 760.dp)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                .widthIn(max = 820.dp)
+                                .fillMaxWidth()
+                                .height(UnfoldedSlabHeight)
+                                .clip(UnfoldedSlabShape)
+                                .topEdgeHairline(colors.composerTopRim, UnfoldedSlabCorner),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             DeckSearchInput(
                                 query = query,
                                 onQueryChange = { viewModel.search(it) },
                                 hint = stringResource(scope.lens.hintRes),
-                                leadingIcon = scope.lens.iconRes,
+                                activeLens = scope.lens,
+                                onClearLens = { if (scope.lens != SearchLens.All) onSelectLens(scope.lens) },
                                 focused = focused,
                                 onFocused = onFocused,
                                 onGo = onGo,
                                 colors = colors,
+                                height = UnfoldedSlabHeight,
                                 reply = reply,
                                 modifier = Modifier.weight(1f),
+                                trailing = {
+                                    DeckFieldAssistButton(
+                                        icon = R.drawable.music_note_24px,
+                                        contentDescription = songDesc,
+                                        label = "Song",
+                                        colors = colors,
+                                        onClick = {
+                                            tick()
+                                            launchGoogleSongSearch(context)
+                                        },
+                                        onLongClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            launchShazam(context)
+                                        },
+                                    )
+                                    DeckFieldAssistButton(
+                                        icon = R.drawable.ic_google_lens_20dp,
+                                        contentDescription = lensDesc,
+                                        label = "Lens",
+                                        colors = colors,
+                                        onClick = {
+                                            tick()
+                                            launchGoogleLens(context)
+                                        },
+                                    )
+                                },
                             )
-                            if (reply == null) {
-                                DeckAssistButton(
+                            Spacer(
+                                Modifier
+                                    .width(0.5.dp)
+                                    .fillMaxHeight()
+                                    .background(colors.hairline),
+                            )
+                            DeckComposerTray(
+                                saved = saved,
+                                targets = targets,
+                                colors = colors,
+                                isUnfolded = true,
+                                onDispatch = onDispatch,
+                                onUndoJot = { viewModel.undoJotSave() },
+                                notice = notice,
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CoverSlabShape)
+                            .topEdgeHairline(colors.composerTopRim, CoverSlabCorner),
+                    ) {
+                        DeckSearchInput(
+                            query = query,
+                            onQueryChange = { viewModel.search(it) },
+                            hint = stringResource(scope.lens.hintRes),
+                            activeLens = scope.lens,
+                            onClearLens = { if (scope.lens != SearchLens.All) onSelectLens(scope.lens) },
+                            focused = focused,
+                            onFocused = onFocused,
+                            onGo = onGo,
+                            colors = colors,
+                            height = CoverFieldHeight,
+                            reply = reply,
+                            modifier = Modifier.fillMaxWidth(),
+                            trailing = {
+                                DeckFieldAssistButton(
                                     icon = R.drawable.music_note_24px,
                                     contentDescription = songDesc,
-                                    label = "Song",
-                                    signal = false,
                                     colors = colors,
                                     onClick = {
                                         tick()
@@ -272,64 +305,26 @@ fun SearchBottomDeck(
                                         launchShazam(context)
                                     },
                                 )
-                                DeckAssistButton(
+                                DeckFieldAssistButton(
                                     icon = R.drawable.ic_google_lens_20dp,
                                     contentDescription = lensDesc,
-                                    label = "Lens",
-                                    signal = false,
                                     colors = colors,
                                     onClick = {
                                         tick()
                                         launchGoogleLens(context)
                                     },
                                 )
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DeckSearchInput(
-                            query = query,
-                            onQueryChange = { viewModel.search(it) },
-                            hint = stringResource(scope.lens.hintRes),
-                            leadingIcon = scope.lens.iconRes,
-                            focused = focused,
-                            onFocused = onFocused,
-                            onGo = onGo,
-                            colors = colors,
-                            reply = reply,
-                            modifier = Modifier.weight(1f),
+                            },
                         )
-                        if (reply == null) {
-                            DeckAssistButton(
-                                icon = R.drawable.music_note_24px,
-                                contentDescription = songDesc,
-                                signal = false,
-                                colors = colors,
-                                onClick = {
-                                    tick()
-                                    launchGoogleSongSearch(context)
-                                },
-                                onLongClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    launchShazam(context)
-                                },
-                            )
-                            DeckAssistButton(
-                                icon = R.drawable.ic_google_lens_20dp,
-                                contentDescription = lensDesc,
-                                signal = false,
-                                colors = colors,
-                                onClick = {
-                                    tick()
-                                    launchGoogleLens(context)
-                                },
-                            )
-                        }
+                        DeckComposerTray(
+                            saved = saved,
+                            targets = targets,
+                            colors = colors,
+                            isUnfolded = false,
+                            onDispatch = onDispatch,
+                            onUndoJot = { viewModel.undoJotSave() },
+                            notice = notice,
+                        )
                     }
                 }
             }
@@ -380,28 +375,26 @@ fun SearchStatusBarVeil(modifier: Modifier = Modifier) {
 }
 
 /**
- * The hairline of light along the sheet's top edge. It follows the round corners and fades out
- * down the sides, so the sheet is finished along the top without being boxed in at the edges of
- * the screen.
+ * A hairline of light along a rounded container's top edge that follows the top corners and fades
+ * out down the sides, finishing the silhouette without boxing it in.
  */
-private fun Modifier.sheetTopEdge(color: Color): Modifier = drawWithCache {
+private fun Modifier.topEdgeHairline(color: Color, cornerRadius: Dp): Modifier = drawWithCache {
     val stroke = 0.5.dp.toPx()
     val half = stroke / 2f
-    val corner = SheetCorner.toPx()
+    val corner = cornerRadius.toPx()
     val edge = Path().apply {
         addRoundRect(
             RoundRect(
                 left = half,
                 top = half,
                 right = size.width - half,
-                // Closed far below the sheet, where it is never drawn.
                 bottom = size.height + corner,
                 topLeftCornerRadius = CornerRadius(corner),
                 topRightCornerRadius = CornerRadius(corner),
             )
         )
     }
-    val fade = Brush.verticalGradient(0f to color, 1f to Color.Transparent, startY = 0f, endY = corner * 1.5f)
+    val fade = Brush.verticalGradient(0f to color, 1f to Color.Transparent, startY = 0f, endY = corner * 1.4f)
     onDrawWithContent {
         drawContent()
         drawPath(edge, fade, style = Stroke(stroke))

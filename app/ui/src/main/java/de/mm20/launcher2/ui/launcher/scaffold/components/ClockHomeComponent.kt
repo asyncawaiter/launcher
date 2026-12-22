@@ -16,6 +16,10 @@ internal object ClockHomeComponent : ScaffoldComponent() {
 
     override val hasIme: Boolean = true
 
+    // ClockWidget / JotBoard is inset below the status bar and search bar, so scrolling inside it
+    // never passes behind the top bar and must not trigger the status bar scrim or raised bar pill.
+    override val elevatesChromeOnScroll: Boolean = false
+
     private val _isAtTop = mutableStateOf<Boolean?>(true)
     override var isAtTop: State<Boolean?> = _isAtTop
     override var isAtBottom: State<Boolean?> = mutableStateOf(true)

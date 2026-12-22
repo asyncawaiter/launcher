@@ -11,9 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +66,7 @@ import de.mm20.launcher2.ui.launcher.search.results.AlertRow
 import kotlinx.coroutines.delay
 
 private val ShelfPillHeight = 36.dp
-private val ShelfPillGap = 8.dp
+private val ShelfPillGap = 4.dp
 private const val MeetingTickMillis = 20_000L
 
 /**
@@ -283,17 +281,15 @@ private fun ShelfTogglePill(
     @DrawableRes leadingIcon: Int? = null,
     dotColor: Color? = null,
 ) {
-    val fill by animateColorAsState(if (expanded) colors.accentTile else colors.card, tween(140))
-    val rim by animateColorAsState(if (expanded) colors.accentBorder else colors.cardRim, tween(140))
-    val ink by animateColorAsState(if (expanded) colors.content else colors.contentMuted, tween(140))
-    val chevronRotation by animateFloatAsState(if (expanded) 180f else 0f, tween(160))
+    val fill by animateColorAsState(if (expanded) colors.accentTile else Color.Transparent, tween(140), label = "shelf fill")
+    val ink by animateColorAsState(if (expanded) colors.content else colors.contentMuted, tween(140), label = "shelf ink")
+    val chevronRotation by animateFloatAsState(if (expanded) 180f else 0f, tween(160), label = "shelf chevron")
 
     Row(
         modifier = Modifier
             .height(ShelfPillHeight)
             .clip(CircleShape)
             .background(fill)
-            .border(BorderStroke(if (expanded) 0.75.dp else 0.5.dp, rim), CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { selected = expanded }
             .padding(start = 12.dp, end = 9.dp),
@@ -321,7 +317,7 @@ private fun ShelfTogglePill(
         }
         Text(
             text = label,
-            fontSize = 12.5.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = ink,
             maxLines = 1,
@@ -350,10 +346,8 @@ private fun ShelfActionPill(
         modifier = Modifier
             .height(ShelfPillHeight)
             .clip(CircleShape)
-            .background(colors.card)
-            .border(BorderStroke(0.5.dp, colors.cardRim), CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 11.dp, end = 13.dp),
+            .padding(start = 11.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -365,7 +359,7 @@ private fun ShelfActionPill(
         Spacer(Modifier.width(6.dp))
         Text(
             text = label,
-            fontSize = 12.5.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = colors.contentMuted,
             maxLines = 1,

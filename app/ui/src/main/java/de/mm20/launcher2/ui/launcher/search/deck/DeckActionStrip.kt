@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -52,14 +51,15 @@ import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 private val IdleChipShape = RoundedCornerShape(10.dp)
 private val IdleChipHeight = 30.dp
 private val Gap = 6.dp
+private val UnfoldedLogoSlot = 44.dp
 
-/** What the strip is showing. It changes content, never height. */
-private enum class StripMode { Saved, Notice, Typing }
+/** What the composer tray is showing. It changes content, never height. */
+private enum class TrayMode { Saved, Notice, Targets }
 
 /**
- * One line that takes the strip over for a moment.
+ * One line that takes the tray over for a moment.
  *
- * @param action what can still be done about it, with its label.
+ * @param actionLabel what can still be done about it, with its label.
  */
 internal class StripNotice(
     val text: String,
@@ -69,146 +69,111 @@ internal class StripNotice(
 )
 
 /**
- * The middle row of the Search deck, always visible between the lenses and the field: the launch
- * keys, one key of smoked glass for every AI and web target.
+ * Tier 3 of the B+ Composer slab: the darker launch tray housing bare colored brand logos
+ * (Gemini · Claude · Maps · YouTube · Play · Google rightmost).
  *
- * - Right after a jot is saved, the row is a confirmation with Undo;
- * - while a reply is being written, or right after something was sent, one line saying so;
- * - otherwise the launch keys (with Google pinned rightmost). Tapping a key with text dispatches
- *   the query; with an empty field it opens the target app.
- *
- * Whatever it shows, the row is [DeckKeyHeight] tall, so nothing under or over it ever moves.
- *
- * @param labelFor the name to show beside a target's icon, or null for the icon alone.
+ * - On Cover it forms the lower `42dp` band of the unified slab, sharing width evenly (~63dp each).
+ * - On Unfolded it forms the trailing band of the single `52dp` slab, separated from the field by
+ *   a hairline.
+ * - Temporarily crossfades to an inline Saved/Undo or Notice/Cancel bar without changing slab height.
  */
 @Composable
-internal fun DeckActionStrip(
+internal fun DeckComposerTray(
     saved: JotSaved?,
     targets: List<DispatchTarget>,
     colors: DeckColors,
-    labelFor: (DispatchTarget) -> String?,
+    isUnfolded: Boolean,
     onDispatch: (DispatchTarget) -> Unit,
     onUndoJot: () -> Unit,
     modifier: Modifier = Modifier,
     notice: StripNotice? = null,
 ) {
     val mode = when {
-        saved != null -> StripMode.Saved
-        notice != null -> StripMode.Notice
-        else -> StripMode.Typing
+        saved != null -> TrayMode.Saved
+        notice != null -> TrayMode.Notice
+        else -> TrayMode.Targets
+    }
+
+    val googleTarget = targets.firstOrNull { it == DispatchTarget.Google }
+    val orderedTargets = if (googleTarget != null) {
+        targets.filterNot { it == DispatchTarget.Google } + googleTarget
+    } else {
+        targets
+    }
+
+    val trayModifier = if (isUnfolded) {
+        modifier
+            .fillMaxHeight()
+            .background(colors.composerTray)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .height(CoverTrayHeight)
+            .background(colors.composerTray)
     }
 
     AnimatedContent(
         targetState = mode,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(DeckKeyHeight),
+        modifier = trayModifier,
         transitionSpec = { fadeIn(tween(90)) togetherWith fadeOut(tween(70)) },
-        label = "deck action strip",
+        label = "composer tray",
     ) { current ->
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(Gap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            when (current) {
-                StripMode.Saved -> SavedRow(saved = saved, colors = colors, onUndo = onUndoJot)
-
-                StripMode.Notice -> NoticeRow(notice = notice, colors = colors)
-
-                StripMode.Typing -> {
-                    val googleTarget = targets.firstOrNull { it == DispatchTarget.Google }
-                    val orderedTargets = if (googleTarget != null) {
-                        targets.filterNot { it == DispatchTarget.Google } + googleTarget
-                    } else {
-                        targets
-                    }
-                    LaunchKeys(
-                        targets = orderedTargets,
-                        colors = colors,
-                        labelFor = labelFor,
-                        onDispatch = onDispatch,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * The launch keys. On the cover they are icons alone and share the row's width evenly. Unfolded
- * each key is as wide as its name needs, the assistants stand apart from the web targets, and the
- * row scrolls if the screen is short of it: a name is never cut to fit.
- */
-@Composable
-private fun LaunchKeys(
-    targets: List<DispatchTarget>,
-    colors: DeckColors,
-    labelFor: (DispatchTarget) -> String?,
-    onDispatch: (DispatchTarget) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val showLabels = targets.any { labelFor(it) != null }
-    if (showLabels) {
-        Box(
-            modifier = modifier,
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
+        when (current) {
+            TrayMode.Saved -> Row(
                 modifier = Modifier
+                    .then(if (isUnfolded) Modifier.widthIn(min = 240.dp, max = 340.dp) else Modifier.fillMaxWidth())
                     .fillMaxHeight()
-                    .horizontalScroll(rememberScrollState()),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(Gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val (ai, web) = targets.partition { it.isAiTarget }
-                ai.forEach { target ->
-                    DispatchTile(
-                        target = target,
-                        label = labelFor(target),
-                        enabled = true,
-                        colors = colors,
-                        onClick = { onDispatch(target) },
-                    )
-                }
-                if (ai.isNotEmpty() && web.isNotEmpty()) {
-                    Spacer(
-                        Modifier
-                            .padding(horizontal = 2.dp)
-                            .width(1.dp)
-                            .height(16.dp)
-                            .background(colors.divider)
-                    )
-                }
-                web.forEach { target ->
-                    DispatchTile(
-                        target = target,
-                        label = labelFor(target),
-                        enabled = true,
-                        colors = colors,
-                        onClick = { onDispatch(target) },
-                    )
-                }
+                SavedRow(saved = saved, colors = colors, onUndo = onUndoJot)
             }
-        }
-    } else {
-        Row(
-            modifier = modifier,
-            horizontalArrangement = Arrangement.spacedBy(Gap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            targets.forEach { target ->
-                DispatchTile(
-                    target = target,
-                    label = null,
-                    enabled = true,
-                    colors = colors,
-                    onClick = { onDispatch(target) },
-                    modifier = Modifier.weight(1f),
-                )
+
+            TrayMode.Notice -> Row(
+                modifier = Modifier
+                    .then(if (isUnfolded) Modifier.widthIn(min = 220.dp, max = 340.dp) else Modifier.fillMaxWidth())
+                    .fillMaxHeight()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(Gap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NoticeRow(notice = notice, colors = colors)
+            }
+
+            TrayMode.Targets -> if (isUnfolded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    orderedTargets.forEach { target ->
+                        ComposerLaunchLogo(
+                            target = target,
+                            colors = colors,
+                            onClick = { onDispatch(target) },
+                            modifier = Modifier.width(UnfoldedLogoSlot),
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    orderedTargets.forEach { target ->
+                        ComposerLaunchLogo(
+                            target = target,
+                            colors = colors,
+                            onClick = { onDispatch(target) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
     }
@@ -229,7 +194,6 @@ internal fun DeckIdleChips(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            // The same 8dp that separates the cards below it.
             .padding(bottom = 8.dp)
             .height(IdleChipHeight)
             .horizontalScroll(rememberScrollState()),
@@ -256,13 +220,6 @@ fun LazyListScope.DeckIdleChipsItem(
     }
 }
 
-/** One recessed tray in the keys' place and of their cut, carrying a line of text instead. */
-private fun Modifier.messageTray(colors: DeckColors): Modifier = this
-    .clip(DeckKeyShape)
-    .background(colors.dock)
-    .border(BorderStroke(0.5.dp, colors.dockRim), DeckKeyShape)
-    .padding(horizontal = 12.dp)
-
 @Composable
 private fun RowScope.NoticeRow(
     notice: StripNotice?,
@@ -271,15 +228,14 @@ private fun RowScope.NoticeRow(
     Row(
         modifier = Modifier
             .weight(1f)
-            .fillMaxHeight()
-            .messageTray(colors),
+            .fillMaxHeight(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (notice != null) {
             Icon(
                 painter = painterResource(notice.icon),
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(17.dp),
                 tint = colors.content,
             )
             Spacer(Modifier.width(8.dp))
@@ -301,6 +257,7 @@ private fun RowScope.NoticeRow(
             label = action,
             colors = colors,
             shape = DeckKeyShape,
+            compact = true,
             onClick = notice.onAction,
         )
     }
@@ -315,18 +272,16 @@ private fun RowScope.SavedRow(
     Row(
         modifier = Modifier
             .weight(1f)
-            .fillMaxHeight()
-            .messageTray(colors),
+            .fillMaxHeight(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Done, and said in the one colour that means done.
         Icon(
             painter = painterResource(R.drawable.check_circle_20px),
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(17.dp),
             tint = colors.live,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(7.dp))
         Text(
             text = stringResource(R.string.search_deck_jot_saved),
             fontSize = 13.sp,
@@ -335,12 +290,11 @@ private fun RowScope.SavedRow(
             maxLines = 1,
             softWrap = false,
         )
-        Spacer(Modifier.width(8.dp))
-        // The jot's own words are the one thing here that may be too long to show whole.
+        Spacer(Modifier.width(7.dp))
         Text(
             text = listOfNotNull(saved?.task?.text, saved?.timeLabel).joinToString("  ·  "),
             modifier = Modifier.weight(1f),
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             color = colors.contentMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -351,19 +305,11 @@ private fun RowScope.SavedRow(
         label = stringResource(R.string.action_undo),
         colors = colors,
         shape = DeckKeyShape,
+        compact = true,
         onClick = onUndo,
     )
 }
 
-/**
- * A labelled button that fills the height of the row it is in, so its touch target is the whole
- * row. At rest it is frosted glass. While it is [solid] it is the one thing to press: a white pill
- * with dark text.
- *
- * @param prominent at rest it is the white glass of something picked rather than a quiet tile:
- * for the one button of the row that is always worth pressing.
- * @param compact the smaller cut, for the chips above the results.
- */
 @Composable
 private fun StripChip(
     @DrawableRes icon: Int,
@@ -380,10 +326,10 @@ private fun StripChip(
     val restFill = if (prominent) colors.accentTile else colors.tile
     val restRim = if (prominent) colors.accentBorder else colors.tileBorder
     val restGlyph = if (prominent) colors.accent else colors.contentMuted
-    val fill by animateColorAsState(if (solid) colors.cta else restFill, tween(140))
-    val rim by animateColorAsState(if (solid) Color.Transparent else restRim, tween(140))
-    val ink by animateColorAsState(if (solid) colors.onCta else colors.content, tween(140))
-    val glyph by animateColorAsState(if (solid) colors.onCta else restGlyph, tween(140))
+    val fill by animateColorAsState(if (solid) colors.cta else restFill, tween(140), label = "chip fill")
+    val rim by animateColorAsState(if (solid) Color.Transparent else restRim, tween(140), label = "chip rim")
+    val ink by animateColorAsState(if (solid) colors.onCta else colors.content, tween(140), label = "chip ink")
+    val glyph by animateColorAsState(if (solid) colors.onCta else restGlyph, tween(140), label = "chip glyph")
     Row(
         modifier = Modifier
             .fillMaxHeight()
@@ -412,5 +358,3 @@ private fun StripChip(
         )
     }
 }
-
-private const val MaxRecentIdle = 6

@@ -1,5 +1,6 @@
 package de.mm20.launcher2.ui.launcher.search.deck
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -53,10 +54,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.annotation.DrawableRes
 import de.mm20.launcher2.ui.R
+import de.mm20.launcher2.ui.launcher.search.lens.SearchLens
+import de.mm20.launcher2.ui.launcher.search.lens.iconRes
+import de.mm20.launcher2.ui.launcher.search.lens.labelRes
 
 /**
  * What the field is doing while it answers a notification instead of searching.
@@ -71,32 +75,33 @@ internal class ReplyField(
     val onCancel: () -> Unit,
 )
 
-/** The command pill is this tall, and a full pill: its corner is half of that. */
-private val FieldHeight = 48.dp
-private val FieldShape = RoundedCornerShape(24.dp)
+internal val CoverFieldHeight = 46.dp
+internal val UnfoldedSlabHeight = 52.dp
 
 /**
- * The command pill, the last row of the Search deck: frosted glass with a hairline that brightens
- * while the cursor is in it, and room on its trailing edge for the always-visible toggles.
+ * The input tier of the B+ Composer slab: borderless on [DeckColors.composerField] so the unified
+ * slab itself carries the silhouette.
  *
- * While [reply] is set it is a reply box: a pill names who is being answered and cancels on tap,
- * the keyboard writes prose, and Enter or Send sends.
- *
- * @param focused whether the field should hold focus. Focus is requested and given up to follow
- * it, so the scaffold stays the one place that decides when the keyboard is up.
- * @param onFocused called when the user puts the cursor in the field.
+ * - When [activeLens] is not [SearchLens.All], a tappable sky-tinted inline pill names the active
+ *   scope right beside the cursor and clears it on tap.
+ * - While [reply] is set it becomes a reply box: a pill names who is being answered and cancels
+ *   on tap, the keyboard writes prose, and Enter or Send sends.
+ * - Song Search (tap Google Song Search / long-press Shazam) and Google Lens sit inside the
+ *   trailing edge as bare icon/label controls with no outer rings.
  */
 @Composable
 internal fun DeckSearchInput(
     query: String,
     onQueryChange: (String) -> Unit,
     hint: String,
-    @DrawableRes leadingIcon: Int,
+    activeLens: SearchLens,
+    onClearLens: () -> Unit,
     focused: Boolean,
     onFocused: () -> Unit,
     onGo: () -> Unit,
     colors: DeckColors,
     modifier: Modifier = Modifier,
+    height: Dp = CoverFieldHeight,
     reply: ReplyField? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
@@ -120,34 +125,45 @@ internal fun DeckSearchInput(
     }
 
     var hasFocus by remember { mutableStateOf(false) }
-    val rim by animateColorAsState(if (hasFocus) colors.fieldBorderFocused else colors.fieldBorder, tween(140))
-    val glyph by animateColorAsState(if (hasFocus) colors.content else colors.contentMuted, tween(140))
+    val glyph by animateColorAsState(
+        if (hasFocus) colors.content else colors.contentMuted,
+        tween(140),
+        label = "search glyph",
+    )
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = 16.sp,
         lineHeight = 22.sp,
         letterSpacing = 0.1.sp,
     )
+    val hasInlinePill = replying || activeLens != SearchLens.All
+
     Row(
         modifier = modifier
-            .height(FieldHeight)
-            .clip(FieldShape)
-            .background(colors.field)
-            .border(0.75.dp, rim, FieldShape)
-            // A reply's pill sits the same 7dp from the field's edge on every side it touches.
-            .padding(start = if (replying) 7.dp else 14.dp, end = 4.dp),
+            .height(height)
+            .background(colors.composerField)
+            .padding(start = if (hasInlinePill) 8.dp else 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (reply != null) {
-            ReplyPill(title = reply.title, colors = colors, onCancel = reply.onCancel)
-            Spacer(Modifier.width(9.dp))
-        } else {
-            Icon(
-                painter = painterResource(leadingIcon),
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = glyph,
-            )
-            Spacer(Modifier.width(9.dp))
+        when {
+            reply != null -> {
+                ReplyPill(title = reply.title, colors = colors, onCancel = reply.onCancel)
+                Spacer(Modifier.width(8.dp))
+            }
+
+            activeLens != SearchLens.All -> {
+                ActiveLensPill(lens = activeLens, colors = colors, onClear = onClearLens)
+                Spacer(Modifier.width(8.dp))
+            }
+
+            else -> {
+                Icon(
+                    painter = painterResource(R.drawable.search_24px),
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = glyph,
+                )
+                Spacer(Modifier.width(9.dp))
+            }
         }
         Box(
             modifier = Modifier.weight(1f),
@@ -155,7 +171,11 @@ internal fun DeckSearchInput(
         ) {
             if (field.text.isEmpty()) {
                 Text(
-                    text = if (replying) stringResource(R.string.search_reply_hint) else hint,
+                    text = when {
+                        replying -> stringResource(R.string.search_reply_hint)
+                        activeLens != SearchLens.All -> stringResource(R.string.search_hint_all)
+                        else -> hint
+                    },
                     style = textStyle,
                     color = colors.contentFaint,
                     maxLines = 1,
@@ -221,6 +241,68 @@ internal fun DeckSearchInput(
     }
 }
 
+/**
+ * Sky-tinted inline scope pill inside the input field (borrowed from direction C): keeps the
+ * active lens unmistakably visible right beside the query and clears it with one tap.
+ */
+@Composable
+private fun ActiveLensPill(
+    lens: SearchLens,
+    colors: DeckColors,
+    onClear: () -> Unit,
+) {
+    val label = stringResource(lens.labelRes)
+    val clearLabel = stringResource(R.string.action_clear)
+    val pill = RoundedCornerShape(15.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = clearLabel,
+                onClick = onClear,
+            )
+            .semantics { contentDescription = "$clearLabel $label" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(30.dp)
+                .clip(pill)
+                .background(colors.signalTile)
+                .border(0.5.dp, colors.signalBorder, pill)
+                .padding(start = 9.dp, end = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(lens.iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = colors.signal,
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.signal,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Spacer(Modifier.width(3.dp))
+            Icon(
+                painter = painterResource(R.drawable.close_20px),
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = colors.signal.copy(alpha = 0.78f),
+            )
+        }
+    }
+}
+
 /** Says who the reply goes to. The whole pill, at the field's full height, cancels the reply. */
 @Composable
 private fun ReplyPill(
@@ -228,10 +310,10 @@ private fun ReplyPill(
     colors: DeckColors,
     onCancel: () -> Unit,
 ) {
-    val pill = RoundedCornerShape(17.dp)
+    val pill = RoundedCornerShape(16.dp)
     Box(
         modifier = Modifier
-            .height(FieldHeight)
+            .fillMaxHeight()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -243,23 +325,23 @@ private fun ReplyPill(
     ) {
         Row(
             modifier = Modifier
-                .height(34.dp)
+                .height(32.dp)
                 .clip(pill)
                 .background(colors.accentTile)
                 .border(0.75.dp, colors.accentBorder, pill)
-                .padding(start = 11.dp, end = 7.dp),
+                .padding(start = 10.dp, end = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painter = painterResource(R.drawable.reply_24px),
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
                 tint = colors.accent,
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 text = stringResource(R.string.search_reply_to, title),
-                modifier = Modifier.widthIn(max = 150.dp),
+                modifier = Modifier.widthIn(max = 148.dp),
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.content,
                 maxLines = 1,
@@ -269,14 +351,14 @@ private fun ReplyPill(
             Icon(
                 painter = painterResource(R.drawable.close_20px),
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
                 tint = colors.contentMuted,
             )
         }
     }
 }
 
-/** A bare 48dp icon button for one-off actions such as Clear and Send. */
+/** A bare icon button for inline field actions such as Clear and Send. */
 @Composable
 internal fun DeckIconButton(
     @DrawableRes icon: Int,
@@ -288,7 +370,7 @@ internal fun DeckIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(width = 36.dp, height = 40.dp)
+            .size(width = 34.dp, height = 40.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -307,35 +389,26 @@ internal fun DeckIconButton(
 }
 
 /**
- * A dedicated smoked-glass quick-launch button sitting right beside the Search command pill
- * (used for Gemini Live and Google Lens). Full [FieldHeight] tall for effortless right-thumb
- * reach; icon-only on Cover and labelled on Unfolded.
+ * A bare quick-assist control sitting inside the trailing end of the composer input (used for
+ * Song Search / Shazam and Google Lens). Zero outer border or tile so the field stays unified.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun DeckAssistButton(
+internal fun DeckFieldAssistButton(
     @DrawableRes icon: Int,
     contentDescription: String,
     colors: DeckColors,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     label: String? = null,
-    signal: Boolean = false,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val fill = if (signal) colors.signalTile else colors.tile
-    val rim = if (signal) colors.signalBorder else colors.tileBorder
-    val tint = if (signal) colors.signal else colors.content
+    val tint = if (colors.isDark) colors.content.copy(alpha = 0.86f) else colors.content
     Row(
         modifier = modifier
-            .height(FieldHeight)
-            .then(if (label == null) Modifier.width(46.dp) else Modifier)
-            .deckGlass(
-                fill = fill,
-                rim = rim,
-                shape = FieldShape,
-                rimWidth = if (signal) 0.75.dp else 0.5.dp,
-            )
+            .height(40.dp)
+            .then(if (label == null) Modifier.width(40.dp) else Modifier)
+            .clip(RoundedCornerShape(20.dp))
             .semantics { this.contentDescription = contentDescription }
             .combinedClickable(
                 role = Role.Button,
@@ -343,14 +416,14 @@ internal fun DeckAssistButton(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = if (label == null) 0.dp else 14.dp),
+            .padding(horizontal = if (label == null) 0.dp else 11.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            modifier = Modifier.size(if (label == null) 21.dp else 19.dp),
+            modifier = Modifier.size(20.dp),
             tint = tint,
         )
         if (label != null) {
@@ -359,8 +432,8 @@ internal fun DeckAssistButton(
                 text = label,
                 fontSize = 13.sp,
                 lineHeight = 16.sp,
-                fontWeight = if (signal) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (signal) colors.signal else colors.content,
+                fontWeight = FontWeight.Medium,
+                color = tint,
                 maxLines = 1,
                 softWrap = false,
             )

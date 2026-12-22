@@ -32,6 +32,14 @@ internal abstract class ScaffoldComponent {
     open val ownsHeader: Boolean = false
 
     /**
+     * Whether content on this component scrolls behind the top status bar or search bar (e.g., a
+     * full-bleed widget feed), warranting a status/nav scrim and raised search bar when scrolled.
+     * Components whose internal scroll stays inset below the search bar (like the Home JotBoard)
+     * set this to false so scrolling never triggers a status-bar or search-bar theme shift.
+     */
+    open val elevatesChromeOnScroll: Boolean = true
+
+    /**
      * Whether haptic feedback should be used when the component is activated / dismissed.
      */
     open val hapticFeedback: Boolean = true

@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -113,10 +114,10 @@ internal fun JotTaskList(
 
     LazyColumn(
         state = state,
-        modifier = modifier.fadeTopEdge(state),
+        modifier = modifier.fadeScrollEdges(state),
         reverseLayout = true,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 10.dp),
     ) {
         items(
             items = rows,
@@ -171,28 +172,45 @@ private fun Modifier.animateRow(scope: LazyItemScope): Modifier = with(scope) {
     animateItem(fadeInSpec = tween(140), fadeOutSpec = tween(110))
 }
 
-/** Rows scrolling up towards the clock dissolve instead of being cut off in a hard line. */
-private fun Modifier.fadeTopEdge(state: LazyListState): Modifier = this
+/**
+ * Rows scrolling past the top edge (towards the search bar) or past the bottom edge (towards the
+ * capture bar) dissolve smoothly instead of being hard-clipped mid-row.
+ */
+private fun Modifier.fadeScrollEdges(state: LazyListState): Modifier = this
     .graphicsLayer {
-        compositingStrategy = if (state.canScrollForward) {
+        compositingStrategy = if (state.canScrollForward || state.canScrollBackward) {
             CompositingStrategy.Offscreen
         } else {
             CompositingStrategy.Auto
         }
     }
     .drawWithCache {
-        val fade = 20.dp.toPx()
-        val brush = Brush.verticalGradient(
+        val fade = 22.dp.toPx()
+        val topBrush = Brush.verticalGradient(
             colors = listOf(Color.Transparent, Color.Black),
             startY = 0f,
             endY = fade,
+        )
+        val bottomBrush = Brush.verticalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startY = (size.height - fade).coerceAtLeast(0f),
+            endY = size.height,
         )
         onDrawWithContent {
             drawContent()
             if (state.canScrollForward) {
                 drawRect(
-                    brush = brush,
+                    brush = topBrush,
                     size = Size(size.width, fade),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (state.canScrollBackward) {
+                val top = (size.height - fade).coerceAtLeast(0f)
+                drawRect(
+                    brush = bottomBrush,
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, size.height - top),
                     blendMode = BlendMode.DstIn,
                 )
             }

@@ -1,17 +1,13 @@
 package de.mm20.launcher2.ui.launcher.search.deck
 
 import android.graphics.drawable.Drawable
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -37,19 +33,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import de.mm20.launcher2.ktx.getApplicationIconOrNull
+import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.search.command.DispatchTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-/** Every launch key, the Jot pill beside them and the line that replaces them are this one cut. */
-internal val DeckKeyHeight = 38.dp
+internal val CoverTrayHeight = 42.dp
 internal val DeckKeyShape = RoundedCornerShape(12.dp)
 
-/** The logo in a key: smaller than the key by a clear margin, so the glass frames every one. */
-private val CoverKeyIcon = 20.dp
-private val UnfoldedKeyIcon = 19.dp
-private val KeyIconShape = RoundedCornerShape(6.dp)
+private val DefaultLogoSize = 24.dp
+private val FallbackIconShape = RoundedCornerShape(7.dp)
 
 private val iconCache = ConcurrentHashMap<String, Drawable>()
 private val iconMissing = ConcurrentHashMap.newKeySet<String>()
@@ -96,142 +90,88 @@ private fun rememberAppIcon(packageName: String?): Drawable? {
 }
 
 /**
- * One place to send the query: a key of smoked glass of its own, [DeckKeyHeight] tall. The key is
- * the same whatever stands on it, so a loud white app icon and a plain vector come out as one set
- * of keys rather than a row of loose logos.
- *
- * @param label the name to show beside the icon, or null for the icon alone, which is how the
- * narrow cover screen fits six targets beside the Jot button.
- * @param enabled false while the key is still on screen with nothing left to send: it stays in
- * place, dimmed, and does nothing.
+ * Bare colored brand logo for Tier 3 of the B+ Composer slab: zero outer box, zero tile border,
+ * zero inner icon plate. Full-height touch target directly inside the composer tray.
  */
 @Composable
-internal fun DispatchTile(
+internal fun ComposerLaunchLogo(
     target: DispatchTarget,
-    label: String?,
-    enabled: Boolean,
     colors: DeckColors,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconSize: Dp = DefaultLogoSize,
+    enabled: Boolean = true,
 ) {
-    // Panes opens three assistants at once, so it is the one key in the signal colour.
-    val panes = target == DispatchTarget.PanesAI
-    Row(
+    Box(
         modifier = modifier
-            .height(DeckKeyHeight)
-            .deckGlass(
-                fill = if (panes) colors.signalTile else colors.tile,
-                rim = if (panes) colors.signalBorder else colors.tileBorder,
-                shape = DeckKeyShape,
-                rimWidth = if (panes) 0.75.dp else 0.5.dp,
-            )
+            .fillMaxHeight()
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = target.label, onClick = onClick)
-            // A key with no name on it still has one to read out.
-            .then(if (label == null) Modifier.semantics { contentDescription = target.label } else Modifier)
-            .alpha(if (enabled) 1f else 0.42f)
-            .padding(horizontal = if (label == null) 0.dp else 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .semantics { contentDescription = target.label }
+            .alpha(if (enabled) 1f else 0.42f),
+        contentAlignment = Alignment.Center,
     ) {
-        if (panes) {
-            PanesLegend(label = label, short = target.shortLabel, colors = colors)
-        } else {
-            TargetIcon(target = target, size = if (label == null) CoverKeyIcon else UnfoldedKeyIcon, colors = colors)
-            if (label != null) {
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = label,
-                    fontSize = 12.5.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.content,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-    }
-}
-
-/**
- * What stands on the Panes key. It is not one app, so it has no icon of its own: on the cover,
- * where there is no room for names, it is its short name, and unfolded it is the assistants it
- * opens with its name beside them.
- */
-@Composable
-private fun PanesLegend(label: String?, short: String, colors: DeckColors) {
-    if (label != null) {
-        PanesIcons()
-        Spacer(Modifier.width(7.dp))
-    }
-    Text(
-        text = label ?: short,
-        fontSize = if (label == null) 13.sp else 12.5.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.2.sp,
-        color = colors.signal,
-        maxLines = 1,
-        softWrap = false,
-    )
-}
-
-/** The assistants Panes opens side by side, as far as they are installed. */
-@Composable
-private fun PanesIcons() {
-    val icons = listOf("com.google.android.apps.bard", "com.anthropic.claude", "com.openai.chatgpt")
-        .mapNotNull { rememberAppIcon(it) }
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        icons.forEach { icon ->
-            AsyncImage(
-                model = icon,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(17.dp)
-                    .clip(RoundedCornerShape(5.dp)),
+        if (target == DispatchTarget.PanesAI) {
+            Text(
+                text = target.shortLabel,
+                fontSize = 14.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.2.sp,
+                color = colors.signal,
+                maxLines = 1,
+                softWrap = false,
             )
+        } else {
+            BareTargetMark(target = target, size = iconSize, colors = colors)
         }
     }
 }
 
-/**
- * Draws every target inside the same rounded square with the same hairline around it, so a plain
- * vector such as Google's G and an installed app's adaptive icon stand on their keys as one set.
- */
 @Composable
-private fun TargetIcon(
+private fun BareTargetMark(
     target: DispatchTarget,
     size: Dp,
     colors: DeckColors,
 ) {
-    val rim = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-    val appIcon = rememberAppIcon(target.appPackage)
+    val brandVector = target.brandVectorRes
+    if (brandVector != null) {
+        Icon(
+            painter = painterResource(brandVector),
+            contentDescription = null,
+            modifier = Modifier.size(size),
+            tint = Color.Unspecified,
+        )
+        return
+    }
 
+    val appIcon = rememberAppIcon(target.appPackage)
     if (appIcon != null) {
         AsyncImage(
             model = appIcon,
             contentDescription = null,
             modifier = Modifier
                 .size(size)
-                .clip(KeyIconShape)
-                .border(0.5.dp, rim, KeyIconShape),
+                .clip(FallbackIconShape),
         )
         return
     }
-    val plate = if (target == DispatchTarget.Google) Color.White else colors.accentTile
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(KeyIconShape)
-            .background(plate)
-            .border(0.5.dp, rim, KeyIconShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(target.iconRes),
-            contentDescription = null,
-            modifier = Modifier.size(size * 0.68f),
-            tint = if (target.tintUnspecified || target == DispatchTarget.Google) Color.Unspecified else colors.accent,
-        )
-    }
+
+    Icon(
+        painter = painterResource(target.iconRes),
+        contentDescription = null,
+        modifier = Modifier.size(size * 0.86f),
+        tint = if (target.tintUnspecified) Color.Unspecified else colors.content,
+    )
 }
+
+@get:DrawableRes
+private val DispatchTarget.brandVectorRes: Int?
+    get() = when (this) {
+        DispatchTarget.Gemini -> R.drawable.ic_brand_gemini_24dp
+        DispatchTarget.Claude -> R.drawable.ic_brand_claude_24dp
+        DispatchTarget.Maps -> R.drawable.ic_brand_maps_24dp
+        DispatchTarget.YouTube -> R.drawable.ic_brand_youtube_24dp
+        DispatchTarget.PlayStore -> R.drawable.ic_brand_play_24dp
+        DispatchTarget.Google -> R.drawable.ic_google_g_20dp
+        else -> null
+    }
