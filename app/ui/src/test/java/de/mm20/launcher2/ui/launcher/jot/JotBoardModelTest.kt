@@ -215,4 +215,38 @@ class JotBoardModelTest {
         assertEquals(listOf("within_week", "day_8"), modelDay1.scheduled.map { it.id })
         assertEquals(listOf("far_pinned"), modelDay1.upcoming.map { it.id })
     }
+
+    @Test
+    fun fourOrMorePinnedUntimedJotsStayInSingleUntimedPinnedList() {
+        val now = 1_760_000_000_000L
+        val pins = (1..5).map { i ->
+            JotTask(
+                id = "p$i",
+                text = "Pinned $i",
+                pinned = true,
+                createdAt = now + i * 1000L,
+            )
+        }
+        val model = JotBoardModel.from(pins, nowMillis = now + 10_000L)
+        assertEquals(5, model.untimedPinned.size)
+        assertTrue(model.today.isEmpty())
+        assertTrue(model.timed.isEmpty())
+    }
+
+    @Test
+    fun timelinePartsFormatTodayTomorrowAndWeekdayWithoutEllipsis() {
+        val zone = ZoneId.of("America/Toronto")
+        val now = ZonedDateTime.of(2026, 12, 22, 13, 8, 0, 0, zone).toInstant().toEpochMilli()
+        val sameDay = ZonedDateTime.of(2026, 12, 22, 13, 45, 0, 0, zone).toInstant().toEpochMilli()
+        val tmrw = ZonedDateTime.of(2026, 12, 23, 2, 30, 0, 0, zone).toInstant().toEpochMilli()
+        val thu = ZonedDateTime.of(2026, 12, 24, 9, 0, 0, 0, zone).toInstant().toEpochMilli()
+
+        val p1 = JotTimeParser.formatTimelineParts(sameDay, now, zone, twentyFourHours = true)
+        val p2 = JotTimeParser.formatTimelineParts(tmrw, now, zone, twentyFourHours = true)
+        val p3 = JotTimeParser.formatTimelineParts(thu, now, zone, twentyFourHours = true)
+
+        assertEquals("Today" to "13:45", p1)
+        assertEquals("Tmrw" to "02:30", p2)
+        assertEquals("Thu" to "09:00", p3)
+    }
 }

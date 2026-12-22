@@ -776,13 +776,32 @@ data class RecentMediaItem(
         get() = kind == RecentMediaKind.Screenshot
 
     fun open(context: Context) {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(contentUri, mimeType.ifBlank { "*/*" })
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val resolvedType = mimeType.ifBlank { "*/*" }
+        val fileUri = FileClipboard.providerUriOrNull(context, filePath)
+        val candidates = buildList {
+            // Try the MediaStore URI first so Gallery keeps album swipe-through, then fall back to
+            // our own FileProvider URI when MediaStore rejects cross-app read grants (e.g. scoped
+            // WhatsApp media paths).
+            add(contentUri to resolvedType)
+            if (fileUri != null) {
+                add(fileUri to resolvedType)
+                if (isImage && resolvedType != "image/*") add(fileUri to "image/*")
+            }
+            if (isImage && resolvedType != "image/*") add(contentUri to "image/*")
         }
-        if (!context.tryStartActivity(intent)) {
-            Toast.makeText(context, R.string.command_dispatch_failed, Toast.LENGTH_SHORT).show()
+        for ((uri, type) in candidates) {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, type)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (context.tryStartActivity(intent)) return
         }
+        // If the underlying file vanished since the last index refresh, drop the stale tile.
+        if (filePath != null && !java.io.File(filePath).isFile) {
+            de.mm20.launcher2.ui.launcher.search.files.LocalFileIndex.remove(id)
+            de.mm20.launcher2.ui.launcher.search.files.LocalFileIndex.refresh(context, force = true)
+        }
+        Toast.makeText(context, R.string.command_dispatch_failed, Toast.LENGTH_SHORT).show()
     }
 
     fun share(context: Context) {

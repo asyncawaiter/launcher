@@ -88,7 +88,12 @@ object LocalFileIndex {
                     "'application/x-7z-compressed', 'application/x-tar', 'application/gzip', 'application/rtf')")
             if (hasRelativePath) add("${FileColumns.RELATIVE_PATH} LIKE 'Download/%'")
         }
-        val selection = "${FileColumns.SIZE} > 0 AND ${FileColumns.MIME_TYPE} IS NOT NULL AND (${kinds.joinToString(" OR ")})"
+        val activeOnly = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            " AND ${MediaStore.MediaColumns.IS_TRASHED} = 0 AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        } else {
+            ""
+        }
+        val selection = "${FileColumns.SIZE} > 0 AND ${FileColumns.MIME_TYPE} IS NOT NULL$activeOnly AND (${kinds.joinToString(" OR ")})"
 
         return try {
             val storageRoot = Environment.getExternalStorageDirectory().absolutePath
@@ -112,8 +117,22 @@ object LocalFileIndex {
                         val id = cursor.getLong(idCol)
                         val name = cursor.getString(nameCol) ?: continue
                         val mime = cursor.getString(mimeCol) ?: continue
+                        val data = if (dataCol >= 0) cursor.getString(dataCol) else null
                         val path = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
-                        if (!LocalFileFilter.isRecentFile(name, mime, path)) continue
+                        if (LocalFileFilter.isForeignUserStorage(data, storageRoot)) continue
+                        val filterPath = data?.takeIf { it.isNotBlank() } ?: path
+                        if (!LocalFileFilter.isRecentFile(name, mime, filterPath)) continue
+                        val resolvedPath = FileClipboard.localPath(
+                            data = data,
+                            storageRoot = storageRoot,
+                            relativePath = path,
+                            name = name,
+                        )
+                        // Drop stale MediaStore entries whose underlying file was already removed
+                        // whenever we have direct filesystem visibility (all-files access or API < 30).
+                        val canVerifyOnDisk = Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+                            Environment.isExternalStorageManager()
+                        if (canVerifyOnDisk && !data.isNullOrBlank() && resolvedPath == null) continue
                         val item = RecentMediaItem(
                             id = id,
                             name = name,
@@ -126,12 +145,7 @@ object LocalFileIndex {
                                 ContentUris.withAppendedId(uri, id)
                             },
                             folderHint = path.trimEnd('/').substringAfterLast('/').ifBlank { "Files" },
-                            filePath = FileClipboard.localPath(
-                                data = if (dataCol >= 0) cursor.getString(dataCol) else null,
-                                storageRoot = storageRoot,
-                                relativePath = path,
-                                name = name,
-                            ),
+                            filePath = resolvedPath,
                         )
                         val keep = when {
                             item.isScreenshot -> (screenshotsCount < MaxPerBucket).also { if (it) screenshotsCount++ }

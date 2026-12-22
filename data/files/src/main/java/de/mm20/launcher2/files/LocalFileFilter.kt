@@ -43,7 +43,28 @@ object LocalFileFilter {
         if (extension in junkExtensions || junkExtensionPrefixes.any { extension.startsWith(it) }) return true
 
         val lowerPath = "/" + path.lowercase().replace('\\', '/').trim('/') + "/"
-        return junkPathSegments.any { lowerPath.contains(it) }
+        if (junkPathSegments.any { lowerPath.contains(it) }) return true
+
+        // Any hidden / dot-prefixed directory segment (e.g. Samsung's `Android/.Trash/.../.!%#@$/`,
+        // `DCIM/.thumbnails/`, `WhatsApp/Media/.Statuses/`). Normal package dirs like `com.whatsapp`
+        // have dots in the middle, not at the start.
+        val segments = lowerPath.split('/')
+        for (segment in segments) {
+            if (segment.startsWith('.')) return true
+        }
+        return false
+    }
+
+    /**
+     * True when [dataPath] belongs to a different Android user profile's emulated storage (for
+     * example Samsung Dual Messenger `/storage/emulated/95/...` leaking into User 0's MediaStore
+     * query when [storageRoot] is `/storage/emulated/0`).
+     */
+    fun isForeignUserStorage(dataPath: String?, storageRoot: String): Boolean {
+        val normalizedData = dataPath?.trim()?.replace('\\', '/') ?: return false
+        if (!normalizedData.startsWith("/storage/emulated/", ignoreCase = true)) return false
+        val normalizedRoot = storageRoot.trim().replace('\\', '/').trimEnd('/') + "/"
+        return !normalizedData.startsWith(normalizedRoot, ignoreCase = true)
     }
 
     /**

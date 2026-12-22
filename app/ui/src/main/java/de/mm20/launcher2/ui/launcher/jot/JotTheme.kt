@@ -46,7 +46,7 @@ import de.mm20.launcher2.ui.R
 internal object JotColors {
     val Glass = Color(0xFF0B0D12).copy(alpha = 0.84f)
     val GlassDim = Color(0xFF0B0D12).copy(alpha = 0.60f)
-    val Field = Color(0xFF262B36)
+    val Field = Color(0xFF222732).copy(alpha = 0.94f)
     val FieldHairline = Color.White.copy(alpha = 0.16f)
     val Chip = Color.White.copy(alpha = 0.11f)
     val Hairline = Color.White.copy(alpha = 0.09f)

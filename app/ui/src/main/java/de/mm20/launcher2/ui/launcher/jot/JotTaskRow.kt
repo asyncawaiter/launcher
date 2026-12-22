@@ -32,8 +32,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -50,7 +52,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -103,25 +111,21 @@ internal fun JotUntimedPane(
     onCollapseTimeline: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val fixedPins = remember(model.untimedPinned) { model.untimedPinned.take(3) }
-    val overflowPins = remember(model.untimedPinned) { model.untimedPinned.drop(3) }
-    val hasScrollContent = overflowPins.isNotEmpty() || model.morning.isNotEmpty() ||
+    // All untimed pinned jots live in ONE single Pinned block at the top (never split into a
+    // second redundant "Pinned 1" section below the divider).
+    val pinnedTasks = model.untimedPinned
+    val hasScrollContent = model.morning.isNotEmpty() ||
         model.today.isNotEmpty() || model.completed.isNotEmpty()
 
-    if (fixedPins.isEmpty() && !hasScrollContent) return
+    if (pinnedTasks.isEmpty() && !hasScrollContent) return
 
     val scope = rememberCoroutineScope()
 
     // Bottom-to-top rows for reverseLayout = true (so newest untimed jots rest at the bottom).
-    val scrollRows = remember(overflowPins, model.morning, model.today, model.completed, showDone) {
+    val scrollRows = remember(model.morning, model.today, model.completed, showDone) {
         buildList<UntimedListItem> {
             var emittedSection = false
-            if (overflowPins.isNotEmpty()) {
-                overflowPins.forEach { add(UntimedListItem.Active(it, "Pinned")) }
-                emittedSection = true
-            }
             if (model.morning.isNotEmpty()) {
-                if (emittedSection) add(UntimedListItem.SubHeader("sub_morning", "Morning", model.morning.size))
                 model.morning.forEach { add(UntimedListItem.Active(it, "Morning")) }
                 emittedSection = true
             }
@@ -138,44 +142,79 @@ internal fun JotUntimedPane(
         }.asReversed()
     }
 
-    val openScrollCount = overflowPins.size + model.morning.size + model.today.size
+    val openScrollCount = model.morning.size + model.today.size
     val primaryHeaderTitle = when {
-        overflowPins.isNotEmpty() -> "Pinned"
         model.morning.isNotEmpty() -> "Morning"
         model.today.isNotEmpty() -> "Today"
         else -> null
     }
     val primaryHeaderCount = when (primaryHeaderTitle) {
-        "Pinned" -> overflowPins.size
         "Morning" -> model.morning.size
         "Today" -> model.today.size
         else -> 0
     }
 
     val reveal = controller.revealTaskId
-    LaunchedEffect(reveal, scrollRows) {
+    LaunchedEffect(reveal, scrollRows, pinnedTasks) {
         if (reveal == null) return@LaunchedEffect
+        // Pinned tasks are already shown in the top Pinned block; don't disturb Today's scroll.
+        if (pinnedTasks.any { it.id == reveal }) {
+            controller.consumeReveal(reveal)
+            return@LaunchedEffect
+        }
         val index = scrollRows.indexOfFirst { it.key == reveal }
         if (index < 0) return@LaunchedEffect
         withFrameNanos { }
-        if (listState.layoutInfo.visibleItemsInfo.none { it.key == reveal }) {
+        val info = listState.layoutInfo
+        val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == reveal }
+        val fullyVisible = itemInfo != null &&
+            itemInfo.offset >= info.viewportStartOffset &&
+            (itemInfo.offset + itemInfo.size) <= info.viewportEndOffset
+        if (!fullyVisible) {
             listState.animateScrollToItem(index)
         }
         controller.consumeReveal(reveal)
     }
 
-    // Count how many open rows sit visually above the viewport in reverseLayout = true.
+    // If the user taps the bell on a row near an edge, ensure the expanded quick-schedule strip is
+    // brought cleanly into view.
+    val expandedId = controller.expandedTaskId
+    LaunchedEffect(expandedId, scrollRows) {
+        if (expandedId == null) return@LaunchedEffect
+        val index = scrollRows.indexOfFirst { it.key == expandedId }
+        if (index < 0) return@LaunchedEffect
+        withFrameNanos { }
+        val info = listState.layoutInfo
+        val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == expandedId }
+        if (itemInfo == null || itemInfo.offset < info.viewportStartOffset ||
+            (itemInfo.offset + itemInfo.size) > info.viewportEndOffset
+        ) {
+            listState.animateScrollToItem(index)
+        }
+    }
+
+    // Count how many open rows sit visually above / below the viewport in reverseLayout = true.
     val hiddenAboveCount by remember(scrollRows) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
-            val total = layoutInfo.totalItemsCount
-            if (total == 0) return@derivedStateOf 0
             val visible = layoutInfo.visibleItemsInfo
             if (visible.isEmpty()) return@derivedStateOf 0
-            // In reverseLayout = true, higher indices are visually higher (towards top of screen).
             val highestVisibleIndex = visible.maxOf { it.index }
             var hidden = 0
             for (i in (highestVisibleIndex + 1) until scrollRows.size) {
+                if (scrollRows[i] is UntimedListItem.Active) hidden++
+            }
+            hidden
+        }
+    }
+    val hiddenBelowCount by remember(scrollRows) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val visible = layoutInfo.visibleItemsInfo
+            if (visible.isEmpty()) return@derivedStateOf 0
+            val lowestVisibleIndex = visible.minOf { it.index }
+            var hidden = 0
+            for (i in 0 until lowestVisibleIndex) {
                 if (scrollRows[i] is UntimedListItem.Active) hidden++
             }
             hidden
@@ -188,7 +227,9 @@ internal fun JotUntimedPane(
             .jotGlass(JotShapes.Panel)
             .padding(bottom = if (brief) 0.dp else 4.dp),
     ) {
-        if (fixedPins.isNotEmpty()) {
+        if (pinnedTasks.isNotEmpty()) {
+            val pinScrollState = rememberScrollState()
+            val capPinHeight = pinnedTasks.size > 4
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -196,17 +237,31 @@ internal fun JotUntimedPane(
             ) {
                 JotPaneSectionHeader(
                     title = "Pinned",
-                    count = null,
+                    count = if (pinnedTasks.size > 3) pinnedTasks.size else null,
                 )
-                fixedPins.forEach { task ->
-                    JotUntimedRow(
-                        task = task,
-                        expanded = controller.expandedTaskId == task.id,
-                        swipedOpen = controller.swipedTaskId == task.id,
-                        editing = controller.editingTask?.id == task.id,
-                        completing = task.id in controller.completingIds,
-                        controller = controller,
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (capPinHeight) {
+                                Modifier
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(pinScrollState)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                ) {
+                    pinnedTasks.forEach { task ->
+                        JotUntimedRow(
+                            task = task,
+                            expanded = controller.expandedTaskId == task.id,
+                            swipedOpen = controller.swipedTaskId == task.id,
+                            editing = controller.editingTask?.id == task.id,
+                            completing = task.id in controller.completingIds,
+                            controller = controller,
+                        )
+                    }
                 }
             }
             if (hasScrollContent) {
@@ -238,9 +293,6 @@ internal fun JotUntimedPane(
                     if (model.today.isNotEmpty()) {
                         JotCountSummaryChip("Today", model.today.size)
                     }
-                    if (overflowPins.isNotEmpty()) {
-                        JotCountSummaryChip("Pinned", overflowPins.size)
-                    }
                     if (model.completed.isNotEmpty()) {
                         JotCountSummaryChip("Done", model.completed.size)
                     }
@@ -261,6 +313,7 @@ internal fun JotUntimedPane(
                 title = primaryHeaderTitle,
                 count = primaryHeaderCount,
                 hiddenAboveCount = hiddenAboveCount,
+                hiddenBelowCount = hiddenBelowCount,
                 onScrollToTop = {
                     if (scrollRows.isNotEmpty()) {
                         scope.launch {
@@ -268,7 +321,14 @@ internal fun JotUntimedPane(
                         }
                     }
                 },
-                modifier = Modifier.padding(top = if (fixedPins.isEmpty()) 4.dp else 2.dp),
+                onScrollToBottom = {
+                    if (scrollRows.isNotEmpty()) {
+                        scope.launch {
+                            listState.animateScrollToItem(0)
+                        }
+                    }
+                },
+                modifier = Modifier.padding(top = if (pinnedTasks.isEmpty()) 4.dp else 2.dp),
             )
         }
 
@@ -277,10 +337,11 @@ internal fun JotUntimedPane(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false),
+                    .weight(1f, fill = false)
+                    .fadeClippedScrollEdges(listState),
                 reverseLayout = true,
                 flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
-                contentPadding = PaddingValues(top = 0.dp, bottom = 2.dp),
+                contentPadding = PaddingValues(top = 0.dp, bottom = 6.dp),
             ) {
                 items(
                     items = scrollRows,
@@ -386,7 +447,9 @@ private fun JotPaneSectionHeader(
     title: String,
     count: Int?,
     hiddenAboveCount: Int = 0,
+    hiddenBelowCount: Int = 0,
     onScrollToTop: (() -> Unit)? = null,
+    onScrollToBottom: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -444,9 +507,84 @@ private fun JotPaneSectionHeader(
                     modifier = Modifier.size(15.dp),
                 )
             }
+        } else if (hiddenBelowCount > 0 && onScrollToBottom != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Jump to latest jots",
+                        onClick = onScrollToBottom,
+                    )
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = "$hiddenBelowCount below",
+                    color = JotColors.Sky,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Icon(
+                    painter = painterResource(R.drawable.keyboard_arrow_down_24px),
+                    contentDescription = null,
+                    tint = JotColors.Sky,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
         }
     }
 }
+
+/**
+ * Dissolves the top or bottom edge of a `reverseLayout = true` [LazyColumn] ONLY when content
+ * actually extends past that edge — never fades resting rows when everything fits.
+ */
+private fun Modifier.fadeClippedScrollEdges(state: LazyListState): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = if (state.canScrollForward || state.canScrollBackward) {
+            CompositingStrategy.Offscreen
+        } else {
+            CompositingStrategy.Auto
+        }
+    }
+    .drawWithCache {
+        val fade = 18.dp.toPx()
+        val topBrush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, Color.Black),
+            startY = 0f,
+            endY = fade,
+        )
+        val bottomBrush = Brush.verticalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startY = (size.height - fade).coerceAtLeast(0f),
+            endY = size.height,
+        )
+        onDrawWithContent {
+            drawContent()
+            // In reverseLayout = true: canScrollForward = more content above top;
+            // canScrollBackward = more content below bottom.
+            if (state.canScrollForward) {
+                drawRect(
+                    brush = topBrush,
+                    size = Size(size.width, fade),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (state.canScrollBackward) {
+                val top = (size.height - fade).coerceAtLeast(0f)
+                drawRect(
+                    brush = bottomBrush,
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, size.height - top),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+    }
 
 /**
  * Shared overlay swipe wrapper used by both untimed rows and timeline rows:

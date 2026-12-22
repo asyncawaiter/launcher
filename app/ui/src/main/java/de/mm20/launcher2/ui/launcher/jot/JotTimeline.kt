@@ -244,55 +244,58 @@ private fun JotTimelineRow(
         // gutter so the jot title stays readable and never gets pushed off screen.
         val activeGutter = if (swipeLeftActive) 6.dp else gutterWidth
         val headlineHeight = if (showHeadlineClock) 50.dp else 0.dp
-        val nodeCenterY = headlineHeight + if (isFirst && !showHeadlineClock) 22.dp else 20.dp
+        val nodeCenterY = headlineHeight + (if (isFirst && !showHeadlineClock) 3.dp else 0.dp) + 22.dp
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    if (swipeLeftActive) return@drawBehind
-                    val x = activeGutter.toPx() + (NODE_COL_WIDTH.toPx() / 2f)
-                    val cy = nodeCenterY.toPx()
-                    val r = NODE_RADIUS.toPx()
-                    val gap = 4.dp.toPx()
-                    val strokeW = 1.5.dp.toPx()
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        if (swipeLeftActive) return@drawBehind
+                        val x = activeGutter.toPx() + (NODE_COL_WIDTH.toPx() / 2f)
+                        val cy = nodeCenterY.toPx()
+                        val r = NODE_RADIUS.toPx()
+                        val gap = 4.dp.toPx()
+                        val strokeW = 1.5.dp.toPx()
 
-                    if (!isFirst) {
-                        val topEnd = (cy - r - gap).coerceAtLeast(0f)
-                        if (topEnd > 0f) {
-                            drawLine(
-                                color = JotColors.RailLine,
-                                start = Offset(x, 0f),
-                                end = Offset(x, topEnd),
-                                strokeWidth = strokeW,
-                            )
+                        if (!isFirst) {
+                            val topEnd = (cy - r - gap).coerceAtLeast(0f)
+                            if (topEnd > 0f) {
+                                drawLine(
+                                    color = JotColors.RailLine,
+                                    start = Offset(x, 0f),
+                                    end = Offset(x, topEnd),
+                                    strokeWidth = strokeW,
+                                )
+                            }
                         }
-                    }
 
-                    val bottomStart = cy + r + gap
-                    if (bottomStart < size.height) {
-                        if (isLast && !hasTailBelow) {
-                            drawLine(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(JotColors.RailLine, Color.Transparent),
-                                    startY = bottomStart,
-                                    endY = size.height,
-                                ),
-                                start = Offset(x, bottomStart),
-                                end = Offset(x, size.height),
-                                strokeWidth = strokeW,
-                            )
-                        } else {
-                            drawLine(
-                                color = JotColors.RailLine,
-                                start = Offset(x, bottomStart),
-                                end = Offset(x, size.height),
-                                strokeWidth = strokeW,
-                            )
+                        if (!expanded) {
+                            val bottomStart = cy + r + gap
+                            if (bottomStart < size.height) {
+                                if (isLast && !hasTailBelow) {
+                                    drawLine(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(JotColors.RailLine, Color.Transparent),
+                                            startY = bottomStart,
+                                            endY = size.height,
+                                        ),
+                                        start = Offset(x, bottomStart),
+                                        end = Offset(x, size.height),
+                                        strokeWidth = strokeW,
+                                    )
+                                } else {
+                                    drawLine(
+                                        color = JotColors.RailLine,
+                                        start = Offset(x, bottomStart),
+                                        end = Offset(x, size.height),
+                                        strokeWidth = strokeW,
+                                    )
+                                }
+                            }
                         }
-                    }
-                },
-        ) {
+                    },
+            ) {
             // Unfolded headline clock seated directly above the rail node
             if (showHeadlineClock && !swipeLeftActive) {
                 Row(
@@ -495,6 +498,7 @@ private fun JotTimelineRow(
                         }
                     }
                 }
+            }
             }
 
             AnimatedVisibility(

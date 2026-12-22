@@ -46,6 +46,38 @@ class LocalFileFilterTest {
         assertTrue(junk("1.jpg", "DCIM/.thumbnails/"))
         assertTrue(junk("tile.png", "/sdcard/Maps/cache/tile.png"))
         assertTrue(junk("photo.jpg", "Android\\data\\com.example"))
+        // Samsung SmartCapture / Gallery recycle bin keeps deleted screenshots under Android/.Trash/.../.!%#@$/
+        assertTrue(
+            junk(
+                "Screenshot_20261219_131927_T3 Code Preview.jpg",
+                "Android/.Trash/com.samsung.android.app.smartcapture/uuid/1797667185775/storage/emulated/0/DCIM/Screenshots/.!%#@$/",
+            )
+        )
+        assertTrue(
+            junk(
+                "Screenshot_20261219_131927.jpg",
+                "/storage/emulated/0/Android/.Trash/com.samsung.android.app.smartcapture/uuid/123/DCIM/Screenshots/.!%#@$/Screenshot_20261219_131927.jpg",
+            )
+        )
+        assertTrue(junk("status.jpg", "Android/media/com.whatsapp/WhatsApp/Media/.Statuses/"))
+    }
+
+    @Test
+    fun `foreign user emulated storage paths (Dual Messenger) are rejected`() {
+        val root = "/storage/emulated/0"
+        assertTrue(
+            LocalFileFilter.isForeignUserStorage(
+                "/storage/emulated/95/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/IMG-20261221-WA0010.jpg",
+                root,
+            )
+        )
+        assertFalse(
+            LocalFileFilter.isForeignUserStorage(
+                "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/IMG-20261222-WA0022.jpeg",
+                root,
+            )
+        )
+        assertFalse(LocalFileFilter.isForeignUserStorage(null, root))
     }
 
     @Test

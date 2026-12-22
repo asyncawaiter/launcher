@@ -258,8 +258,11 @@ private fun RecentImageTile(
                     onClick = { file.open(context) },
                 ),
         ) {
+            val thumbModel = remember(file.filePath, file.contentUri) {
+                file.filePath?.let { java.io.File(it) } ?: file.contentUri
+            }
             AsyncImage(
-                model = file.contentUri,
+                model = thumbModel,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
