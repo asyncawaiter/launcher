@@ -33,17 +33,21 @@ internal data class JotBoardModel(
     val upcoming: List<JotTask>,
     val completed: List<JotTask>,
 ) {
-    private val visibleArmed: List<JotTask> = (pinned + scheduled)
+    val timed: List<JotTask> = (pinned + scheduled)
         .filter { it.hasActiveTrigger }
         .sortedWith(
             compareBy<JotTask> { it.dueAt ?: Long.MAX_VALUE }
                 .thenByDescending { it.alertTier == JotAlertTier.Alarm }
+                .thenBy { it.createdAt }
         )
 
-    private val allArmed: List<JotTask> = (pinned + scheduled + upcoming)
+    /** Pinned jots without an active scheduled reminder; rendered at the top of the untimed list. */
+    val untimedPinned: List<JotTask> = pinned.filter { !it.hasActiveTrigger }
+
+    private val allArmed: List<JotTask> = (timed + upcoming)
         .filter { it.hasActiveTrigger }
 
-    val nextAlert: JotTask? get() = visibleArmed.firstOrNull()
+    val nextAlert: JotTask? get() = timed.firstOrNull()
     val hasArmedAlarm: Boolean = allArmed.any { it.alertTier == JotAlertTier.Alarm }
     val hasArmedNudge: Boolean = allArmed.any { it.alertTier == JotAlertTier.Nudge }
 
@@ -140,16 +144,17 @@ internal fun JotBoardModel.rows(
 
     val columnPinned = when (column) {
         JotColumn.All -> pinned
-        JotColumn.Timed -> pinned.filter { it.hasActiveTrigger || it.bucket == JotBucket.Morning }
-        JotColumn.Untimed -> pinned.filter { !it.hasActiveTrigger && it.bucket != JotBucket.Morning }
+        JotColumn.Timed -> emptyList()
+        JotColumn.Untimed -> untimedPinned
     }
     top.addSection("pinned", "Pinned", columnPinned, labelled = true)
 
     if (showTimed) {
-        top.addSection("scheduled", "Scheduled", scheduled, labelled = true)
-        top.addSection("morning", "Morning", morning, labelled = true)
+        val timedTasks = if (column == JotColumn.Timed) timed else scheduled
+        top.addSection("scheduled", "Scheduled", timedTasks, labelled = true)
     }
     if (showUntimed) {
+        top.addSection("morning", "Morning", morning, labelled = true)
         // On its own this section needs no title; it gets one alongside other sections or on unfolded split view.
         top.addSection("today", "Today", today, labelled = alwaysLabelToday || top.isNotEmpty())
     }
@@ -237,6 +242,14 @@ internal class JotBoardController(
     var editingTask by mutableStateOf<JotTask?>(null)
         private set
 
+    /** True when the currently edited jot originated from the left-hand Timeline pane. */
+    var editingFromTimed by mutableStateOf(false)
+        private set
+
+    /** Cover screen timeline expansion (used when 5+ alerts are scheduled this week). */
+    var timelineExpanded by mutableStateOf(false)
+        private set
+
     /** The row whose quick-schedule strip is open. At most one at a time. */
     var expandedTaskId by mutableStateOf<String?>(null)
         private set
@@ -267,6 +280,21 @@ internal class JotBoardController(
     /** A freshly added task that its list should scroll into view. */
     var revealTaskId by mutableStateOf<String?>(null)
         private set
+
+    fun toggleTimelineExpanded() {
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        swipedTaskId = null
+        expandedTaskId = null
+        timelineExpanded = !timelineExpanded
+    }
+
+    fun updateTimelineExpanded(expanded: Boolean) {
+        if (timelineExpanded == expanded) return
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        swipedTaskId = null
+        expandedTaskId = null
+        timelineExpanded = expanded
+    }
 
     fun openSwipe(taskId: String) {
         expandedTaskId = null
@@ -316,6 +344,7 @@ internal class JotBoardController(
         if (task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(task.dueAt)) {
             notifyHiddenBeyondWeek(task)
         } else {
+            revealIfBuriedOnTimeline(task)
             revealTaskId = task.id
         }
     }
@@ -402,9 +431,10 @@ internal class JotBoardController(
         revealTaskId = task.id
     }
 
-    fun edit(task: JotTask) {
+    fun edit(task: JotTask, fromTimed: Boolean = task.hasActiveTrigger) {
         expandedTaskId = null
         swipedTaskId = null
+        editingFromTimed = fromTimed
         editingTask = task
     }
 
@@ -417,6 +447,8 @@ internal class JotBoardController(
         editingTask = null
         if (task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(task.dueAt)) {
             notifyHiddenBeyondWeek(task)
+        } else if (task.hasActiveTrigger) {
+            revealIfBuriedOnTimeline(task)
         }
     }
 
@@ -542,6 +574,17 @@ internal class JotBoardController(
         JotBoardRepository.updateTask(context, updated)
         if (updated.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(updated.dueAt)) {
             notifyHiddenBeyondWeek(updated)
+        } else {
+            revealIfBuriedOnTimeline(updated)
+        }
+    }
+
+    /** If a newly scheduled jot lands past row 3 on a 5+ item Cover timeline, open the rail. */
+    private fun revealIfBuriedOnTimeline(task: JotTask) {
+        if (!task.hasActiveTrigger) return
+        val timed = JotBoardModel.from(JotBoardRepository.tasks.value).timed
+        if (timed.size >= 5 && timed.indexOfFirst { it.id == task.id } >= 3) {
+            timelineExpanded = true
         }
     }
 

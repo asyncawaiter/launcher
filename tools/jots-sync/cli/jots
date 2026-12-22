@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""jots — CLI for OpenBot & humans to CRUD Jots synced with Fold Launcher via Cloudflare Worker."""
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+CONFIG_PATH = Path.home() / ".config" / "jots-sync" / "cli.json"
+
+
+def load_config():
+    url = os.environ.get("JOTS_SYNC_URL", "").strip()
+    token = os.environ.get("JOTS_SYNC_TOKEN", "").strip()
+    if (not url or not token) and CONFIG_PATH.exists():
+        data = json.loads(CONFIG_PATH.read_text())
+        url = url or str(data.get("url", "")).strip()
+        token = token or str(data.get("token", "")).strip()
+    if not url or not token:
+        sys.exit(f"Missing jots-sync config. Expected {CONFIG_PATH} or JOTS_SYNC_URL/JOTS_SYNC_TOKEN.")
+    return url.rstrip("/"), token
+
+
+def api(method, path, body=None):
+    base, token = load_config()
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(
+        f"{base}{path}",
+        data=data,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "jots-cli/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err = e.read().decode("utf-8", errors="replace")
+        sys.exit(f"HTTP {e.code}: {err}")
+    except urllib.error.URLError as e:
+        sys.exit(f"Network error: {e.reason}")
+
+
+def parse_in_duration(spec):
+    spec = spec.strip().lower()
+    total_sec = 0
+    matched = False
+    for num, unit in re.findall(r"(\d+)\s*([dhms])", spec):
+        matched = True
+        n = int(num)
+        if unit == "d":
+            total_sec += n * 86400
+        elif unit == "h":
+            total_sec += n * 3600
+        elif unit == "m":
+            total_sec += n * 60
+        elif unit == "s":
+            total_sec += n
+    if not matched or total_sec <= 0:
+        sys.exit(f"Invalid --in duration '{spec}'. Examples: 15m, 2h, 1h30m, 1d")
+    return int((dt.datetime.now(dt.timezone.utc).timestamp() + total_sec) * 1000)
+
+
+def parse_due(due_str, tz_name=None):
+    s = due_str.strip()
+    if s.isdigit():
+        val = int(s)
+        return val if val > 10_000_000_000 else val * 1000
+
+    tz = ZoneInfo(tz_name) if tz_name else dt.datetime.now().astimezone().tzinfo
+    now = dt.datetime.now(tz)
+
+    low = s.lower()
+    if low.startswith("tomorrow "):
+        rest = s[9:].strip()
+        base_date = (now + dt.timedelta(days=1)).date()
+        t = _parse_time_only(rest)
+        if t:
+            return int(dt.datetime.combine(base_date, t, tzinfo=tz).timestamp() * 1000)
+    if low.startswith("today "):
+        rest = s[6:].strip()
+        t = _parse_time_only(rest)
+        if t:
+            return int(dt.datetime.combine(now.date(), t, tzinfo=tz).timestamp() * 1000)
+
+    t_only = _parse_time_only(s)
+    if t_only:
+        candidate = dt.datetime.combine(now.date(), t_only, tzinfo=tz)
+        if candidate <= now:
+            candidate += dt.timedelta(days=1)
+        return int(candidate.timestamp() * 1000)
+
+    try:
+        parsed = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=tz)
+        return int(parsed.timestamp() * 1000)
+    except ValueError:
+        pass
+
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %I:%M%p", "%Y-%m-%d %I:%M %p"):
+        try:
+            parsed = dt.datetime.strptime(s, fmt).replace(tzinfo=tz)
+            return int(parsed.timestamp() * 1000)
+        except ValueError:
+            continue
+
+    sys.exit(f"Could not parse --due '{due_str}'. Use ISO-8601, 'YYYY-MM-DD HH:MM', 'HH:MM', or 'tomorrow HH:MM'.")
+
+
+def _parse_time_only(s):
+    s = s.strip().lower()
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", s)
+    if not m:
+        return None
+    hour = int(m.group(1))
+    minute = int(m.group(2) or 0)
+    ampm = m.group(3)
+    if ampm == "pm" and hour < 12:
+        hour += 12
+    elif ampm == "am" and hour == 12:
+        hour = 0
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return dt.time(hour, minute)
+
+
+def resolve_id(prefix):
+    prefix = prefix.strip()
+    if len(prefix) >= 32:
+        return prefix
+    jots = api("GET", "/v1/jots?include=nondeleted").get("jots", [])
+    matches = [j["id"] for j in jots if j["id"].startswith(prefix)]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        sys.exit(f"No jot found matching id prefix '{prefix}'.")
+    sys.exit(f"Ambiguous id prefix '{prefix}' matched {len(matches)} jots: {', '.join(m[:10] for m in matches)}")
+
+
+def fmt_due(ms, source_city=None):
+    if ms is None:
+        return ""
+    local_dt = dt.datetime.fromtimestamp(ms / 1000, tz=dt.datetime.now().astimezone().tzinfo)
+    label = local_dt.strftime("%b %d %H:%M")
+    if source_city:
+        label += f" ({source_city})"
+    return label
+
+
+def print_jots(jots, as_json=False):
+    if as_json:
+        print(json.dumps(jots, indent=2))
+        return
+    if not jots:
+        print("No jots.")
+        return
+    for j in jots:
+        short = j["id"][:8]
+        flags = []
+        if j.get("pinned"):
+            flags.append("PIN")
+        if j.get("completedAt"):
+            flags.append("DONE")
+        if j.get("archivedAt"):
+            flags.append("ARCH")
+        if j.get("dueAt"):
+            tier = j.get("alertTier", "Nudge").upper()
+            flags.append(f"{tier}:{fmt_due(j['dueAt'], j.get('sourceCity'))}")
+        tag = f" [{' | '.join(flags)}]" if flags else ""
+        print(f"{short}  {j['text']}{tag}")
+
+
+def main():
+    p = argparse.ArgumentParser(prog="jots", description="CRUD Jots synced with Fold Launcher")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    p_list = sub.add_parser("list", aliases=["ls"], help="List jots")
+    p_list.add_argument("--all", action="store_true", help="Include archived & done")
+    p_list.add_argument("--archived", action="store_true", help="List archived jots")
+    p_list.add_argument("--done", action="store_true", help="List completed jots")
+    p_list.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_add = sub.add_parser("add", help="Create a jot")
+    p_add.add_argument("text", help="Jot text")
+    p_add.add_argument("--in", dest="in_dur", help="Relative reminder (e.g. 15m, 2h, 1h30m)")
+    p_add.add_argument("--due", help="Absolute reminder (e.g. '18:30', 'tomorrow 09:00', '2026-12-23 14:00')")
+    p_add.add_argument("--tz", help="IANA timezone for --due (e.g. America/Toronto)")
+    p_add.add_argument("--city", help="Optional display city badge for world-clock reminder")
+    p_add.add_argument("--alarm", action="store_true", help="Use full-screen Alarm tier")
+    p_add.add_argument("--nudge", action="store_true", help="Use Nudge notification tier")
+    p_add.add_argument("--pin", action="store_true", help="Pin to top")
+    p_add.add_argument("--bucket", choices=["Now", "Today", "Morning"], default="Now")
+    p_add.add_argument("--json", action="store_true")
+
+    p_edit = sub.add_parser("edit", help="Update an existing jot")
+    p_edit.add_argument("id", help="Jot ID or unique prefix")
+    p_edit.add_argument("--text")
+    p_edit.add_argument("--in", dest="in_dur")
+    p_edit.add_argument("--due")
+    p_edit.add_argument("--clear-due", action="store_true")
+    p_edit.add_argument("--tz")
+    p_edit.add_argument("--city")
+    p_edit.add_argument("--alarm", action="store_true")
+    p_edit.add_argument("--nudge", action="store_true")
+    p_edit.add_argument("--pin", action="store_true")
+    p_edit.add_argument("--unpin", action="store_true")
+    p_edit.add_argument("--bucket", choices=["Now", "Today", "Morning"])
+    p_edit.add_argument("--json", action="store_true")
+
+    for name, help_text in [
+        ("done", "Mark a jot completed"),
+        ("undo", "Reopen a completed jot"),
+        ("archive", "Archive a jot"),
+        ("unarchive", "Restore an archived jot"),
+        ("pin", "Pin a jot to top"),
+        ("unpin", "Unpin a jot"),
+        ("delete", "Delete a jot"),
+    ]:
+        sp = sub.add_parser(name, help=help_text)
+        sp.add_argument("id", help="Jot ID or unique prefix")
+        sp.add_argument("--json", action="store_true")
+
+    sub.add_parser("devices", help="List registered push devices")
+    sub.add_parser("ping", help="Send test FCM wake ping to registered devices")
+
+    args = p.parse_args()
+
+    if args.cmd in ("list", "ls"):
+        include = "active"
+        if args.all:
+            include = "nondeleted"
+        elif args.archived:
+            include = "archived"
+        elif args.done:
+            include = "done"
+        res = api("GET", f"/v1/jots?include={include}")
+        print_jots(res.get("jots", []), as_json=args.json)
+        return
+
+    if args.cmd == "add":
+        body = {
+            "text": args.text,
+            "bucket": args.bucket,
+            "pinned": bool(args.pin),
+            "origin": os.environ.get("JOTS_ORIGIN", "openbot"),
+        }
+        due_at = None
+        if args.in_dur:
+            due_at = parse_in_duration(args.in_dur)
+        elif args.due:
+            due_at = parse_due(args.due, args.tz)
+        if due_at is not None:
+            body["dueAt"] = due_at
+            body["alertTier"] = "Alarm" if args.alarm else "Nudge"
+            if args.tz:
+                body["sourceZoneId"] = args.tz
+            if args.city:
+                body["sourceCity"] = args.city
+        res = api("POST", "/v1/jots", body)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            j = res["jot"]
+            print(f"Created {j['id'][:8]}: {j['text']}")
+        return
+
+    if args.cmd == "edit":
+        jid = resolve_id(args.id)
+        body = {"origin": os.environ.get("JOTS_ORIGIN", "openbot")}
+        if args.text is not None:
+            body["text"] = args.text
+        if args.clear_due:
+            body["clearDue"] = True
+        elif args.in_dur:
+            body["dueAt"] = parse_in_duration(args.in_dur)
+        elif args.due:
+            body["dueAt"] = parse_due(args.due, args.tz)
+        if args.alarm:
+            body["alertTier"] = "Alarm"
+        elif args.nudge:
+            body["alertTier"] = "Nudge"
+        if args.tz:
+            body["sourceZoneId"] = args.tz
+        if args.city:
+            body["sourceCity"] = args.city
+        if args.pin:
+            body["pinned"] = True
+        elif args.unpin:
+            body["pinned"] = False
+        if args.bucket:
+            body["bucket"] = args.bucket
+        res = api("PATCH", f"/v1/jots/{urllib.parse.quote(jid, safe='')}", body)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            j = res["jot"]
+            print(f"Updated {j['id'][:8]}: {j['text']}")
+        return
+
+    if args.cmd in ("done", "undo", "archive", "unarchive", "pin", "unpin"):
+        jid = resolve_id(args.id)
+        patch = {
+            "done": {"completed": True},
+            "undo": {"completed": False},
+            "archive": {"archived": True},
+            "unarchive": {"archived": False},
+            "pin": {"pinned": True},
+            "unpin": {"pinned": False},
+        }[args.cmd]
+        patch["origin"] = os.environ.get("JOTS_ORIGIN", "openbot")
+        res = api("PATCH", f"/v1/jots/{urllib.parse.quote(jid, safe='')}", patch)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            j = res["jot"]
+            print(f"{args.cmd}: {j['id'][:8]} — {j['text']}")
+        return
+
+    if args.cmd == "delete":
+        jid = resolve_id(args.id)
+        res = api("DELETE", f"/v1/jots/{urllib.parse.quote(jid, safe='')}")
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Deleted {jid[:8]}")
+        return
+
+    if args.cmd == "devices":
+        print(json.dumps(api("GET", "/v1/devices"), indent=2))
+        return
+
+    if args.cmd == "ping":
+        print(json.dumps(api("POST", "/v1/devices/ping", {}), indent=2))
+        return
+
+
+if __name__ == "__main__":
+    main()

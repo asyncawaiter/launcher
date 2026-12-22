@@ -35,10 +35,18 @@ class JotBoardModelTest {
 
         assertEquals(listOf("later"), model.pinned.map { it.id })
         assertEquals(listOf("soon"), model.scheduled.map { it.id })
+        assertEquals(listOf("soon", "later"), model.timed.map { it.id })
+        assertTrue(model.untimedPinned.isEmpty())
         assertEquals(listOf("today"), model.today.map { it.id })
         assertEquals("soon", model.nextAlert?.id)
         assertTrue(model.hasArmedAlarm)
         assertTrue(model.hasArmedNudge)
+
+        // Timed column includes all armed reminders sorted by due time (including pinned ones).
+        val timedVisual = model.rows(JotColumn.Timed, showDone = false).reversed()
+        assertEquals("Scheduled", (timedVisual[0] as JotRow.Section).title)
+        assertEquals("soon", (timedVisual[1] as JotRow.Active).task.id)
+        assertEquals("later", (timedVisual[2] as JotRow.Active).task.id)
 
         // rows() returns bottom-to-top order for reverseLayout = true, so last() is visually topmost.
         val visualTopToBottom = model.rows(JotColumn.All, showDone = false).reversed()

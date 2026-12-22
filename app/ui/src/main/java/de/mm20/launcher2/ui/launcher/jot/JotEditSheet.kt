@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -56,6 +59,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.DismissableBottomSheet
 import java.time.Instant
@@ -391,6 +395,309 @@ internal fun JotEditSheet(
                 },
             )
         }
+    }
+}
+
+/**
+ * Opposite-page inline editor for the Unfolded board: sits inside a matching dark glass panel so
+ * the jot being edited stays highlighted and visible on the facing page.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun JotEditInlinePane(
+    task: JotTask,
+    nowMillis: Long,
+    twentyFourHours: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (JotTask) -> Unit,
+    onDelete: (JotTask) -> Unit,
+    onPreviewAlarm: (JotTask) -> Unit,
+    onArchive: ((JotTask) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val textState = remember(task) { TextFieldState(task.text) }
+    val text = textState.text.toString()
+    var bucket by remember(task) { mutableStateOf(task.bucket) }
+    var dueAt by remember(task) { mutableStateOf(task.dueAt) }
+    var tier by remember(task) { mutableStateOf(task.alertTier) }
+    var pinned by remember(task) { mutableStateOf(task.pinned) }
+    var sourceCity by remember(task) { mutableStateOf(task.sourceCity) }
+    var sourceZoneId by remember(task) { mutableStateOf(task.sourceZoneId) }
+    var showTimePicker by remember(task) { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val worldClockAvailable = remember(context) {
+        JotWorldClockBridge.isZoneboardPickerAvailable(context)
+    }
+    val worldTimeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val picked = JotWorldClockBridge.parsePickTimeResult(result.data)
+            ?: return@rememberLauncherForActivityResult
+        dueAt = picked.epochMs
+        sourceCity = picked.cityName
+        sourceZoneId = picked.zoneId
+        if (tier == JotAlertTier.Passive) tier = JotAlertTier.Alarm
+    }
+
+    fun setTime(millis: Long) {
+        dueAt = millis
+        sourceCity = null
+        sourceZoneId = null
+        if (tier == JotAlertTier.Passive) tier = JotAlertTier.Nudge
+    }
+
+    val isAlarm = tier == JotAlertTier.Alarm
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .jotGlass(JotShapes.Panel)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Edit jot",
+                color = JotColors.Ink,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            JotCompactPillButton(
+                label = "Preview",
+                icon = R.drawable.play_arrow_24px,
+                onClick = {
+                    onPreviewAlarm(
+                        task.copy(
+                            text = text.trim().ifBlank { task.text },
+                            alertTier = JotAlertTier.Alarm,
+                        )
+                    )
+                },
+            )
+            Spacer(Modifier.width(4.dp))
+            JotIconButton(
+                icon = R.drawable.close_20px,
+                contentDescription = "Close editor",
+                tint = JotColors.InkMuted,
+                onClick = onDismiss,
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(JotColors.Field)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            BasicTextField(
+                state = textState,
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.titleMedium.copy(
+                    color = JotColors.Ink,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                cursorBrush = SolidColor(JotColors.Sky),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                ),
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+            )
+        }
+
+        dueAt?.let { due ->
+            val shortTime = remember(due, nowMillis, twentyFourHours) {
+                JotTimeParser.formatShortTime(due, nowMillis, twentyFourHours = twentyFourHours)
+            }
+            val rel = remember(due, nowMillis) {
+                JotTimeParser.formatRelativeDue(due, nowMillis)
+            }
+            val worldTag = remember(due, twentyFourHours, sourceCity, sourceZoneId) {
+                JotWorldClockBridge.formatSourceZoneTag(
+                    dueAt = due,
+                    sourceCity = sourceCity,
+                    sourceZoneId = sourceZoneId,
+                    twentyFourHours = twentyFourHours,
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                JotTierBadge(isAlarm = isAlarm)
+                Text(
+                    text = shortTime,
+                    color = JotColors.Ink,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                Text(
+                    text = rel,
+                    color = JotColors.InkMuted,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                if (worldTag != null) {
+                    JotWorldPill(label = worldTag)
+                }
+            }
+        }
+
+        // Row 1: quick durations + Pick time
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            JotQuickTime.entries.forEach { preset ->
+                JotCompactPillButton(
+                    label = preset.label,
+                    onClick = { setTime(preset.draftTime().resolve(System.currentTimeMillis())) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            JotCompactPillButton(
+                label = "Pick time",
+                onClick = { showTimePicker = true },
+                modifier = Modifier.weight(1.25f),
+            )
+        }
+
+        // Row 2: [ Nudge | Alarm ] + World clock + Clear
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            JotNudgeAlarmSwitch(
+                isAlarm = isAlarm,
+                onSelect = { nextAlarm ->
+                    if (dueAt == null) {
+                        dueAt = System.currentTimeMillis() + 60 * 60_000L
+                    }
+                    tier = if (nextAlarm) JotAlertTier.Alarm else JotAlertTier.Nudge
+                },
+            )
+            if (worldClockAvailable) {
+                JotCompactPillButton(
+                    label = "World clock",
+                    icon = R.drawable.public_20px,
+                    onClick = {
+                        worldTimeLauncher.launch(
+                            JotWorldClockBridge.buildPickTimeIntent(
+                                initialEpochMs = dueAt,
+                                initialZoneId = sourceZoneId,
+                                promptText = text.ifBlank { task.text },
+                            )
+                        )
+                    },
+                )
+            }
+            if (dueAt != null) {
+                JotCompactPillButton(
+                    label = "Clear",
+                    onClick = {
+                        dueAt = null
+                        tier = JotAlertTier.Passive
+                        sourceCity = null
+                        sourceZoneId = null
+                    },
+                )
+            }
+        }
+
+        // List bucket + Pin toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .toggleable(
+                    value = pinned,
+                    role = Role.Switch,
+                    onValueChange = { pinned = it },
+                )
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.keep_24px),
+                contentDescription = null,
+                tint = if (pinned) JotColors.Nudge else JotColors.InkMuted,
+                modifier = Modifier.size(19.dp),
+            )
+            Text(
+                text = "Pin",
+                color = JotColors.Ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(checked = pinned, onCheckedChange = null)
+        }
+
+        // Action bar: Archive · Delete · Save
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (onArchive != null && !task.isArchived) {
+                JotCompactPillButton(
+                    label = "Archive",
+                    onClick = { onArchive(task) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            JotCompactPillButton(
+                label = "Delete",
+                contentColor = JotColors.AlarmBadgeText,
+                onClick = { onDelete(task) },
+                modifier = Modifier.weight(1f),
+            )
+            JotCompactPillButton(
+                label = "Save",
+                containerColor = if (text.isNotBlank()) JotColors.Ink else JotColors.Chip,
+                contentColor = if (text.isNotBlank()) Color(0xFF0B0D12) else JotColors.InkFaint,
+                onClick = {
+                    if (text.isBlank()) return@JotCompactPillButton
+                    onSave(
+                        task.copy(
+                            text = text.trim(),
+                            bucket = bucket,
+                            pinned = pinned,
+                            dueAt = dueAt,
+                            alertTier = if (dueAt == null) JotAlertTier.Passive else tier,
+                            sourceCity = if (dueAt == null) null else sourceCity,
+                            sourceZoneId = if (dueAt == null) null else sourceZoneId,
+                        )
+                    )
+                },
+                modifier = Modifier.weight(1.1f),
+            )
+        }
+    }
+
+    if (showTimePicker) {
+        JotTimePickerDialog(
+            initialMillis = dueAt ?: (System.currentTimeMillis() + 30 * 60_000L),
+            twentyFourHours = twentyFourHours,
+            onDismiss = { showTimePicker = false },
+            onConfirm = { picked ->
+                setTime(picked)
+                showTimePicker = false
+            },
+        )
     }
 }
 

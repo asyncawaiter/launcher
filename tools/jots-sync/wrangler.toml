@@ -1,0 +1,8 @@
+name = "jots-sync"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jots-db"
+database_id = "62092efb-6609-4783-b13e-08bac572e99d"

@@ -46,25 +46,54 @@ import de.mm20.launcher2.ui.R
 internal object JotColors {
     val Glass = Color(0xFF0B0D12).copy(alpha = 0.84f)
     val GlassDim = Color(0xFF0B0D12).copy(alpha = 0.60f)
-    val Chip = Color.White.copy(alpha = 0.10f)
-    val Hairline = Color.White.copy(alpha = 0.08f)
-    val HairlineFocused = Color.White.copy(alpha = 0.26f)
+    val Field = Color(0xFF262B36)
+    val FieldHairline = Color.White.copy(alpha = 0.16f)
+    val Chip = Color.White.copy(alpha = 0.11f)
+    val Hairline = Color.White.copy(alpha = 0.09f)
+    val Divider = Color.White.copy(alpha = 0.10f)
+    val HairlineFocused = Color.White.copy(alpha = 0.30f)
+    val RailLine = Color.White.copy(alpha = 0.24f)
+    val RailDotted = Color.White.copy(alpha = 0.36f)
+    val EditingHighlight = Color(0xFF7DC8FF).copy(alpha = 0.13f)
+    val ActiveRowHighlight = Color.White.copy(alpha = 0.055f)
 
     val Ink = Color.White
-    val InkMuted = Color.White.copy(alpha = 0.64f)
-    val InkFaint = Color.White.copy(alpha = 0.40f)
+    val InkMuted = Color.White.copy(alpha = 0.70f)
+    val InkFaint = Color.White.copy(alpha = 0.50f)
+    val CountdownOnPill = Color(0xFF14110A)
 
-    val Alarm = Color(0xFFFF6B63)
+    val Alarm = Color(0xFFFF8078)
+    val AlarmBadgeBg = Color(0xFFFF6B63).copy(alpha = 0.24f)
+    val AlarmBadgeText = Color(0xFFFFAAA4)
+    val AlarmBand = Color(0xFFFF6B63).copy(alpha = 0.15f)
+    val AlarmHalo = Color(0xFFFF6B63).copy(alpha = 0.24f)
+
     val Nudge = Color(0xFFFFC56B)
+    val NudgeBg = Color(0xFFFFC56B).copy(alpha = 0.22f)
+    val NudgeBand = Color(0xFFFFC56B).copy(alpha = 0.12f)
+    val NudgeHalo = Color(0xFFFFC56B).copy(alpha = 0.20f)
+
     val Done = Color(0xFF7BE0A0)
+    val Sky = Color(0xFFA5DCFB)
+    val WorldBg = Color(0xFF7DD3FC).copy(alpha = 0.13f)
     val Archive = Color(0xFF5A9DF5)
+
+    // Overlay swipe action tray tones
+    val SwipePinBg = Color(0xFF5A4727)
+    val SwipePinInk = Color(0xFFFFD798)
+    val SwipeArchiveBg = Color(0xFF1F3352)
+    val SwipeArchiveInk = Color(0xFFB4D3FC)
+    val SwipeDeleteBg = Color(0xFF4D2329)
+    val SwipeDeleteInk = Color(0xFFFFB0AA)
 }
 
 internal object JotShapes {
-    private val Outer = 22.dp
+    private val Outer = 26.dp
     private val Inner = 6.dp
 
-    val Card = RoundedCornerShape(Outer)
+    val Panel = RoundedCornerShape(Outer)
+    val InsetField = RoundedCornerShape(20.dp)
+    val Card = Panel
     private val Top = RoundedCornerShape(
         topStart = Outer, topEnd = Outer, bottomEnd = Inner, bottomStart = Inner,
     )

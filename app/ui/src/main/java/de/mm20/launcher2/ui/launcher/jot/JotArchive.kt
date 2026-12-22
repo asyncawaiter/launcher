@@ -63,6 +63,36 @@ object JotArchive {
         }
     }
 
+    internal fun ensureLoadedBlocking(context: Context): Boolean {
+        val app = context.applicationContext
+        if (!file.isAvailable(app)) return false
+        synchronized(lock) {
+            if (!loadStarted) {
+                loadStarted = true
+                val saved = file.read(app)?.tasks.orEmpty()
+                if (saved.isNotEmpty()) {
+                    _tasks.value = settle(_tasks.value + saved)
+                }
+            }
+        }
+        return true
+    }
+
+    internal fun snapshotBlocking(context: Context): List<JotTask> {
+        ensureLoadedBlocking(context)
+        return synchronized(lock) { _tasks.value }
+    }
+
+    internal fun replaceFromSync(context: Context, tasks: List<JotTask>) {
+        val app = context.applicationContext
+        if (!file.isAvailable(app)) return
+        val settled = synchronized(lock) {
+            loadStarted = true
+            settle(tasks).also { _tasks.value = it }
+        }
+        file.write(app, JotArchiveSnapshot(tasks = settled))
+    }
+
     internal fun add(context: Context, finished: List<JotTask>) {
         if (finished.isEmpty()) return
         change(context) { finished + it }

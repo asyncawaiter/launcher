@@ -9,33 +9,37 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,14 +50,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -71,190 +69,401 @@ import de.mm20.launcher2.ui.R
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private const val TYPE_SECTION = 0
+private const val TYPE_SUB_HEADER = 0
 private const val TYPE_ACTIVE = 1
 private const val TYPE_DONE_HEADER = 2
 private const val TYPE_COMPLETED = 3
 
-private val SWIPE_ACTION_WIDTH = 72.dp
-private val SWIPE_REVEAL_WIDTH = SWIPE_ACTION_WIDTH * 2
+private val SWIPE_ACTION_WIDTH = 58.dp
+private val SWIPE_REVEAL_WIDTH = SWIPE_ACTION_WIDTH * 2 // 116dp overlay tray
 private val SWIPE_PIN_THRESHOLD = 72.dp
 private val SWIPE_MAX_RIGHT = 112.dp
-private val SWIPE_MAX_LEFT = 164.dp
-private val SWIPE_REVEAL_SNAP_THRESHOLD = 56.dp
+private val SWIPE_MAX_LEFT = 144.dp
+private val SWIPE_REVEAL_SNAP_THRESHOLD = 52.dp
 
 /**
- * A section list anchored to its bottom edge: few jots sit right above the capture bar, more
- * jots grow upwards, and only then does the list start to scroll.
+ * Unified untimed glass slab for Direction C (used on both Cover's upper card and Unfolded's right
+ * page).
  *
- * @param rows ordered bottom to top, see [JotBoardModel.rows].
- * @param nowMillis the current time, quantized to the minute.
+ * - Up to 3 pinned untimed jots stay fixed above a crisp hairline divider (zero redundant pin
+ *   icons).
+ * - Below the divider sits a fixed live section header (`Today 8` + `5 above ^` when rows scroll
+ *   above the viewport) and a bottom-anchored scrollable list of compact `44dp` rows with snap
+ *   fling so rows rest on whole-row boundaries.
+ * - When [brief] is true (Cover while the timeline is expanded), the fixed pins remain and the
+ *   rest folds into a single clickable count strip.
  */
 @Composable
-internal fun JotTaskList(
-    rows: List<JotRow>,
-    state: LazyListState,
-    nowMillis: Long,
-    twentyFourHours: Boolean,
+internal fun JotUntimedPane(
+    model: JotBoardModel,
+    listState: LazyListState,
+    showDone: Boolean,
+    brief: Boolean,
     controller: JotBoardController,
+    onCollapseTimeline: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val fixedPins = remember(model.untimedPinned) { model.untimedPinned.take(3) }
+    val overflowPins = remember(model.untimedPinned) { model.untimedPinned.drop(3) }
+    val hasScrollContent = overflowPins.isNotEmpty() || model.morning.isNotEmpty() ||
+        model.today.isNotEmpty() || model.completed.isNotEmpty()
+
+    if (fixedPins.isEmpty() && !hasScrollContent) return
+
+    val scope = rememberCoroutineScope()
+
+    // Bottom-to-top rows for reverseLayout = true (so newest untimed jots rest at the bottom).
+    val scrollRows = remember(overflowPins, model.morning, model.today, model.completed, showDone) {
+        buildList<UntimedListItem> {
+            var emittedSection = false
+            if (overflowPins.isNotEmpty()) {
+                overflowPins.forEach { add(UntimedListItem.Active(it, "Pinned")) }
+                emittedSection = true
+            }
+            if (model.morning.isNotEmpty()) {
+                if (emittedSection) add(UntimedListItem.SubHeader("sub_morning", "Morning", model.morning.size))
+                model.morning.forEach { add(UntimedListItem.Active(it, "Morning")) }
+                emittedSection = true
+            }
+            if (model.today.isNotEmpty()) {
+                if (emittedSection) add(UntimedListItem.SubHeader("sub_today", "Today", model.today.size))
+                model.today.forEach { add(UntimedListItem.Active(it, "Today")) }
+            }
+            if (model.completed.isNotEmpty()) {
+                add(UntimedListItem.DoneHeader(model.completed.size, showDone))
+                if (showDone) {
+                    model.completed.forEach { add(UntimedListItem.Completed(it)) }
+                }
+            }
+        }.asReversed()
+    }
+
+    val openScrollCount = overflowPins.size + model.morning.size + model.today.size
+    val primaryHeaderTitle = when {
+        overflowPins.isNotEmpty() -> "Pinned"
+        model.morning.isNotEmpty() -> "Morning"
+        model.today.isNotEmpty() -> "Today"
+        else -> null
+    }
+    val primaryHeaderCount = when (primaryHeaderTitle) {
+        "Pinned" -> overflowPins.size
+        "Morning" -> model.morning.size
+        "Today" -> model.today.size
+        else -> 0
+    }
+
     val reveal = controller.revealTaskId
-    LaunchedEffect(reveal, rows) {
+    LaunchedEffect(reveal, scrollRows) {
         if (reveal == null) return@LaunchedEffect
-        val index = rows.indexOfFirst { it.key == reveal }
+        val index = scrollRows.indexOfFirst { it.key == reveal }
         if (index < 0) return@LaunchedEffect
-        // Let the new row be measured first, then only scroll if it ended up off screen.
         withFrameNanos { }
-        if (state.layoutInfo.visibleItemsInfo.none { it.key == reveal }) {
-            state.animateScrollToItem(index)
+        if (listState.layoutInfo.visibleItemsInfo.none { it.key == reveal }) {
+            listState.animateScrollToItem(index)
         }
         controller.consumeReveal(reveal)
     }
 
-    LazyColumn(
-        state = state,
-        modifier = modifier.fadeScrollEdges(state),
-        reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 10.dp),
+    // Count how many open rows sit visually above the viewport in reverseLayout = true.
+    val hiddenAboveCount by remember(scrollRows) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val total = layoutInfo.totalItemsCount
+            if (total == 0) return@derivedStateOf 0
+            val visible = layoutInfo.visibleItemsInfo
+            if (visible.isEmpty()) return@derivedStateOf 0
+            // In reverseLayout = true, higher indices are visually higher (towards top of screen).
+            val highestVisibleIndex = visible.maxOf { it.index }
+            var hidden = 0
+            for (i in (highestVisibleIndex + 1) until scrollRows.size) {
+                if (scrollRows[i] is UntimedListItem.Active) hidden++
+            }
+            hidden
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .jotGlass(JotShapes.Panel)
+            .padding(bottom = if (brief) 0.dp else 4.dp),
     ) {
-        items(
-            items = rows,
-            key = { it.key },
-            contentType = {
-                when (it) {
-                    is JotRow.Section -> TYPE_SECTION
-                    is JotRow.Active -> TYPE_ACTIVE
-                    is JotRow.DoneHeader -> TYPE_DONE_HEADER
-                    is JotRow.Completed -> TYPE_COMPLETED
+        if (fixedPins.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 3.dp),
+            ) {
+                JotPaneSectionHeader(
+                    title = "Pinned",
+                    count = null,
+                )
+                fixedPins.forEach { task ->
+                    JotUntimedRow(
+                        task = task,
+                        expanded = controller.expandedTaskId == task.id,
+                        swipedOpen = controller.swipedTaskId == task.id,
+                        editing = controller.editingTask?.id == task.id,
+                        completing = task.id in controller.completingIds,
+                        controller = controller,
+                    )
                 }
-            },
-        ) { row ->
-            when (row) {
-                is JotRow.Section -> JotSectionLabel(
-                    title = row.title,
-                    modifier = Modifier.animateRow(this),
+            }
+            if (hasScrollContent) {
+                HorizontalDivider(
+                    color = JotColors.Divider,
+                    thickness = 1.dp,
                 )
+            }
+        }
 
-                is JotRow.Active -> JotTaskRow(
-                    task = row.task,
-                    shape = JotShapes.grouped(row.first, row.last),
-                    // Untimed rows never need the clock, so they skip the once-a-minute update.
-                    nowMillis = if (row.task.dueAt != null) nowMillis else 0L,
-                    twentyFourHours = twentyFourHours,
-                    expanded = controller.expandedTaskId == row.task.id,
-                    swipedOpen = controller.swipedTaskId == row.task.id,
-                    completing = row.task.id in controller.completingIds,
-                    controller = controller,
-                    modifier = Modifier.animateRow(this),
-                )
+        if (brief) {
+            if (hasScrollContent && onCollapseTimeline != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Fold timeline and show list",
+                            onClick = onCollapseTimeline,
+                        )
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (model.morning.isNotEmpty()) {
+                        JotCountSummaryChip("Morning", model.morning.size)
+                    }
+                    if (model.today.isNotEmpty()) {
+                        JotCountSummaryChip("Today", model.today.size)
+                    }
+                    if (overflowPins.isNotEmpty()) {
+                        JotCountSummaryChip("Pinned", overflowPins.size)
+                    }
+                    if (model.completed.isNotEmpty()) {
+                        JotCountSummaryChip("Done", model.completed.size)
+                    }
+                    Box(Modifier.weight(1f))
+                    Icon(
+                        painter = painterResource(R.drawable.keyboard_arrow_down_24px),
+                        contentDescription = null,
+                        tint = JotColors.InkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            return
+        }
 
-                is JotRow.DoneHeader -> JotDoneHeader(
-                    count = row.count,
-                    expanded = row.expanded,
-                    controller = controller,
-                    modifier = Modifier.animateRow(this),
-                )
+        if (openScrollCount > 0 && primaryHeaderTitle != null) {
+            JotPaneSectionHeader(
+                title = primaryHeaderTitle,
+                count = primaryHeaderCount,
+                hiddenAboveCount = hiddenAboveCount,
+                onScrollToTop = {
+                    if (scrollRows.isNotEmpty()) {
+                        scope.launch {
+                            listState.animateScrollToItem(scrollRows.lastIndex)
+                        }
+                    }
+                },
+                modifier = Modifier.padding(top = if (fixedPins.isEmpty()) 4.dp else 2.dp),
+            )
+        }
 
-                is JotRow.Completed -> JotCompletedRow(
-                    task = row.task,
-                    shape = JotShapes.grouped(row.first, row.last),
-                    controller = controller,
-                    modifier = Modifier.animateRow(this),
-                )
+        if (scrollRows.isNotEmpty()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                reverseLayout = true,
+                flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
+                contentPadding = PaddingValues(top = 0.dp, bottom = 2.dp),
+            ) {
+                items(
+                    items = scrollRows,
+                    key = { it.key },
+                    contentType = {
+                        when (it) {
+                            is UntimedListItem.SubHeader -> TYPE_SUB_HEADER
+                            is UntimedListItem.Active -> TYPE_ACTIVE
+                            is UntimedListItem.DoneHeader -> TYPE_DONE_HEADER
+                            is UntimedListItem.Completed -> TYPE_COMPLETED
+                        }
+                    },
+                ) { item ->
+                    when (item) {
+                        is UntimedListItem.SubHeader -> JotPaneSectionHeader(
+                            title = item.title,
+                            count = item.count,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .animateItem(fadeInSpec = tween(140), fadeOutSpec = tween(110)),
+                        )
+
+                        is UntimedListItem.Active -> JotUntimedRow(
+                            task = item.task,
+                            expanded = controller.expandedTaskId == item.task.id,
+                            swipedOpen = controller.swipedTaskId == item.task.id,
+                            editing = controller.editingTask?.id == item.task.id,
+                            completing = item.task.id in controller.completingIds,
+                            controller = controller,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(140),
+                                fadeOutSpec = tween(110),
+                            ),
+                        )
+
+                        is UntimedListItem.DoneHeader -> JotDoneFooterRow(
+                            count = item.count,
+                            expanded = item.expanded,
+                            controller = controller,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(140),
+                                fadeOutSpec = tween(110),
+                            ),
+                        )
+
+                        is UntimedListItem.Completed -> JotCompletedRow(
+                            task = item.task,
+                            controller = controller,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(140),
+                                fadeOutSpec = tween(110),
+                            ),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private fun Modifier.animateRow(scope: LazyItemScope): Modifier = with(scope) {
-    animateItem(fadeInSpec = tween(140), fadeOutSpec = tween(110))
+private sealed interface UntimedListItem {
+    val key: String
+
+    data class SubHeader(override val key: String, val title: String, val count: Int) : UntimedListItem
+    data class Active(val task: JotTask, val section: String) : UntimedListItem {
+        override val key: String get() = task.id
+    }
+    data class DoneHeader(val count: Int, val expanded: Boolean) : UntimedListItem {
+        override val key: String get() = "done_header"
+    }
+    data class Completed(val task: JotTask) : UntimedListItem {
+        override val key: String = "done_${task.id}"
+    }
+}
+
+@Composable
+private fun JotCountSummaryChip(label: String, count: Int) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            text = label,
+            color = JotColors.InkMuted,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            text = count.toString(),
+            color = JotColors.InkFaint,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun JotPaneSectionHeader(
+    title: String,
+    count: Int?,
+    hiddenAboveCount: Int = 0,
+    onScrollToTop: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 30.dp)
+            .padding(start = 16.dp, end = 12.dp, top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Text(
+            text = title,
+            color = JotColors.InkMuted,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                color = JotColors.InkFaint,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Box(Modifier.weight(1f))
+        if (hiddenAboveCount > 0 && onScrollToTop != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Scroll up to $hiddenAboveCount earlier jots",
+                        onClick = onScrollToTop,
+                    )
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = "$hiddenAboveCount above",
+                    color = JotColors.Sky,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Icon(
+                    painter = painterResource(R.drawable.keyboard_arrow_up_24px),
+                    contentDescription = null,
+                    tint = JotColors.Sky,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+    }
 }
 
 /**
- * Rows scrolling past the top edge (towards the search bar) or past the bottom edge (towards the
- * capture bar) dissolve smoothly instead of being hard-clipped mid-row.
+ * Shared overlay swipe wrapper used by both untimed rows and timeline rows:
+ * - Dragging right slides the row right to reveal warm amber `Pin / Unpin` (72dp haptic detent).
+ * - Dragging left slides the `Archive` + `Delete` tray OVER the trailing edge without pushing the
+ *   row title off screen. [content] receives `swipeLeftActive = true` while left-swiped so the
+ *   bell or time gutter can step aside and keep the title readable.
  */
-private fun Modifier.fadeScrollEdges(state: LazyListState): Modifier = this
-    .graphicsLayer {
-        compositingStrategy = if (state.canScrollForward || state.canScrollBackward) {
-            CompositingStrategy.Offscreen
-        } else {
-            CompositingStrategy.Auto
-        }
-    }
-    .drawWithCache {
-        val fade = 22.dp.toPx()
-        val topBrush = Brush.verticalGradient(
-            colors = listOf(Color.Transparent, Color.Black),
-            startY = 0f,
-            endY = fade,
-        )
-        val bottomBrush = Brush.verticalGradient(
-            colors = listOf(Color.Black, Color.Transparent),
-            startY = (size.height - fade).coerceAtLeast(0f),
-            endY = size.height,
-        )
-        onDrawWithContent {
-            drawContent()
-            if (state.canScrollForward) {
-                drawRect(
-                    brush = topBrush,
-                    size = Size(size.width, fade),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            if (state.canScrollBackward) {
-                val top = (size.height - fade).coerceAtLeast(0f)
-                drawRect(
-                    brush = bottomBrush,
-                    topLeft = Offset(0f, top),
-                    size = Size(size.width, size.height - top),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-        }
-    }
-
 @Composable
-private fun JotSectionLabel(title: String, modifier: Modifier = Modifier) {
-    Text(
-        text = title,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 6.dp),
-        color = JotColors.Ink.copy(alpha = 0.86f),
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.2.sp,
-        maxLines = 1,
-        softWrap = false,
-        style = LocalTextStyle.current.copy(shadow = JotWallpaperShadow),
-    )
-}
-
-@Composable
-private fun JotTaskRow(
+internal fun JotSwipeRow(
     task: JotTask,
-    shape: Shape,
-    nowMillis: Long,
-    twentyFourHours: Boolean,
     expanded: Boolean,
     swipedOpen: Boolean,
-    completing: Boolean,
     controller: JotBoardController,
     modifier: Modifier = Modifier,
+    content: @Composable (swipeLeftActive: Boolean) -> Unit,
 ) {
-    val dueAt = task.dueAt
-    val armed = task.hasActiveTrigger
-    val overdue = dueAt != null && dueAt < nowMillis - 60_000L
-    val tint = when {
-        overdue -> JotColors.Alarm
-        armed -> task.alertTier.tint()
-        else -> JotColors.InkMuted
-    }
-
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -270,9 +479,10 @@ private fun JotTaskRow(
     val currentSwipedOpen by rememberUpdatedState(swipedOpen)
 
     LaunchedEffect(swipedOpen) {
-        if (!swipedOpen && offsetX.value != 0f) {
+        val target = if (swipedOpen) -revealWidthPx else 0f
+        if (offsetX.value != target) {
             offsetX.animateTo(
-                targetValue = 0f,
+                targetValue = target,
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
             )
         }
@@ -287,32 +497,105 @@ private fun JotTaskRow(
         }
     }
 
+    val currentOffset = offsetX.value
+    val swipeLeftActive = swipedOpen || currentOffset < -24f
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape),
-    ) {
-        val currentOffset = offsetX.value
+            .pointerInput(task.id) {
+                var crossedPinDetent = false
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        crossedPinDetent = false
+                        if (controller.swipedTaskId != null && controller.swipedTaskId != currentTask.id) {
+                            controller.closeSwipe()
+                        }
+                        if (currentExpanded) {
+                            controller.toggleQuickSchedule(currentTask)
+                        }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        scope.launch {
+                            val current = offsetX.value
+                            val scaledDelta = if (current > pinThresholdPx && dragAmount > 0f) {
+                                dragAmount * 0.35f
+                            } else if (current < -revealWidthPx && dragAmount < 0f) {
+                                dragAmount * 0.35f
+                            } else {
+                                dragAmount
+                            }
+                            val next = (current + scaledDelta).coerceIn(-maxLeftPx, maxRightPx)
+                            offsetX.snapTo(next)
+                            val nowCrossed = next >= pinThresholdPx
+                            if (nowCrossed && !crossedPinDetent) {
+                                crossedPinDetent = true
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (!nowCrossed && crossedPinDetent) {
+                                crossedPinDetent = false
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        scope.launch {
+                            val finalOffset = offsetX.value
+                            when {
+                                finalOffset >= pinThresholdPx -> {
+                                    controller.togglePin(currentTask)
+                                    offsetX.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
 
-        // Left-to-right swipe backdrop: Pin / Unpin
+                                finalOffset <= -revealSnapPx -> {
+                                    controller.openSwipe(currentTask.id)
+                                    offsetX.animateTo(
+                                        targetValue = -revealWidthPx,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
+
+                                else -> {
+                                    if (currentSwipedOpen) controller.closeSwipe()
+                                    offsetX.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            val target = if (currentSwipedOpen) -revealWidthPx else 0f
+                            offsetX.animateTo(
+                                targetValue = target,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            )
+                        }
+                    },
+                )
+            },
+    ) {
+        // Right-drag backdrop: warm amber Pin / Unpin pill on left
         if (currentOffset > 0.5f) {
             val pastThreshold = currentOffset >= pinThresholdPx
             Row(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(
-                        JotColors.Nudge.copy(alpha = if (pastThreshold) 0.34f else 0.18f)
-                    )
-                    .padding(horizontal = 20.dp),
+                    .background(JotColors.SwipePinBg)
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.keep_24px),
                     contentDescription = null,
-                    tint = JotColors.Nudge,
+                    tint = JotColors.SwipePinInk,
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(18.dp)
                         .graphicsLayer {
                             val s = if (pastThreshold) 1.15f else 1f
                             scaleX = s
@@ -320,9 +603,9 @@ private fun JotTaskRow(
                         },
                 )
                 Text(
-                    text = if (task.pinned) "Unpin" else "Pin to top",
-                    color = JotColors.Nudge,
-                    fontSize = 14.sp,
+                    text = if (task.pinned) "Unpin" else "Pin",
+                    color = JotColors.SwipePinInk,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
@@ -330,184 +613,140 @@ private fun JotTaskRow(
             }
         }
 
-        // Right-to-left swipe backdrop: Archive + Delete side by side
+        // Foreground shifts ONLY on right drag; on left drag it stays put while the overlay tray slides in!
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(currentOffset.coerceAtLeast(0f).roundToInt(), 0) },
+        ) {
+            content(swipeLeftActive)
+        }
+
+        // Left-drag overlay tray: slides over trailing edge so the row title stays readable
         if (currentOffset < -0.5f) {
-            Row(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Color(0xFF0E121A)),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(
+            val trayWidthDp = with(density) { (-currentOffset).coerceAtMost(revealWidthPx).toDp() }
+            Box(modifier = Modifier.matchParentSize()) {
+                Row(
                     modifier = Modifier
-                        .width(SWIPE_ACTION_WIDTH)
-                        .fillMaxHeight()
-                        .background(JotColors.Archive.copy(alpha = 0.24f))
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "Archive jot",
-                        ) {
-                            scope.launch {
-                                offsetX.animateTo(0f, tween(110))
-                                controller.archive(currentTask)
-                            }
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                        .align(Alignment.CenterEnd)
+                        .width(trayWidthDp)
+                        .fillMaxHeight(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.archive_24px),
-                        contentDescription = null,
-                        tint = JotColors.Archive,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = "Archive",
-                        color = JotColors.Archive,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .width(SWIPE_ACTION_WIDTH)
-                        .fillMaxHeight()
-                        .background(JotColors.Alarm.copy(alpha = 0.26f))
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "Delete jot",
-                        ) {
-                            scope.launch {
-                                offsetX.animateTo(0f, tween(110))
-                                controller.delete(currentTask)
-                            }
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.delete_24px),
-                        contentDescription = null,
-                        tint = JotColors.Alarm,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = "Delete",
-                        color = JotColors.Alarm,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(JotColors.SwipeArchiveBg)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Archive jot",
+                            ) {
+                                scope.launch {
+                                    offsetX.animateTo(0f, tween(110))
+                                    controller.archive(currentTask)
+                                }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.archive_24px),
+                            contentDescription = null,
+                            tint = JotColors.SwipeArchiveInk,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Archive",
+                            color = JotColors.SwipeArchiveInk,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(JotColors.SwipeDeleteBg)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Delete jot",
+                            ) {
+                                scope.launch {
+                                    offsetX.animateTo(0f, tween(110))
+                                    controller.delete(currentTask)
+                                }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.delete_24px),
+                            contentDescription = null,
+                            tint = JotColors.SwipeDeleteInk,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Delete",
+                            color = JotColors.SwipeDeleteInk,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }
+    }
+}
 
-        // Foreground card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .jotGlass(shape)
-                .pointerInput(task.id) {
-                    var crossedPinDetent = false
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            crossedPinDetent = false
-                            if (controller.swipedTaskId != null && controller.swipedTaskId != currentTask.id) {
-                                controller.closeSwipe()
-                            }
-                            if (currentExpanded) {
-                                controller.toggleQuickSchedule(currentTask)
-                            }
-                        },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            scope.launch {
-                                val current = offsetX.value
-                                val scaledDelta = if (current > pinThresholdPx && dragAmount > 0f) {
-                                    dragAmount * 0.35f
-                                } else if (current < -revealWidthPx && dragAmount < 0f) {
-                                    dragAmount * 0.35f
-                                } else {
-                                    dragAmount
-                                }
-                                val next = (current + scaledDelta).coerceIn(-maxLeftPx, maxRightPx)
-                                offsetX.snapTo(next)
-                                val nowCrossed = next >= pinThresholdPx
-                                if (nowCrossed && !crossedPinDetent) {
-                                    crossedPinDetent = true
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                } else if (!nowCrossed && crossedPinDetent) {
-                                    crossedPinDetent = false
-                                }
-                            }
-                        },
-                        onDragEnd = {
-                            scope.launch {
-                                val finalOffset = offsetX.value
-                                when {
-                                    finalOffset >= pinThresholdPx -> {
-                                        controller.togglePin(currentTask)
-                                        offsetX.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        )
-                                    }
+@Composable
+private fun JotUntimedRow(
+    task: JotTask,
+    expanded: Boolean,
+    swipedOpen: Boolean,
+    editing: Boolean,
+    completing: Boolean,
+    controller: JotBoardController,
+    modifier: Modifier = Modifier,
+) {
+    val rowBg = when {
+        editing -> Modifier.background(JotColors.EditingHighlight)
+        expanded -> Modifier.background(JotColors.ActiveRowHighlight)
+        else -> Modifier
+    }
 
-                                    finalOffset <= -revealSnapPx -> {
-                                        controller.openSwipe(currentTask.id)
-                                        offsetX.animateTo(
-                                            targetValue = -revealWidthPx,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        )
-                                    }
-
-                                    else -> {
-                                        if (currentSwipedOpen) controller.closeSwipe()
-                                        offsetX.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch {
-                                val target = if (currentSwipedOpen) -revealWidthPx else 0f
-                                offsetX.animateTo(
-                                    targetValue = target,
-                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                )
-                            }
-                        },
-                    )
-                },
-        ) {
+    JotSwipeRow(
+        task = task,
+        expanded = expanded,
+        swipedOpen = swipedOpen,
+        controller = controller,
+        modifier = modifier.then(rowBg),
+    ) { swipeLeftActive ->
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = 44.dp)
                     .clickable(
                         onClickLabel = if (swipedOpen) "Close actions" else "Edit",
                         onClick = {
                             if (swipedOpen) {
                                 controller.closeSwipe()
                             } else {
-                                controller.edit(task)
+                                controller.edit(task, fromTimed = false)
                             }
                         },
                     )
-                    .padding(horizontal = 4.dp),
+                    .padding(end = if (swipeLeftActive) 118.dp else 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(width = 46.dp, height = 44.dp)
                         .clip(CircleShape)
                         .clickable(
                             role = Role.Checkbox,
@@ -516,83 +755,56 @@ private fun JotTaskRow(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        painter = painterResource(
-                            if (completing) R.drawable.check_circle_24px_filled else R.drawable.circle_24px
-                        ),
-                        contentDescription = null,
-                        tint = when {
-                            completing -> JotColors.Done
-                            armed || overdue -> tint
-                            else -> JotColors.Ink.copy(alpha = 0.55f)
-                        },
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 4.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = task.text,
-                        color = if (completing) JotColors.InkFaint else JotColors.Ink,
-                        fontSize = 16.sp,
-                        lineHeight = 21.sp,
-                        fontWeight = FontWeight.Medium,
-                        textDecoration = if (completing) TextDecoration.LineThrough else null,
-                    )
-                    if (dueAt != null) {
-                        val localSummary = remember(dueAt, nowMillis, twentyFourHours) {
-                            JotTimeParser.formatLocalDueSummary(
-                                targetMillis = dueAt,
-                                nowMillis = nowMillis,
-                                twentyFourHours = twentyFourHours,
-                            )
-                        }
-                        val worldTag = remember(
-                            dueAt,
-                            twentyFourHours,
-                            task.sourceCity,
-                            task.sourceZoneId,
-                        ) {
-                            JotWorldClockBridge.formatSourceZoneTag(
-                                dueAt = dueAt,
-                                sourceCity = task.sourceCity,
-                                sourceZoneId = task.sourceZoneId,
-                                twentyFourHours = twentyFourHours,
-                            )
-                        }
-                        JotDueLines(
-                            localSummary = localSummary,
-                            worldTag = worldTag,
-                            primaryColor = tint,
-                            secondaryColor = tint.copy(alpha = 0.78f),
+                    if (completing) {
+                        Icon(
+                            painter = painterResource(R.drawable.check_circle_24px_filled),
+                            contentDescription = null,
+                            tint = JotColors.Done,
+                            modifier = Modifier.size(21.dp),
                         )
+                    } else {
+                        Canvas(modifier = Modifier.size(20.dp)) {
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.62f),
+                                radius = size.minDimension / 2f - 1.dp.toPx(),
+                                style = Stroke(width = 1.8.dp.toPx()),
+                            )
+                        }
                     }
                 }
 
-                if (task.pinned) {
-                    Icon(
-                        painter = painterResource(R.drawable.keep_24px),
-                        contentDescription = "Pinned",
-                        tint = JotColors.Nudge.copy(alpha = 0.88f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-
-                JotIconButton(
-                    icon = if (armed) task.alertTier.icon() else R.drawable.notifications_24px,
-                    contentDescription = if (dueAt == null) "Add reminder" else "Change reminder",
-                    tint = when {
-                        expanded -> JotColors.Ink
-                        armed || overdue -> tint
-                        else -> JotColors.InkFaint
-                    },
-                    onClick = { controller.toggleQuickSchedule(task) },
+                Text(
+                    text = task.text,
+                    color = if (completing) JotColors.InkFaint else JotColors.Ink,
+                    fontSize = 15.5.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = if (completing) TextDecoration.LineThrough else null,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = 10.dp, bottom = 10.dp, end = 6.dp),
                 )
+
+                if (!swipeLeftActive) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 46.dp, height = 44.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Add reminder",
+                                onClick = { controller.toggleQuickSchedule(task) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.notifications_24px),
+                            contentDescription = null,
+                            tint = if (expanded) JotColors.Ink else JotColors.InkFaint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
 
             AnimatedVisibility(
@@ -607,12 +819,17 @@ private fun JotTaskRow(
 }
 
 /**
- * Fixed 2-row schedule grid (zero horizontal scrolling). One tap on a preset schedules the jot.
- * The alarm switch applies at once to a jot that already has a time, and otherwise to whichever
- * preset is tapped next.
+ * Two-row quick schedule strip with zero horizontal scrolling and a clear Nudge / Alarm toggle:
+ * - Row 1: `15 min` · `30 min` · `1 hour` · `Pick time`
+ * - Row 2: `[ Nudge | Alarm ]` · `World clock` (if installed) · `Clear` (if timed)
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun JotQuickScheduleStrip(task: JotTask, controller: JotBoardController) {
+internal fun JotQuickScheduleStrip(
+    task: JotTask,
+    controller: JotBoardController,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val worldClockAvailable = remember(context) {
         JotWorldClockBridge.isZoneboardPickerAvailable(context)
@@ -620,48 +837,175 @@ private fun JotQuickScheduleStrip(task: JotTask, controller: JotBoardController)
     var alarm by remember(task.id, task.alertTier) {
         mutableStateOf(task.alertTier == JotAlertTier.Alarm)
     }
+
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
+        // Row 1: quick durations + Pick time
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            JotChip(
-                label = "Alarm",
-                icon = R.drawable.alarm_24px,
-                selected = alarm,
-                accent = JotColors.Alarm,
-                onClick = {
-                    val next = !alarm
-                    alarm = next
-                    controller.setAlarm(task, next)
+            JotQuickTime.entries.forEach { preset ->
+                JotCompactPillButton(
+                    label = preset.label,
+                    onClick = { controller.schedule(task, preset, alarm) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            JotCompactPillButton(
+                label = "Pick time",
+                onClick = { controller.requestTimePick(task, alarm) },
+                modifier = Modifier.weight(1.25f),
+            )
+        }
+
+        // Row 2: [ Nudge | Alarm ] switch + World clock + Clear (wraps cleanly if ever needed)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            JotNudgeAlarmSwitch(
+                isAlarm = alarm,
+                onSelect = { nextAlarm ->
+                    alarm = nextAlarm
+                    controller.setAlarm(task, nextAlarm)
                 },
             )
+            if (worldClockAvailable) {
+                JotCompactPillButton(
+                    label = "World clock",
+                    icon = R.drawable.public_20px,
+                    onClick = { controller.requestWorldTimePick(task, alarm) },
+                )
+            }
             if (task.dueAt != null) {
-                Spacer(Modifier.weight(1f))
-                JotChip(
+                JotCompactPillButton(
                     label = "Clear",
-                    icon = R.drawable.close_20px,
                     onClick = { controller.clearSchedule(task) },
                 )
             }
         }
-        JotQuickTimeGrid(
-            worldClockAvailable = worldClockAvailable,
-            onSelectPreset = { preset -> controller.schedule(task, preset, alarm) },
-            onPickTime = { controller.requestTimePick(task, alarm) },
-            onPickWorldTime = { controller.requestWorldTimePick(task, alarm) },
+    }
+}
+
+@Composable
+internal fun JotNudgeAlarmSwitch(
+    isAlarm: Boolean,
+    onSelect: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.07f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(if (!isAlarm) JotColors.NudgeBg else Color.Transparent)
+                .clickable(role = Role.RadioButton) { onSelect(false) }
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.notifications_24px),
+                contentDescription = null,
+                tint = if (!isAlarm) JotColors.Nudge else JotColors.InkMuted,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = "Nudge",
+                color = if (!isAlarm) JotColors.Nudge else JotColors.InkMuted,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(if (isAlarm) JotColors.AlarmBadgeBg else Color.Transparent)
+                .clickable(role = Role.RadioButton) { onSelect(true) }
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.alarm_24px),
+                contentDescription = null,
+                tint = if (isAlarm) JotColors.AlarmBadgeText else JotColors.InkMuted,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = "Alarm",
+                color = if (isAlarm) JotColors.AlarmBadgeText else JotColors.InkMuted,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun JotCompactPillButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: Int? = null,
+    selected: Boolean = false,
+    accent: Color = JotColors.Nudge,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+) {
+    val bg = containerColor ?: if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.12f)
+    val fg = contentColor ?: if (selected) accent else JotColors.Ink.copy(alpha = 0.92f)
+    Row(
+        modifier = modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
 
 @Composable
-private fun JotDoneHeader(
+private fun JotDoneFooterRow(
     count: Int,
     expanded: Boolean,
     controller: JotBoardController,
@@ -670,41 +1014,37 @@ private fun JotDoneHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .clickable(
                     role = Role.Button,
                     onClickLabel = if (expanded) "Hide done" else "Show done",
                     onClick = controller::toggleShowDone,
                 )
-                .padding(start = 14.dp, end = 8.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val labelStyle = LocalTextStyle.current.copy(shadow = JotWallpaperShadow)
             Text(
                 text = "Done",
-                color = JotColors.Ink.copy(alpha = 0.86f),
-                fontSize = 13.sp,
+                color = JotColors.InkMuted,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.2.sp,
                 maxLines = 1,
                 softWrap = false,
-                style = labelStyle,
             )
             Text(
                 text = count.toString(),
-                color = JotColors.InkMuted,
-                fontSize = 13.sp,
+                color = JotColors.InkFaint,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 softWrap = false,
-                style = labelStyle,
             )
             Icon(
                 painter = painterResource(
@@ -712,29 +1052,23 @@ private fun JotDoneHeader(
                 ),
                 contentDescription = null,
                 tint = JotColors.InkMuted,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
         Box(Modifier.weight(1f))
         if (expanded) {
-            Box(
+            Text(
+                text = "Clear",
+                color = JotColors.Sky,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable(role = Role.Button, onClick = controller::clearDone)
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Clear",
-                    color = JotColors.Ink.copy(alpha = 0.86f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = LocalTextStyle.current.copy(shadow = JotWallpaperShadow),
-                )
-            }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
         }
     }
 }
@@ -742,39 +1076,61 @@ private fun JotDoneHeader(
 @Composable
 private fun JotCompletedRow(
     task: JotTask,
-    shape: Shape,
     controller: JotBoardController,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .jotGlass(shape, color = JotColors.GlassDim)
-            .padding(horizontal = 4.dp),
+            .heightIn(min = 42.dp)
+            .padding(end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        JotIconButton(
-            icon = R.drawable.check_circle_24px_filled,
-            contentDescription = "Mark not done",
-            tint = JotColors.Done.copy(alpha = 0.80f),
-            onClick = { controller.restore(task) },
-        )
+        Box(
+            modifier = Modifier
+                .size(width = 46.dp, height = 42.dp)
+                .clip(CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Mark not done",
+                    onClick = { controller.restore(task) },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.check_circle_24px_filled),
+                contentDescription = null,
+                tint = JotColors.Done.copy(alpha = 0.85f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
         Text(
             text = task.text,
             color = JotColors.InkMuted,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
+            fontSize = 14.5.sp,
+            lineHeight = 19.sp,
             textDecoration = TextDecoration.LineThrough,
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                .padding(top = 8.dp, bottom = 8.dp, end = 6.dp),
         )
-        JotIconButton(
-            icon = R.drawable.delete_24px,
-            contentDescription = "Delete",
-            tint = JotColors.InkFaint,
-            onClick = { controller.delete(task) },
-        )
+        Box(
+            modifier = Modifier
+                .size(width = 46.dp, height = 42.dp)
+                .clip(CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Delete",
+                    onClick = { controller.delete(task) },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.delete_24px),
+                contentDescription = null,
+                tint = JotColors.InkFaint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }

@@ -3,14 +3,18 @@ package de.mm20.launcher2.ui.launcher.jot
 import android.Manifest
 import android.app.Activity
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,16 +61,20 @@ import de.mm20.launcher2.ui.utils.isTwentyFourHours
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private val UNFOLDED_MAX_WIDTH = 704.dp
+
 /**
- * The home screen's notes and reminders board.
+ * The home screen's notes and reminders board (Direction C — Clock First, Refined).
  *
- * Laid out for thumbs: the clock rests at the top as plain type on the wallpaper, while the
- * capture bar is pinned to the bottom edge, right above the dock, and the jots stack upwards
- * from it. Nothing is drawn for an empty section, so an empty board is just the clock, the
- * wallpaper and one input line.
- *
- * Folded, everything is one column. Unfolded, timed jots (Scheduled, Morning) take the left
- * column and untimed ones (Today, Done) the right; a column without jots stays empty.
+ * - **Cover:** Upper glass slab holds fixed Pinned jots + scrollable Today/Morning/Done rows;
+ *   lower glass slab houses the compact linear timeline rail (next 3 alerts always visible, with
+ *   a `"N more this week"` expand rail when 5+ alerts are armed) paired with the inset `New jot`
+ *   capture field. On quiet days with zero timed jots, the timeline disappears cleanly and only
+ *   the standalone capture bar sits above the dock.
+ * - **Unfolded:** Unified `704dp` width matching the dock, hinge-aware two-page split with a
+ *   shared top/bottom alignment: Left page = linear timeline rail with a large clock headline on
+ *   the spine, Right page = Pinned/Today/Done slab. Tapping any jot opens the inline dark-glass
+ *   editor on the **opposite** page so the jot stays highlighted and visible.
  *
  * @param onScrollAtTopChanged reports whether the lists are at rest (not scrolled), which the
  * launcher needs to tell a swipe down on the board from a swipe down to search.
@@ -114,18 +122,34 @@ fun JotBoard(
     val model = remember(tasks, nowMillis) { JotBoardModel.from(tasks, nowMillis) }
     val showDone = controller.showDone
 
-    // The right-hand list when unfolded, the only list when folded.
+    // Keep the Unfolded two-page split stable if the user finishes/clears the last timed jot
+    // mid-session; reset on ON_STOP so the next quiet visit centers cleanly.
+    var holdEmptyTimedPage by remember { mutableStateOf(false) }
+    LaunchedEffect(model.timed.isNotEmpty()) {
+        if (model.timed.isNotEmpty()) holdEmptyTimedPage = true
+    }
+
+    // Auto-collapse Cover timeline if the timed count drops below the fold threshold (5).
+    LaunchedEffect(model.timed.size) {
+        if (model.timed.size < 5 && controller.timelineExpanded) {
+            controller.updateTimelineExpanded(false)
+        }
+    }
+
+    // Back button dismisses inline opposite-page editor on Unfolded.
+    BackHandler(enabled = isUnfolded && controller.editingTask != null) {
+        controller.dismissEdit()
+    }
+
     val mainListState = rememberLazyListState()
     val timedListState = rememberLazyListState()
 
-    // "At top" for the launcher means "nothing here is scrolled, a swipe down may open search".
-    // The lists are anchored at the bottom, so that is their resting position: scroll offset
-    // zero, which is always the case while the jots fit on screen. A swipe that starts on an
-    // overflowing list scrolls the list; a swipe anywhere else on the board opens search.
     val currentOnScrollAtTopChanged by rememberUpdatedState(onScrollAtTopChanged)
-    val atRest by remember(isUnfolded) {
+    val atRest by remember(isUnfolded, controller.timelineExpanded) {
         derivedStateOf {
-            !mainListState.canScrollBackward && (!isUnfolded || !timedListState.canScrollBackward)
+            val mainAtRest = !mainListState.canScrollBackward
+            val timedAtRest = (!isUnfolded && !controller.timelineExpanded) || !timedListState.canScrollBackward
+            mainAtRest && timedAtRest
         }
     }
     LaunchedEffect(atRest) {
@@ -135,18 +159,47 @@ fun JotBoard(
         onDispose { currentOnScrollAtTopChanged?.invoke(true) }
     }
 
-    // Coming back to the home screen always finds the board at rest, newest jots by the thumb,
-    // and therefore never with swipe-to-search held back by a list left scrolled.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                mainListState.requestScrollToItem(0)
-                timedListState.requestScrollToItem(0)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> JotSyncEngine.syncOnResume(context)
+                Lifecycle.Event.ON_STOP -> {
+                    mainListState.requestScrollToItem(0)
+                    timedListState.requestScrollToItem(0)
+                    if (model.timed.isEmpty()) holdEmptyTimedPage = false
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val captureTrailingAction: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            JotArchiveIconButton(
+                upcomingCount = model.upcoming.size,
+                archivedCount = archivedTasks.size,
+                onClick = { controller.openArchive() },
+            )
+            if (!showClock) {
+                JotBoardMenu(
+                    completedCount = model.completed.size,
+                    upcomingCount = model.upcoming.size,
+                    archivedCount = archivedTasks.size,
+                    showDone = showDone,
+                    showClock = false,
+                    onToggleShowClock = onToggleShowClock,
+                    onOpenUpcoming = { controller.openArchive(JotVaultTab.Upcoming) },
+                    onOpenArchive = { controller.openArchive(JotVaultTab.Archived) },
+                    onToggleShowDone = controller::toggleShowDone,
+                    onClearDone = controller::clearDone,
+                    onOpenClockApp = onOpenClockApp,
+                    onSwitchToClassicClock = onSwitchToClassicClock,
+                )
+            }
+        }
     }
 
     Column(
@@ -168,139 +221,312 @@ fun JotBoard(
                 showClock = true,
                 onToggleShowClock = onToggleShowClock,
                 onOpenClockApp = onOpenClockApp,
-                onOpenNextAlert = { model.nextAlert?.let(controller::edit) },
+                onOpenNextAlert = { model.nextAlert?.let { controller.edit(it, fromTimed = true) } },
                 onOpenUpcoming = { controller.openArchive(JotVaultTab.Upcoming) },
                 onOpenArchive = { controller.openArchive(JotVaultTab.Archived) },
                 onToggleShowDone = controller::toggleShowDone,
                 onClearDone = controller::clearDone,
                 onSwitchToClassicClock = onSwitchToClassicClock,
-                modifier = if (isUnfolded) Modifier.widthIn(max = 760.dp) else Modifier,
+                modifier = if (isUnfolded) Modifier.widthIn(max = UNFOLDED_MAX_WIDTH) else Modifier,
             )
         }
 
         if (isUnfolded) {
-            val timedRows = remember(model) { model.rows(JotColumn.Timed, showDone = false) }
-            val untimedRows = remember(model, showDone, timedRows) {
-                model.rows(
-                    column = JotColumn.Untimed,
-                    showDone = showDone,
-                    alwaysLabelToday = timedRows.isNotEmpty(),
-                )
-            }
-            val useTwoColumns = timedRows.isNotEmpty() && untimedRows.isNotEmpty()
-            if (useTwoColumns) {
+            val editingTask = controller.editingTask
+            val hasUntimed = model.untimedPinned.isNotEmpty() || model.morning.isNotEmpty() ||
+                model.today.isNotEmpty() || model.completed.isNotEmpty()
+            val showLeftPane = model.timed.isNotEmpty() || holdEmptyTimedPage ||
+                (editingTask != null && !controller.editingFromTimed)
+            val showRightPane = hasUntimed || (editingTask != null && controller.editingFromTimed)
+            val useTwoPages = showLeftPane && showRightPane
+
+            if (useTwoPages) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .widthIn(max = 760.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(if (hingeMargin) 24.dp else 16.dp),
+                        .widthIn(max = UNFOLDED_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (hingeMargin) 20.dp else 16.dp),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    JotTaskList(
-                        rows = timedRows,
-                        state = timedListState,
-                        nowMillis = nowMillis,
-                        twentyFourHours = twentyFourHours,
-                        controller = controller,
+                    // Left page: Linear Timeline rail OR opposite-page editor for a right-page jot
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
-                    )
-                    JotTaskList(
-                        rows = untimedRows,
-                        state = mainListState,
-                        nowMillis = nowMillis,
-                        twentyFourHours = twentyFourHours,
-                        controller = controller,
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        if (editingTask != null && !controller.editingFromTimed) {
+                            JotEditInlinePane(
+                                task = editingTask,
+                                nowMillis = nowMillis,
+                                twentyFourHours = twentyFourHours,
+                                onDismiss = controller::dismissEdit,
+                                onSave = controller::save,
+                                onDelete = controller::delete,
+                                onArchive = controller::archive,
+                                onPreviewAlarm = controller::previewAlarm,
+                            )
+                        } else if (model.timed.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .jotGlass(JotShapes.Panel)
+                                    .padding(bottom = 2.dp),
+                            ) {
+                                JotTimelineList(
+                                    tasks = model.timed,
+                                    state = timedListState,
+                                    nowMillis = nowMillis,
+                                    twentyFourHours = twentyFourHours,
+                                    showHeadlineClock = true,
+                                    hasTailBelow = model.upcoming.isNotEmpty(),
+                                    controller = controller,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (model.upcoming.isNotEmpty()) {
+                                    JotTimelineTail(
+                                        label = "${model.upcoming.size} after this week",
+                                        iconRes = R.drawable.chevron_forward_24px,
+                                        showDottedSpine = true,
+                                        unfoldedGutter = true,
+                                        onClick = { controller.openArchive(JotVaultTab.Upcoming) },
+                                    )
+                                }
+                            }
+                        } else {
+                            JotEmptyTimelineHoldCard(
+                                upcomingCount = model.upcoming.size,
+                                onOpenUpcoming = { controller.openArchive(JotVaultTab.Upcoming) },
+                            )
+                        }
+                    }
+
+                    // Right page: Untimed list slab OR opposite-page editor for a left-page timed jot
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
-                    )
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        if (editingTask != null && controller.editingFromTimed) {
+                            JotEditInlinePane(
+                                task = editingTask,
+                                nowMillis = nowMillis,
+                                twentyFourHours = twentyFourHours,
+                                onDismiss = controller::dismissEdit,
+                                onSave = controller::save,
+                                onDelete = controller::delete,
+                                onArchive = controller::archive,
+                                onPreviewAlarm = controller::previewAlarm,
+                            )
+                        } else {
+                            JotUntimedPane(
+                                model = model,
+                                listState = mainListState,
+                                showDone = showDone,
+                                brief = false,
+                                controller = controller,
+                            )
+                        }
+                    }
                 }
             } else {
-                // When only one category has items, center them on the exact same width rail as
-                // the capture bar, dock, and Google bar instead of hanging off one side of the fold.
-                val singleRows = remember(model, showDone) { model.rows(JotColumn.All, showDone) }
-                JotTaskList(
-                    rows = singleRows,
-                    state = mainListState,
-                    nowMillis = nowMillis,
-                    twentyFourHours = twentyFourHours,
-                    controller = controller,
+                // Single-page centered on the exact same 704dp rail as the capture bar and dock
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .widthIn(max = 620.dp)
-                        .fillMaxWidth(),
-                )
-            }
-        } else {
-            val rows = remember(model, showDone) { model.rows(JotColumn.All, showDone) }
-            JotTaskList(
-                rows = rows,
-                state = mainListState,
-                nowMillis = nowMillis,
-                twentyFourHours = twentyFourHours,
-                controller = controller,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            )
-        }
-
-        JotPermissionGate(
-            needsNotifications = model.hasArmedAlarm || model.hasArmedNudge,
-            needsAlarmAccess = model.hasArmedAlarm,
-            modifier = Modifier
-                .then(if (isUnfolded) Modifier.widthIn(max = 620.dp) else Modifier)
-                .padding(bottom = 8.dp),
-        )
-
-        JotCaptureBar(
-            nowMillis = nowMillis,
-            twentyFourHours = twentyFourHours,
-            onAdd = controller::add,
-            onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
-            trailingIdleAction = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    JotArchiveIconButton(
-                        upcomingCount = model.upcoming.size,
-                        archivedCount = archivedTasks.size,
-                        onClick = { controller.openArchive() },
-                    )
-                    if (!showClock) {
-                        JotBoardMenu(
-                            completedCount = model.completed.size,
-                            upcomingCount = model.upcoming.size,
-                            archivedCount = archivedTasks.size,
+                        .widthIn(max = UNFOLDED_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 8.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    if (showLeftPane && model.timed.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .jotGlass(JotShapes.Panel)
+                                .padding(bottom = 2.dp),
+                        ) {
+                            JotTimelineList(
+                                tasks = model.timed,
+                                state = timedListState,
+                                nowMillis = nowMillis,
+                                twentyFourHours = twentyFourHours,
+                                showHeadlineClock = true,
+                                hasTailBelow = model.upcoming.isNotEmpty(),
+                                controller = controller,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (model.upcoming.isNotEmpty()) {
+                                JotTimelineTail(
+                                    label = "${model.upcoming.size} after this week",
+                                    iconRes = R.drawable.chevron_forward_24px,
+                                    showDottedSpine = true,
+                                    unfoldedGutter = true,
+                                    onClick = { controller.openArchive(JotVaultTab.Upcoming) },
+                                )
+                            }
+                        }
+                    } else if (hasUntimed) {
+                        JotUntimedPane(
+                            model = model,
+                            listState = mainListState,
                             showDone = showDone,
-                            showClock = false,
-                            onToggleShowClock = onToggleShowClock,
-                            onOpenUpcoming = { controller.openArchive(JotVaultTab.Upcoming) },
-                            onOpenArchive = { controller.openArchive(JotVaultTab.Archived) },
-                            onToggleShowDone = controller::toggleShowDone,
-                            onClearDone = controller::clearDone,
-                            onOpenClockApp = onOpenClockApp,
-                            onSwitchToClassicClock = onSwitchToClassicClock,
+                            brief = false,
+                            controller = controller,
                         )
                     }
                 }
-            },
-            modifier = Modifier
-                .then(if (isUnfolded) Modifier.widthIn(max = 620.dp) else Modifier)
-                .padding(top = 6.dp, bottom = 10.dp),
-        )
+            }
+
+            JotPermissionGate(
+                needsNotifications = model.hasArmedAlarm || model.hasArmedNudge,
+                needsAlarmAccess = model.hasArmedAlarm,
+                modifier = Modifier
+                    .widthIn(max = UNFOLDED_MAX_WIDTH)
+                    .padding(bottom = 8.dp),
+            )
+
+            JotCaptureBar(
+                nowMillis = nowMillis,
+                twentyFourHours = twentyFourHours,
+                onAdd = controller::add,
+                onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
+                inset = false,
+                trailingIdleAction = captureTrailingAction,
+                modifier = Modifier
+                    .widthIn(max = UNFOLDED_MAX_WIDTH)
+                    .padding(bottom = 10.dp),
+            )
+        } else {
+            // Cover screen: upper untimed glass slab + lower Timeline-and-Capture deck (or pure
+            // standalone capture bar on quiet days with zero timed jots).
+            val timed = model.timed
+            val foldableTimeline = timed.size >= 5
+            val timelineExpanded = foldableTimeline && controller.timelineExpanded
+            val visibleTimed = if (foldableTimeline && !timelineExpanded) timed.take(3) else timed
+            val hasUntimed = model.untimedPinned.isNotEmpty() || model.morning.isNotEmpty() ||
+                model.today.isNotEmpty() || model.completed.isNotEmpty()
+
+            // Anchor the whole Cover stack to the bottom right above the dock
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+            ) {
+                if (hasUntimed) {
+                    JotUntimedPane(
+                        model = model,
+                        listState = mainListState,
+                        showDone = showDone,
+                        brief = timelineExpanded,
+                        controller = controller,
+                        onCollapseTimeline = { controller.updateTimelineExpanded(false) },
+                        modifier = if (timelineExpanded) {
+                            Modifier.fillMaxWidth()
+                        } else {
+                            Modifier
+                                .weight(1f, fill = false)
+                                .fillMaxWidth()
+                        },
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+
+                JotPermissionGate(
+                    needsNotifications = model.hasArmedAlarm || model.hasArmedNudge,
+                    needsAlarmAccess = model.hasArmedAlarm,
+                )
+
+                if (timed.isNotEmpty()) {
+                    // Shared glass deck: linear timeline rail directly over the inset capture field
+                    Column(
+                        modifier = Modifier
+                            .then(if (timelineExpanded) Modifier.weight(1f, fill = false) else Modifier)
+                            .fillMaxWidth()
+                            .jotGlass(JotShapes.Panel)
+                            .animateContentSize(animationSpec = tween(220)),
+                    ) {
+                        if (timelineExpanded) {
+                            JotTimelineList(
+                                tasks = visibleTimed,
+                                state = timedListState,
+                                nowMillis = nowMillis,
+                                twentyFourHours = twentyFourHours,
+                                showHeadlineClock = false,
+                                hasTailBelow = false,
+                                controller = controller,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        } else {
+                            JotTimelineStaticColumn(
+                                tasks = visibleTimed,
+                                nowMillis = nowMillis,
+                                twentyFourHours = twentyFourHours,
+                                hasTailBelow = foldableTimeline,
+                                controller = controller,
+                            )
+                        }
+
+                        if (foldableTimeline) {
+                            JotTimelineTail(
+                                label = if (timelineExpanded) "Show less" else "${timed.size - 3} more this week",
+                                iconRes = if (timelineExpanded) {
+                                    R.drawable.keyboard_arrow_down_24px
+                                } else {
+                                    R.drawable.keyboard_arrow_up_24px
+                                },
+                                showDottedSpine = !timelineExpanded,
+                                unfoldedGutter = false,
+                                onClick = controller::toggleTimelineExpanded,
+                                onVerticalSwipe = { expandUp -> controller.updateTimelineExpanded(expandUp) },
+                            )
+                        }
+
+                        JotCaptureBar(
+                            nowMillis = nowMillis,
+                            twentyFourHours = twentyFourHours,
+                            onAdd = controller::add,
+                            onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
+                            inset = true,
+                            trailingIdleAction = captureTrailingAction,
+                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
+                        )
+                    }
+                } else {
+                    // Quiet day: timeline disappears cleanly and only the capture field sits above the dock
+                    JotCaptureBar(
+                        nowMillis = nowMillis,
+                        twentyFourHours = twentyFourHours,
+                        onAdd = controller::add,
+                        onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
+                        inset = false,
+                        trailingIdleAction = captureTrailingAction,
+                    )
+                }
+            }
+        }
     }
 
-    JotEditSheet(
-        task = controller.editingTask,
-        nowMillis = nowMillis,
-        twentyFourHours = twentyFourHours,
-        onDismiss = controller::dismissEdit,
-        onSave = controller::save,
-        onDelete = controller::delete,
-        onArchive = controller::archive,
-        onPreviewAlarm = controller::previewAlarm,
-    )
+    // Cover screen (or fallback) opens the full Material bottom sheet; Unfolded edits inline on
+    // the opposite page so the jot stays visible.
+    if (!isUnfolded) {
+        JotEditSheet(
+            task = controller.editingTask,
+            nowMillis = nowMillis,
+            twentyFourHours = twentyFourHours,
+            onDismiss = controller::dismissEdit,
+            onSave = controller::save,
+            onDelete = controller::delete,
+            onArchive = controller::archive,
+            onPreviewAlarm = controller::previewAlarm,
+        )
+    }
 
     JotArchiveSheet(
         expanded = controller.archiveSheetOpen,
@@ -367,7 +593,7 @@ private fun JotArchiveIconButton(
     val totalCount = upcomingCount + archivedCount
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(46.dp)
             .clip(CircleShape)
             .clickable(
                 role = Role.Button,
@@ -390,7 +616,7 @@ private fun JotArchiveIconButton(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 11.dp, end = 11.dp)
+                    .padding(top = 10.dp, end = 10.dp)
                     .size(7.dp)
                     .clip(CircleShape)
                     .background(if (upcomingCount > 0) JotColors.Nudge else JotColors.Archive),
@@ -440,7 +666,6 @@ private fun JotPermissionGate(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         permissionVersion++
-        // The system stops showing the prompt after a denial; fall back to settings from then on.
         if (!granted && promptedOnce) {
             context.tryStartActivity(JotAlarmScheduler.notificationSettingsIntent(context))
         }

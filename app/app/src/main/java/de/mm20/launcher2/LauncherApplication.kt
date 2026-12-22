@@ -51,6 +51,8 @@ import de.mm20.launcher2.weather.weatherModule
 import kotlinx.coroutines.*
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
+import de.mm20.launcher2.jots.JotFirebaseBootstrap
+import de.mm20.launcher2.ui.launcher.jot.JotSyncEngine
 import de.mm20.launcher2.ui.launcher.search.alerts.AlertHistoryRepository
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
@@ -119,6 +121,15 @@ class LauncherApplication : Application(), CoroutineScope, ImageLoaderFactory, C
         }
         // Alerts are remembered from the moment the launcher starts, not from the first search.
         AlertHistoryRepository.start(this)
+
+        // Jots cloud sync + native FCM wake (no-op on unconfigured/fdroid builds).
+        JotSyncEngine.configure(
+            syncUrl = BuildConfig.JOTS_SYNC_URL,
+            token = BuildConfig.JOTS_SYNC_TOKEN,
+        )
+        JotSyncEngine.schedulePeriodicSync(this)
+        JotFirebaseBootstrap.init(this)
+        JotSyncEngine.syncOnResume(this)
     }
 
     override fun newImageLoader(): ImageLoader {

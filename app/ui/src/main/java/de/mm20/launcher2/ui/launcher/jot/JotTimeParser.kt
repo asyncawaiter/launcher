@@ -457,6 +457,32 @@ object JotTimeParser {
         }
     }
 
+    /**
+     * Splits a due timestamp into `(dayLabel, clockLabel)` for the vertical timeline gutter so
+     * neither part ever truncates (e.g. `"Today"` / `"1:45 p.m."`, `"Tmrw"` / `"2:30 a.m."`,
+     * `"Thu"` / `"9:00 a.m."`).
+     */
+    fun formatTimelineParts(
+        targetMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        twentyFourHours: Boolean = false,
+    ): Pair<String, String> {
+        val nowDate = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val targetZdt = Instant.ofEpochMilli(targetMillis).atZone(zone)
+        val targetDate = targetZdt.toLocalDate()
+        val clockPart = targetZdt.format(if (twentyFourHours) time24hFmt else time12hFmt)
+        val dayPart = when {
+            targetDate == nowDate -> "Today"
+            targetDate == nowDate.plusDays(1) -> "Tmrw"
+            targetDate == nowDate.minusDays(1) -> "Yest"
+            targetDate.isAfter(nowDate) && !targetDate.isAfter(nowDate.plusDays(6)) ->
+                targetZdt.format(weekdayFmt)
+            else -> targetZdt.format(monthDayFmt)
+        }
+        return dayPart to clockPart
+    }
+
     fun formatLocalDueSummary(
         targetMillis: Long,
         nowMillis: Long = System.currentTimeMillis(),

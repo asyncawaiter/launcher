@@ -59,8 +59,8 @@ android {
         applicationId = "de.mm20.launcher2"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = System.getenv("VERSION_CODE_OVERRIDE")?.toIntOrNull() ?: 2026121147
-        versionName = "1.42.1-fold.47"
+        versionCode = System.getenv("VERSION_CODE_OVERRIDE")?.toIntOrNull() ?: 2026121148
+        versionName = "1.42.1-fold.48"
         signingConfig = signingConfigs.findByName("local-persistent")
             ?: signingConfigs.getByName("debug")
     }
@@ -98,10 +98,24 @@ android {
         productFlavors {
             create("default") {
                 dimension = "variant"
+                fun localString(key: String): String =
+                    (localProps.getProperty(key) ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+                buildConfigField("String", "JOTS_SYNC_URL", "\"${localString("jots.syncUrl")}\"")
+                buildConfigField("String", "JOTS_SYNC_TOKEN", "\"${localString("jots.syncToken")}\"")
+                buildConfigField("String", "JOTS_FIREBASE_PROJECT_ID", "\"${localString("jots.firebaseProjectId")}\"")
+                buildConfigField("String", "JOTS_FIREBASE_PROJECT_NUMBER", "\"${localString("jots.firebaseProjectNumber")}\"")
+                buildConfigField("String", "JOTS_FIREBASE_APP_ID", "\"${localString("jots.firebaseAppId")}\"")
+                buildConfigField("String", "JOTS_FIREBASE_API_KEY", "\"${localString("jots.firebaseApiKey")}\"")
             }
             create("fdroid") {
                 dimension = "variant"
                 versionNameSuffix = "-fdroid"
+                buildConfigField("String", "JOTS_SYNC_URL", "\"\"")
+                buildConfigField("String", "JOTS_SYNC_TOKEN", "\"\"")
+                buildConfigField("String", "JOTS_FIREBASE_PROJECT_ID", "\"\"")
+                buildConfigField("String", "JOTS_FIREBASE_PROJECT_NUMBER", "\"\"")
+                buildConfigField("String", "JOTS_FIREBASE_APP_ID", "\"\"")
+                buildConfigField("String", "JOTS_FIREBASE_API_KEY", "\"\"")
             }
         }
     }
@@ -138,6 +152,7 @@ dependencies {
     implementation(libs.coil.svg)
 
     implementation(libs.koin.android)
+    "defaultImplementation"(libs.firebase.messaging)
 
     implementation(project(":services:accounts"))
     implementation(project(":data:applications"))

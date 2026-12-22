@@ -88,6 +88,7 @@ internal fun JotCaptureBar(
         sourceZoneId: String?,
     ) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
+    inset: Boolean = false,
     trailingIdleAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -231,22 +232,24 @@ internal fun JotCaptureBar(
         )
     )
 
+    val barShape = if (inset) JotShapes.InsetField else JotShapes.Panel
     Column(
         modifier = modifier
             .fillMaxWidth()
             .jotGlass(
-                shape = JotShapes.Card,
+                shape = barShape,
+                color = JotColors.Field,
                 border = when {
                     isAlarm -> JotColors.Alarm.copy(alpha = 0.55f)
                     focused -> JotColors.HairlineFocused
-                    else -> JotColors.Hairline
+                    else -> JotColors.FieldHairline
                 },
             ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
+                .heightIn(min = 52.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -262,20 +265,20 @@ internal fun JotCaptureBar(
                 contentDescription = null,
                 tint = if (focused) JotColors.Ink else JotColors.InkMuted,
                 modifier = Modifier
-                    .padding(start = 16.dp, end = 12.dp)
-                    .size(24.dp),
+                    .padding(start = 14.dp, end = 12.dp)
+                    .size(22.dp),
             )
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(vertical = 16.dp),
+                    .padding(vertical = 14.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (draft.isEmpty()) {
                     Text(
                         text = "New jot",
                         style = textStyle,
-                        color = JotColors.InkFaint,
+                        color = JotColors.InkMuted,
                         fontWeight = FontWeight.Normal,
                         maxLines = 1,
                         softWrap = false,
