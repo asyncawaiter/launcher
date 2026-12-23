@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,8 +39,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -69,6 +71,7 @@ fun SearchBar(
     reverse: Boolean = false,
     darkColors: Boolean = false,
     readOnly: Boolean = false,
+    shape: Shape? = null,
     leadingBadge: @Composable RowScope.() -> Unit = {},
     menu: @Composable RowScope.() -> Unit = {},
     actions: @Composable ColumnScope.() -> Unit = {},
@@ -101,15 +104,20 @@ fun SearchBar(
         }
     }
 
+    val darkGlassAlpha = 0.84f
     val backgroundOpacity by transition.animateFloat(label = "backgroundOpacity",
         transitionSpec = {
             tween(durationMillis = 100)
         }) {
         when {
-            it == SearchBarLevel.Active -> MaterialTheme.transparency.surface
-            style != SearchBarStyle.Transparent -> 1f
+            it == SearchBarLevel.Active -> if (isDark) darkGlassAlpha else MaterialTheme.transparency.surface
+            style != SearchBarStyle.Transparent -> if (isDark) {
+                if (it == SearchBarLevel.Raised) 0.92f else darkGlassAlpha
+            } else {
+                1f
+            }
             it == SearchBarLevel.Resting -> 0f
-            else -> 1f
+            else -> if (isDark) 0.92f else 1f
         }
     }
 
@@ -140,9 +148,9 @@ fun SearchBar(
         else 1f
     }
 
-    val barShape = RoundedCornerShape(if (isUnfolded) 20.dp else 18.dp)
+    val barShape = shape ?: RoundedCornerShape(26.dp)
     val baseSurface = if (isDark) {
-        lerp(Color(0xFF07090D), MaterialTheme.colorScheme.surfaceContainerLowest, 0.22f)
+        Color(0xFF0B0D12)
     } else {
         MaterialTheme.colorScheme.surface
     }
@@ -150,7 +158,7 @@ fun SearchBar(
     val borderStroke = if (showBorder) {
         BorderStroke(
             width = 1.dp,
-            color = if (isDark) Color.White.copy(alpha = (0.11f * backgroundOpacity).coerceIn(0f, 0.14f))
+            color = if (isDark) Color.White.copy(alpha = (0.09f * (backgroundOpacity / darkGlassAlpha)).coerceIn(0f, 0.12f))
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = (0.36f * backgroundOpacity).coerceIn(0f, 0.4f))
         )
     } else {
@@ -170,7 +178,7 @@ fun SearchBar(
         color = baseSurface.copy(alpha = backgroundOpacity.coerceIn(0f, 1f)),
         contentColor = contentColor,
         border = borderStroke,
-        shadowElevation = if (backgroundOpacity == 1f) elevation else 0.dp,
+        shadowElevation = if (!isDark && backgroundOpacity == 1f) elevation else 0.dp,
         tonalElevation = if (isDark) 0.dp else elevation,
     ) {
         CompositionLocalProvider(
@@ -185,6 +193,12 @@ fun SearchBar(
                 ) {
                     Icon(
                         modifier = Modifier
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                onFocus()
+                            }
                             .padding(start = 16.dp, end = 12.dp)
                             .size(if (isUnfolded) 24.dp else 22.dp),
                         painter = painterResource(R.drawable.search_24px),

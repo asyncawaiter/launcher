@@ -90,6 +90,7 @@ fun JotBoard(
     onSwitchToClassicClock: () -> Unit,
     onScrollAtTopChanged: ((Boolean) -> Unit)? = null,
     onCaptureFocusChanged: ((Boolean) -> Unit)? = null,
+    homeSearchBar: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isUnfolded = LocalIsUnfolded.current
@@ -240,35 +241,113 @@ fun JotBoard(
             val showRightPane = hasUntimed || (editingTask != null && controller.editingFromTimed)
             val useTwoPages = showLeftPane && showRightPane
 
-            if (useTwoPages) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .widthIn(max = UNFOLDED_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(if (hingeMargin) 20.dp else 16.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    // Left page: Linear Timeline rail OR opposite-page editor for a right-page jot
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .widthIn(max = UNFOLDED_MAX_WIDTH)
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+            ) {
+                if (homeSearchBar != null) {
+                    homeSearchBar()
+                }
+
+                if (useTwoPages) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(if (hingeMargin) 20.dp else 16.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        // Left page: Linear Timeline rail OR opposite-page editor for a right-page jot
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            if (editingTask != null && !controller.editingFromTimed) {
+                                JotEditInlinePane(
+                                    task = editingTask,
+                                    nowMillis = nowMillis,
+                                    twentyFourHours = twentyFourHours,
+                                    onDismiss = controller::dismissEdit,
+                                    onSave = controller::save,
+                                    onDelete = controller::delete,
+                                    onArchive = controller::archive,
+                                    onPreviewAlarm = controller::previewAlarm,
+                                )
+                            } else if (model.timed.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .jotGlass(JotShapes.Panel)
+                                        .padding(bottom = 2.dp),
+                                ) {
+                                    JotTimelineList(
+                                        tasks = model.timed,
+                                        state = timedListState,
+                                        nowMillis = nowMillis,
+                                        twentyFourHours = twentyFourHours,
+                                        showHeadlineClock = true,
+                                        hasTailBelow = model.upcoming.isNotEmpty(),
+                                        controller = controller,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (model.upcoming.isNotEmpty()) {
+                                        JotTimelineTail(
+                                            label = "${model.upcoming.size} after this week",
+                                            iconRes = R.drawable.chevron_forward_24px,
+                                            showDottedSpine = true,
+                                            unfoldedGutter = true,
+                                            onClick = { controller.openArchive(JotVaultTab.Upcoming) },
+                                        )
+                                    }
+                                }
+                            } else {
+                                JotEmptyTimelineHoldCard(
+                                    upcomingCount = model.upcoming.size,
+                                    onOpenUpcoming = { controller.openArchive(JotVaultTab.Upcoming) },
+                                )
+                            }
+                        }
+
+                        // Right page: Untimed list slab OR opposite-page editor for a left-page timed jot
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            if (editingTask != null && controller.editingFromTimed) {
+                                JotEditInlinePane(
+                                    task = editingTask,
+                                    nowMillis = nowMillis,
+                                    twentyFourHours = twentyFourHours,
+                                    onDismiss = controller::dismissEdit,
+                                    onSave = controller::save,
+                                    onDelete = controller::delete,
+                                    onArchive = controller::archive,
+                                    onPreviewAlarm = controller::previewAlarm,
+                                )
+                            } else {
+                                JotUntimedPane(
+                                    model = model,
+                                    listState = mainListState,
+                                    showDone = showDone,
+                                    brief = false,
+                                    controller = controller,
+                                )
+                            }
+                        }
+                    }
+                } else if ((showLeftPane && model.timed.isNotEmpty()) || hasUntimed) {
+                    // Single-page centered on the exact same 704dp rail as the capture bar and dock
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.BottomStart,
+                            .weight(1f, fill = false)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.BottomCenter,
                     ) {
-                        if (editingTask != null && !controller.editingFromTimed) {
-                            JotEditInlinePane(
-                                task = editingTask,
-                                nowMillis = nowMillis,
-                                twentyFourHours = twentyFourHours,
-                                onDismiss = controller::dismissEdit,
-                                onSave = controller::save,
-                                onDelete = controller::delete,
-                                onArchive = controller::archive,
-                                onPreviewAlarm = controller::previewAlarm,
-                            )
-                        } else if (model.timed.isNotEmpty()) {
+                        if (showLeftPane && model.timed.isNotEmpty()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -295,33 +374,7 @@ fun JotBoard(
                                     )
                                 }
                             }
-                        } else {
-                            JotEmptyTimelineHoldCard(
-                                upcomingCount = model.upcoming.size,
-                                onOpenUpcoming = { controller.openArchive(JotVaultTab.Upcoming) },
-                            )
-                        }
-                    }
-
-                    // Right page: Untimed list slab OR opposite-page editor for a left-page timed jot
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.BottomStart,
-                    ) {
-                        if (editingTask != null && controller.editingFromTimed) {
-                            JotEditInlinePane(
-                                task = editingTask,
-                                nowMillis = nowMillis,
-                                twentyFourHours = twentyFourHours,
-                                onDismiss = controller::dismissEdit,
-                                onSave = controller::save,
-                                onDelete = controller::delete,
-                                onArchive = controller::archive,
-                                onPreviewAlarm = controller::previewAlarm,
-                            )
-                        } else {
+                        } else if (hasUntimed) {
                             JotUntimedPane(
                                 model = model,
                                 listState = mainListState,
@@ -332,74 +385,21 @@ fun JotBoard(
                         }
                     }
                 }
-            } else {
-                // Single-page centered on the exact same 704dp rail as the capture bar and dock
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .widthIn(max = UNFOLDED_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 8.dp),
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    if (showLeftPane && model.timed.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .jotGlass(JotShapes.Panel)
-                                .padding(bottom = 2.dp),
-                        ) {
-                            JotTimelineList(
-                                tasks = model.timed,
-                                state = timedListState,
-                                nowMillis = nowMillis,
-                                twentyFourHours = twentyFourHours,
-                                showHeadlineClock = true,
-                                hasTailBelow = model.upcoming.isNotEmpty(),
-                                controller = controller,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (model.upcoming.isNotEmpty()) {
-                                JotTimelineTail(
-                                    label = "${model.upcoming.size} after this week",
-                                    iconRes = R.drawable.chevron_forward_24px,
-                                    showDottedSpine = true,
-                                    unfoldedGutter = true,
-                                    onClick = { controller.openArchive(JotVaultTab.Upcoming) },
-                                )
-                            }
-                        }
-                    } else if (hasUntimed) {
-                        JotUntimedPane(
-                            model = model,
-                            listState = mainListState,
-                            showDone = showDone,
-                            brief = false,
-                            controller = controller,
-                        )
-                    }
-                }
+
+                JotPermissionGate(
+                    needsNotifications = model.hasArmedAlarm || model.hasArmedNudge,
+                    needsAlarmAccess = model.hasArmedAlarm,
+                )
+
+                JotCaptureBar(
+                    nowMillis = nowMillis,
+                    twentyFourHours = twentyFourHours,
+                    onAdd = controller::add,
+                    onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
+                    inset = false,
+                    trailingIdleAction = captureTrailingAction,
+                )
             }
-
-            JotPermissionGate(
-                needsNotifications = model.hasArmedAlarm || model.hasArmedNudge,
-                needsAlarmAccess = model.hasArmedAlarm,
-                modifier = Modifier
-                    .widthIn(max = UNFOLDED_MAX_WIDTH)
-                    .padding(bottom = 8.dp),
-            )
-
-            JotCaptureBar(
-                nowMillis = nowMillis,
-                twentyFourHours = twentyFourHours,
-                onAdd = controller::add,
-                onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
-                inset = false,
-                trailingIdleAction = captureTrailingAction,
-                modifier = Modifier
-                    .widthIn(max = UNFOLDED_MAX_WIDTH)
-                    .padding(bottom = 10.dp),
-            )
         } else {
             // Cover screen: upper untimed glass slab + lower Timeline-and-Capture deck (or pure
             // standalone capture bar on quiet days with zero timed jots).
@@ -415,9 +415,13 @@ fun JotBoard(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 10.dp),
+                    .padding(top = 8.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
             ) {
+                if (homeSearchBar != null) {
+                    homeSearchBar()
+                }
+
                 if (hasUntimed) {
                     JotUntimedPane(
                         model = model,
@@ -434,8 +438,6 @@ fun JotBoard(
                                 .fillMaxWidth()
                         },
                     )
-                } else {
-                    Spacer(Modifier.weight(1f))
                 }
 
                 JotPermissionGate(

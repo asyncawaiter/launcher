@@ -36,7 +36,7 @@ fun LauncherSearchBar(
         SearchBar(
             modifier = Modifier
                 .align(if (bottomSearchBar) Alignment.BottomCenter else Alignment.TopCenter)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .offset { IntOffset(0, searchBarOffset()) },
             style = style,
             level = level(),

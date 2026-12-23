@@ -96,6 +96,7 @@ fun ClockWidget(
     fillScreenHeight: Boolean,
     editMode: Boolean = false,
     onScrollAtTopChanged: ((Boolean) -> Unit)? = null,
+    homeSearchBar: (@Composable () -> Unit)? = null,
 ) {
     val viewModel: ClockWidgetVM = viewModel()
     val context = LocalContext.current
@@ -188,6 +189,7 @@ fun ClockWidget(
                         onSwitchToClassicClock = { viewModel.setShowJotBoard(false) },
                         onScrollAtTopChanged = onScrollAtTopChanged,
                         onCaptureFocusChanged = { jotCaptureFocused = it },
+                        homeSearchBar = if (!jotCaptureFocused) homeSearchBar else null,
                     )
                 } else if (!showHomeClock) {
                     if (fillScreenHeight) {
@@ -298,7 +300,7 @@ fun ClockWidget(
                             .fillMaxWidth()
                             .padding(bottom = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (activeDockProvider != null) {
                             activeDockProvider.Component(false)

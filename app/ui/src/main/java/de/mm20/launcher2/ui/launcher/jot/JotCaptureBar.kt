@@ -238,11 +238,12 @@ internal fun JotCaptureBar(
             .fillMaxWidth()
             .jotGlass(
                 shape = barShape,
-                color = JotColors.Field,
+                color = if (inset || expanded) JotColors.Field else JotColors.Glass,
                 border = when {
                     isAlarm -> JotColors.Alarm.copy(alpha = 0.55f)
                     focused -> JotColors.HairlineFocused
-                    else -> JotColors.FieldHairline
+                    inset -> JotColors.FieldHairline
+                    else -> JotColors.Hairline
                 },
             ),
     ) {

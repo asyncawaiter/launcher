@@ -288,9 +288,9 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
         }
 
         val isDark = LocalDarkTheme.current
-        val pillShape = RoundedCornerShape(28.dp)
-        val surfaceAlpha = (MaterialTheme.transparency.surface * 0.78f).coerceIn(0.54f, 0.86f)
-        val darkPillBase = lerp(Color(0xFF06070A), MaterialTheme.colorScheme.surfaceContainerLowest, 0.22f)
+        val pillShape = RoundedCornerShape(26.dp)
+        val surfaceAlpha = if (isDark) 0.84f else (MaterialTheme.transparency.surface * 0.78f).coerceIn(0.54f, 0.86f)
+        val darkPillBase = Color(0xFF0B0D12)
         val activePillBase = if (isDark) darkPillBase else MaterialTheme.colorScheme.surfaceContainerHigh
         val pillColor = if (showBackground || isRearranging) {
             activePillBase.copy(alpha = surfaceAlpha)
@@ -301,7 +301,7 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
             isRearranging -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
             showBackground -> BorderStroke(
                 1.dp,
-                if (isDark) Color.White.copy(alpha = 0.11f)
+                if (isDark) Color.White.copy(alpha = 0.09f)
                 else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             )
             else -> null
@@ -444,11 +444,11 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                         color = activePillBase.copy(alpha = surfaceAlpha),
                         border = BorderStroke(
                             1.dp,
-                            if (isDark) Color.White.copy(alpha = 0.11f)
+                            if (isDark) Color.White.copy(alpha = 0.09f)
                             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                         ),
-                        tonalElevation = 2.dp,
-                        shadowElevation = 2.dp,
+                        tonalElevation = if (isDark) 0.dp else 2.dp,
+                        shadowElevation = if (isDark) 0.dp else 2.dp,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
@@ -500,7 +500,7 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
 
                 Surface(
                     modifier = Modifier
-                        .wrapContentWidth()
+                        .then(if (isUnfolded) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
                         .clip(pillShape)
                         .combinedClickable(
                             onClick = {},
@@ -513,8 +513,8 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                     shape = pillShape,
                     color = pillColor,
                     border = pillBorder,
-                    tonalElevation = if (showBackground || isRearranging) 2.dp else 0.dp,
-                    shadowElevation = if (showBackground || isRearranging) 2.dp else 0.dp,
+                    tonalElevation = if (!isDark && (showBackground || isRearranging)) 2.dp else 0.dp,
+                    shadowElevation = if (!isDark && (showBackground || isRearranging)) 2.dp else 0.dp,
                 ) {
                     Column(
                         modifier = Modifier.padding(

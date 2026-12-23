@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -108,6 +109,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
 import de.mm20.launcher2.preferences.SearchBarStyle
+import de.mm20.launcher2.preferences.ui.UiSettings
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.animation.FixedDurationScale
 import de.mm20.launcher2.ui.component.SearchBarLevel
@@ -119,6 +121,7 @@ import de.mm20.launcher2.ui.launcher.scaffold.animation.PushScaffoldAnimationCon
 import de.mm20.launcher2.ui.launcher.scaffold.animation.RubberbandScaffoldAnimationController
 import de.mm20.launcher2.ui.launcher.scaffold.animation.ScaffoldAnimationController
 import de.mm20.launcher2.ui.launcher.scaffold.animation.ZoomInScaffoldAnimationController
+import de.mm20.launcher2.ui.launcher.scaffold.components.ClockHomeComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.ScaffoldComponent
 import de.mm20.launcher2.ui.launcher.scaffold.components.SearchComponent
 import de.mm20.launcher2.ui.launcher.search.SearchVM
@@ -135,6 +138,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.compose.koinInject
 import kotlin.math.absoluteValue
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -308,6 +312,12 @@ internal class LauncherScaffoldState(
         get() = currentOffset3D.toOffset2D()
     val currentZOffset: Float
         get() = currentOffset3D.z
+    val searchBarStyle: SearchBarStyle
+        get() = config.searchBarStyle
+    val searchBarPosition: SearchBarPosition
+        get() = config.searchBarPosition
+    val darkSearchBar: Boolean
+        get() = config.darkSearchBar
     var currentGesture by mutableStateOf<Gesture?>(initialGesture)
         private set
 
@@ -1144,6 +1154,12 @@ internal fun LauncherScaffold(
         }
 
         val isUnfolded = LocalIsUnfolded.current
+        val uiSettings: UiSettings = koinInject()
+        val showJotBoard by uiSettings.homeScreenJotBoard.collectAsState(true)
+        val homeEmbedsSearchBar = config.homeComponent is ClockHomeComponent &&
+            showJotBoard &&
+            config.searchBarStyle != SearchBarStyle.Hidden &&
+            config.searchBarPosition == SearchBarPosition.Top
         val baseSearchBarHeight = if (isUnfolded) 72.dp else 68.dp
         val searchBarHeight by animateDpAsState(
             if (state.isSearchBarHidden) 0.dp else baseSearchBarHeight
@@ -1170,13 +1186,21 @@ internal fun LauncherScaffold(
         // or any component that says so. For non-Push transitions it fades out by half way.
         val homeSearchBarFade = {
             when {
+                homeEmbedsSearchBar -> {
+                    val secondary = state.currentComponent
+                    if (secondary != null && secondary !is SearchComponent && secondary.showSearchBar && !secondary.ownsHeader) {
+                        1f - state.currentProgress
+                    } else {
+                        1f
+                    }
+                }
                 isPushWithOwnHeader() -> 0f
                 state.currentComponent?.ownsHeader == true -> state.currentProgress * 2f
                 else -> searchProgress()
             }.coerceIn(0f, 1f)
         }
         val isDeckShown by remember(state, config) { derivedStateOf { searchProgress() > 0f } }
-        val isHomeSearchBarShown by remember(state, config) { derivedStateOf { homeSearchBarFade() < 1f } }
+        val isHomeSearchBarShown by remember(state, config, homeEmbedsSearchBar) { derivedStateOf { homeSearchBarFade() < 1f } }
 
         var searchDeckHeightPx by remember { mutableIntStateOf(0) }
         val searchDeckHeight = if (searchDeckHeightPx > 0) {
@@ -1494,6 +1518,7 @@ internal fun LauncherScaffold(
                         .let {
                             when {
                                 config.homeComponent is SearchComponent -> it.add(deckInsets)
+                                homeEmbedsSearchBar -> it
                                 config.searchBarStyle == SearchBarStyle.Hidden -> it
                                 else -> it.add(searchBarInsets)
                             }

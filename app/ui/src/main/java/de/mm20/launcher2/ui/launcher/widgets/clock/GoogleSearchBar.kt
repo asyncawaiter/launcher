@@ -67,16 +67,16 @@ fun PersistentGoogleSearchBar(
     val haptic = LocalHapticFeedback.current
 
     val isDark = LocalDarkTheme.current
-    val pillShape = RoundedCornerShape(30.dp)
-    val surfaceAlpha = (MaterialTheme.transparency.surface * 0.80f).coerceIn(0.56f, 0.88f)
+    val pillShape = RoundedCornerShape(26.dp)
+    val surfaceAlpha = if (isDark) 0.84f else (MaterialTheme.transparency.surface * 0.80f).coerceIn(0.56f, 0.88f)
     val baseColor = if (isDark) {
-        lerp(Color(0xFF06070A), MaterialTheme.colorScheme.surfaceContainerLowest, 0.22f)
+        Color(0xFF0B0D12)
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val surfaceColor = baseColor.copy(alpha = surfaceAlpha)
     val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.11f)
+        Color.White.copy(alpha = 0.09f)
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
     }
@@ -104,8 +104,8 @@ fun PersistentGoogleSearchBar(
             shape = pillShape,
             color = surfaceColor,
             border = BorderStroke(1.dp, borderColor),
-            tonalElevation = 2.dp,
-            shadowElevation = 2.dp,
+            tonalElevation = if (isDark) 0.dp else 2.dp,
+            shadowElevation = if (isDark) 0.dp else 2.dp,
         ) {
             Row(
                 modifier = Modifier
