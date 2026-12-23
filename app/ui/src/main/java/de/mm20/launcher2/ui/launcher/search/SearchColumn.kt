@@ -212,6 +212,7 @@ private fun SearchPanes(
     val dateMathResult by viewModel.dateMathResult
     val expandedCategory by viewModel.expandedCategory
     val expandedIdleShelf by viewModel.expandedIdleShelf
+    val idleShelfDismissed by viewModel.idleShelfDismissed
     val firstHit by viewModel.firstHit
     val smsAccess by viewModel.smsAccess
     val callLogAccess by viewModel.callLogAccess
@@ -355,6 +356,7 @@ private fun SearchPanes(
                 if (isSearchEmpty && isAll) {
                     ZeroQueryIdleShelf(
                         expanded = expandedIdleShelf,
+                        dismissedAuto = idleShelfDismissed,
                         recentFiles = viewModel.recentMediaFiles,
                         otps = viewModel.nowOtps,
                         meeting = viewModel.nowMeeting.value,

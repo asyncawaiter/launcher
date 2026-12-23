@@ -11,11 +11,31 @@ class IdleShelfTest {
 
     @Test
     fun `resolveActiveIdleShelf collapses automatically when requested backing data is empty`() {
-        assertNull(resolveActiveIdleShelf(null, hasRecents = true, hasNow = true))
+        assertNull(resolveActiveIdleShelf(null, hasRecents = true, hasNow = true, hasOtps = false))
         assertEquals(IdleShelf.Recents, resolveActiveIdleShelf(IdleShelf.Recents, hasRecents = true, hasNow = false))
         assertNull(resolveActiveIdleShelf(IdleShelf.Recents, hasRecents = false, hasNow = true))
         assertEquals(IdleShelf.Now, resolveActiveIdleShelf(IdleShelf.Now, hasRecents = false, hasNow = true))
         assertNull(resolveActiveIdleShelf(IdleShelf.Now, hasRecents = true, hasNow = false))
+    }
+
+    @Test
+    fun `resolveActiveIdleShelf auto-expands Now when active OTP codes exist unless manually dismissed`() {
+        assertEquals(
+            IdleShelf.Now,
+            resolveActiveIdleShelf(null, hasRecents = true, hasNow = true, hasOtps = true, dismissedAuto = false),
+        )
+        assertNull(
+            resolveActiveIdleShelf(null, hasRecents = true, hasNow = true, hasOtps = true, dismissedAuto = true),
+        )
+        // Explicit user tap overrides auto-expand
+        assertEquals(
+            IdleShelf.Recents,
+            resolveActiveIdleShelf(IdleShelf.Recents, hasRecents = true, hasNow = true, hasOtps = true, dismissedAuto = false),
+        )
+        // Meeting-only (no OTP) stays collapsed at rest
+        assertNull(
+            resolveActiveIdleShelf(null, hasRecents = true, hasNow = true, hasOtps = false, dismissedAuto = false),
+        )
     }
 
     @Test

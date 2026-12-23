@@ -637,25 +637,85 @@ object NotificationAlertEngine {
         """\b(otp|code|verification|verify|passcode|pin|2fa|mfa|login|sign[- ]?in|security|confirm|authenticate|one[- ]?time)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private val strongOtpContextRegex = Regex(
+        """\b(otp|verification\s+code|verify\s+your|one[- ]?time|2fa|mfa|security\s+code|login\s+code|sign[- ]?in\s+code|passcode)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val calendarInviteRegex = Regex(
+        """\b(updated\s+invitation|invitation:|accepted:|declined:|canceled\s+event|cancelled\s+event)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val otpDigitsRegex = Regex("""(?<!\d)(\d{4,8})(?!\d)""")
     private val hyphenatedOtpRegex = Regex("""(?<!\d)(\d{3}[-\s]\d{3})(?!\d)""")
 
     fun extractOtpCode(title: String?, body: String?): String? {
         val combined = listOfNotNull(title, body).joinToString(" ")
         if (combined.isBlank()) return null
-        if (!otpContextRegex.containsMatchIn(combined)) return null
 
-        hyphenatedOtpRegex.find(combined)?.let { match ->
-            val digits = match.groupValues[1].filter { it.isDigit() }
-            if (digits.length == 6) return digits
+        val contextMatches = otpContextRegex.findAll(combined).toList()
+        if (contextMatches.isEmpty()) return null
+
+        // Calendar invite notifications frequently include a dial-in phone PIN (e.g. "PIN: 541897#").
+        // Skip calendar invites unless they explicitly contain a strong verification phrase.
+        if (calendarInviteRegex.containsMatchIn(combined) && !strongOtpContextRegex.containsMatchIn(combined)) {
+            return null
         }
 
-        // Prefer 6-digit codes first, then 4/5/7/8-digit codes (skip obvious years like 2024..2029)
-        val candidates = otpDigitsRegex.findAll(combined)
-            .map { it.groupValues[1] }
-            .filterNot { it.length == 4 && it.toIntOrNull() in 2020..2035 }
-            .toList()
-        return candidates.firstOrNull { it.length == 6 } ?: candidates.firstOrNull()
+        val countryCodeBeforeRegex = Regex("""\+\d{1,3}[\s-]?$""")
+
+        fun isLikelyPhoneChunk(range: IntRange): Boolean {
+            val prev = combined.getOrNull(range.first - 1)
+            val next = combined.getOrNull(range.last + 1)
+            val afterNext = combined.getOrNull(range.last + 2)
+            if (prev == '+' || prev == '(') return true
+            // Continuing phone segment like "415-555-0199" (matched "415-555" followed by "-0")
+            if (next == '-' && afterNext?.isDigit() == true) return true
+            // Trailing 4-digit phone suffix like "555-0199"
+            if (prev == '-' && combined.getOrNull(range.first - 2)?.isDigit() == true) return true
+            val before = combined.substring((range.first - 14).coerceAtLeast(0), range.first)
+            if (countryCodeBeforeRegex.containsMatchIn(before)) return true
+            if (before.contains("tel:", ignoreCase = true) || before.contains("dial", ignoreCase = true)) return true
+            return false
+        }
+
+        fun distanceToKeyword(range: IntRange): Int {
+            return contextMatches.minOf { kw ->
+                when {
+                    range.first >= kw.range.last -> range.first - kw.range.last
+                    kw.range.first >= range.last -> kw.range.first - range.last
+                    else -> 0
+                }
+            }
+        }
+
+        data class Candidate(val digits: String, val distance: Int)
+
+        val candidates = mutableListOf<Candidate>()
+        hyphenatedOtpRegex.findAll(combined).forEach { match ->
+            val range = match.groups[1]?.range ?: return@forEach
+            if (isLikelyPhoneChunk(range)) return@forEach
+            val digits = match.groupValues[1].filter { it.isDigit() }
+            if (digits.length == 6) {
+                candidates += Candidate(digits, distanceToKeyword(range))
+            }
+        }
+        otpDigitsRegex.findAll(combined).forEach { match ->
+            val range = match.groups[1]?.range ?: return@forEach
+            if (isLikelyPhoneChunk(range)) return@forEach
+            val digits = match.groupValues[1]
+            if (digits.length == 4 && digits.toIntOrNull() in 2020..2035) return@forEach
+            candidates += Candidate(digits, distanceToKeyword(range))
+        }
+
+        if (candidates.isEmpty()) return null
+        // Prefer candidates nearest the OTP keyword, with 6-digit codes winning close ties.
+        return candidates
+            .minWithOrNull(
+                compareBy<Candidate> { it.distance / 24 }
+                    .thenByDescending { it.digits.length == 6 }
+                    .thenBy { it.distance }
+            )
+            ?.digits
     }
 
     private val appLabelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -826,15 +886,20 @@ data class RecentMediaItem(
     fun copy(context: Context): Boolean = FileClipboard.copyAndReport(context, name, filePath, contentUri)
 }
 
+private var activeCopyToast: java.lang.ref.WeakReference<Toast>? = null
+
 fun copyToClipboard(context: Context, text: String, silent: Boolean = false) {
     val cm = context.getSystemService<ClipboardManager>() ?: return
     cm.setPrimaryClip(ClipData.newPlainText("launcher", text))
     if (!silent) {
-        Toast.makeText(
+        activeCopyToast?.get()?.cancel()
+        val toast = Toast.makeText(
             context,
             context.getString(R.string.command_copied_value, text),
             Toast.LENGTH_SHORT,
-        ).show()
+        )
+        activeCopyToast = java.lang.ref.WeakReference(toast)
+        toast.show()
     }
 }
 

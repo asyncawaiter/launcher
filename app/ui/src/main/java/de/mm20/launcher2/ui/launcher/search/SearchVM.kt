@@ -171,6 +171,9 @@ class SearchVM : ViewModel(), KoinComponent {
 
     /** Zero-query shelf currently revealed above the command deck, or null for a clear canvas. */
     val expandedIdleShelf = mutableStateOf<IdleShelf?>(null)
+    val idleShelfDismissed = mutableStateOf(false)
+    private var lastAutoExpandedOtpKey: String? = null
+    private val dismissedOtpKeys = mutableSetOf<String>()
 
     val profiles = profileManager.profiles
     val profileStates = profileManager.profileStates
@@ -404,6 +407,7 @@ class SearchVM : ViewModel(), KoinComponent {
         scope.value = after
         expandedCategory.value = null
         expandedIdleShelf.value = null
+        idleShelfDismissed.value = false
         loadBrowseData()
         // Only the network setting changes what is fetched. Everything else is already here.
         if (before.allowNetwork != after.allowNetwork) {
@@ -430,13 +434,27 @@ class SearchVM : ViewModel(), KoinComponent {
 
     /** Back to All with nothing typed. Online stays as the user left it. */
     fun toggleIdleShelf(shelf: IdleShelf) {
-        expandedIdleShelf.value = if (expandedIdleShelf.value == shelf) null else shelf
+        val current = de.mm20.launcher2.ui.launcher.search.deck.resolveActiveIdleShelf(
+            requested = expandedIdleShelf.value,
+            hasRecents = recentMediaFiles.isNotEmpty(),
+            hasNow = nowOtps.isNotEmpty() || nowMeeting.value != null,
+            hasOtps = nowOtps.isNotEmpty(),
+            dismissedAuto = idleShelfDismissed.value,
+        )
+        if (current == shelf) {
+            expandedIdleShelf.value = null
+            idleShelfDismissed.value = true
+        } else {
+            expandedIdleShelf.value = shelf
+            idleShelfDismissed.value = false
+        }
     }
 
     fun reset() {
         scope.value = SearchScope(online = scope.value.online)
         expandedCategory.value = null
         expandedIdleShelf.value = null
+        idleShelfDismissed.value = false
         editingJot.value = null
         cancelReply()
         search("", forceRestart = true)
@@ -1016,11 +1034,22 @@ class SearchVM : ViewModel(), KoinComponent {
 
     private fun publishNow(inputs: Inputs, now: Long) {
         val fresh = now - OtpFreshMillis
-        nowOtps.setAll(
-            inputs.alerts
-                .filter { it.otpCode != null && it.source != AlertSource.Recent && it.postTime >= fresh }
-                .take(2)
-        )
+        val freshOtps = inputs.alerts
+            .filter {
+                it.otpCode != null &&
+                    it.source != AlertSource.Recent &&
+                    it.postTime >= fresh &&
+                    it.key !in dismissedOtpKeys
+            }
+            .take(2)
+        val newestKey = freshOtps.firstOrNull()?.key
+        if (newestKey != null && newestKey != lastAutoExpandedOtpKey) {
+            lastAutoExpandedOtpKey = newestKey
+            idleShelfDismissed.value = false
+        } else if (newestKey == null) {
+            lastAutoExpandedOtpKey = null
+        }
+        nowOtps.setAll(freshOtps)
         nowJots.setAll(
             inputs.jots
                 .filter { !it.isCompleted && (it.pinned || it.isOverdue(now)) }
@@ -1137,7 +1166,15 @@ class SearchVM : ViewModel(), KoinComponent {
             }
 
             is SearchHit.Jot -> editingJot.value = hit.task
-            is SearchHit.Alert -> openAlert(context, hit.item)
+            is SearchHit.Alert -> {
+                val code = hit.item.otpCode
+                if (searchQuery.value.isNotBlank() && code != null) {
+                    copyToClipboard(context, code, silent = true)
+                    showNotice(context.getString(R.string.command_copied_value, code))
+                } else {
+                    openAlertSource(context, hit.item)
+                }
+            }
             is SearchHit.Setting -> {
                 recordQuery()
                 hit.entry.run(context)
@@ -1172,13 +1209,8 @@ class SearchVM : ViewModel(), KoinComponent {
         SearchHistoryRepository.clear(context)
     }
 
-    /** Copies the code if the alert carries one, and opens the alert otherwise. */
+    /** Opens the source notification or app for [item]. Code copying lives on the pill button. */
     fun openAlert(context: Context, item: NotificationAlertItem) {
-        val code = item.otpCode
-        if (code != null) {
-            copyToClipboard(context, code)
-            return
-        }
         openAlertSource(context, item)
     }
 
@@ -1189,19 +1221,40 @@ class SearchVM : ViewModel(), KoinComponent {
             try {
                 intent.sendWithBackgroundPermission(context)
                 return
-            } catch (e: PendingIntent.CanceledException) {
+            } catch (e: Exception) {
                 CrashReporter.logException(e)
             }
         }
-        val launch = when (item.source) {
-            AlertSource.Sms -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
-            else -> context.packageManager.getLaunchIntentForPackage(item.packageName)
-        } ?: return
-        context.tryStartActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val candidates = buildList {
+            if (item.packageName.isNotBlank()) {
+                context.packageManager.getLaunchIntentForPackage(item.packageName)?.let(::add)
+            }
+            if (item.source == AlertSource.Sms) {
+                val defaultSms = try {
+                    android.provider.Telephony.Sms.getDefaultSmsPackage(context)
+                } catch (_: RuntimeException) {
+                    null
+                }
+                if (!defaultSms.isNullOrBlank()) {
+                    context.packageManager.getLaunchIntentForPackage(defaultSms)?.let(::add)
+                }
+                add(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING))
+            }
+        }
+        for (launch in candidates) {
+            if (context.tryStartActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) {
+                return
+            }
+        }
+        showNotice(context.getString(R.string.command_dispatch_failed))
     }
 
     fun dismissNotification(item: NotificationAlertItem) {
         item.notification?.let { notificationRepository.cancelNotification(it) }
+        if (item.otpCode != null) {
+            dismissedOtpKeys.add(item.key)
+            nowOtps.removeAll { it.key == item.key }
+        }
     }
 
     fun startReply(item: NotificationAlertItem) {
@@ -1418,7 +1471,7 @@ class SearchVM : ViewModel(), KoinComponent {
     )
 
     private companion object {
-        const val OtpFreshMillis = 5 * 60 * 1000L
+        const val OtpFreshMillis = 10 * 60 * 1000L
         const val MeetingLeadMillis = 60 * 60 * 1000L
         const val OngoingLookbackMillis = 12 * 60 * 60 * 1000L
         const val UpcomingDaysMillis = 14L * 24 * 60 * 60 * 1000L

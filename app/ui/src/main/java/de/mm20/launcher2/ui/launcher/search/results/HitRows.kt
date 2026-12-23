@@ -1,7 +1,9 @@
 package de.mm20.launcher2.ui.launcher.search.results
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -56,7 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -70,6 +74,8 @@ import coil.compose.AsyncImage
 import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.jot.JotTimeParser
+import de.mm20.launcher2.ui.launcher.search.files.CopyGlyph
+import de.mm20.launcher2.ui.launcher.search.files.rememberCopyFlash
 import de.mm20.launcher2.ui.launcher.search.command.AlertSource
 import de.mm20.launcher2.ui.launcher.search.command.NotificationAlertItem
 import de.mm20.launcher2.ui.launcher.search.command.ParsedCommand
@@ -510,12 +516,13 @@ internal fun AlertRow(
     bodyLines: Int = 1,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val colors = deckColors()
     val code = item.otpCode
-    val overline = when (item.source) {
-        AlertSource.Active -> item.appLabel
-        // Where it came from and how long ago: neither a text message nor a dismissed
-        // notification is on screen any more to say so itself.
-        else -> "${item.appLabel} · ${JotTimeParser.formatAge(item.postTime)}"
+    val overline = when {
+        code != null || item.source != AlertSource.Active ->
+            "${item.appLabel} · ${JotTimeParser.formatAge(item.postTime)}"
+        else -> item.appLabel
     }
     HitRow(
         title = item.title,
@@ -529,19 +536,72 @@ internal fun AlertRow(
         leading = { AlertIcon(item) },
         trailing = {
             if (code != null) {
-                HitRowButton(onClick = { copyToClipboard(context, code) }) {
-                    Icon(
-                        painter = painterResource(R.drawable.content_copy_24px),
-                        contentDescription = stringResource(R.string.search_now_copy_code, code),
-                        modifier = Modifier.size(16.dp),
+                val copyFlash = rememberCopyFlash(code)
+                val pillFill by animateColorAsState(
+                    targetValue = if (copyFlash.copied) colors.live.copy(alpha = 0.20f) else colors.signalTile,
+                    animationSpec = tween(140),
+                    label = "code pill fill",
+                )
+                val pillRim by animateColorAsState(
+                    targetValue = if (copyFlash.copied) colors.live.copy(alpha = 0.55f) else colors.signalBorder,
+                    animationSpec = tween(140),
+                    label = "code pill rim",
+                )
+                val glyphTint by animateColorAsState(
+                    targetValue = if (copyFlash.copied) colors.live else colors.signal,
+                    animationSpec = tween(140),
+                    label = "code glyph tint",
+                )
+                val pillShape = RoundedCornerShape(17.dp)
+                Row(
+                    modifier = Modifier
+                        .padding(end = 2.dp)
+                        .height(34.dp)
+                        .clip(pillShape)
+                        .background(pillFill)
+                        .border(BorderStroke(0.75.dp, pillRim), pillShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.search_now_copy_code, code),
+                        ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            copyToClipboard(context, code, silent = true)
+                            copyFlash.show()
+                        }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CopyGlyph(
+                        copied = copyFlash.copied,
+                        tint = glyphTint,
+                        copiedTint = colors.live,
+                        size = 15.dp,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = code,
-                        style = MaterialTheme.typography.labelLarge,
+                        text = if (copyFlash.copied) stringResource(R.string.copied_label) else code,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFeatureSettings = "tnum",
+                            letterSpacing = if (copyFlash.copied) 0.2.sp else 0.8.sp,
+                        ),
+                        color = if (copyFlash.copied) colors.live else colors.content,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDismiss()
+                    },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.close_20px),
+                        contentDescription = stringResource(R.string.action_clear),
+                        modifier = Modifier.size(17.dp),
+                        tint = colors.contentFaint,
                     )
                 }
             } else {

@@ -1312,6 +1312,7 @@
     <string name="command_dispatch_failed">Unable to open target app</string>
     <string name="command_prompt_copied_opening">Prompt copied — opening %1$s</string>
     <string name="command_copied_value">Copied %1$s</string>
+    <string name="copied_label">Copied</string>
     <string name="search_section_quick_contacts">Starred &amp; frequent contacts</string>
     <string name="search_quick_contacts_empty">No contacts found — grant Contacts permission or type a name</string>
     <string name="preference_command_deck_targets">Command Deck dispatch targets</string>

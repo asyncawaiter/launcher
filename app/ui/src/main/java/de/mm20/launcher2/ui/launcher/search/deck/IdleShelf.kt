@@ -77,10 +77,12 @@ internal fun resolveActiveIdleShelf(
     requested: IdleShelf?,
     hasRecents: Boolean,
     hasNow: Boolean,
+    hasOtps: Boolean = false,
+    dismissedAuto: Boolean = false,
 ): IdleShelf? = when (requested) {
     IdleShelf.Recents -> IdleShelf.Recents.takeIf { hasRecents }
     IdleShelf.Now -> IdleShelf.Now.takeIf { hasNow }
-    null -> null
+    null -> if (hasOtps && hasNow && !dismissedAuto) IdleShelf.Now else null
 }
 
 /**
@@ -122,6 +124,7 @@ internal fun summarizeNowPill(
  */
 internal fun LazyListScope.ZeroQueryIdleShelf(
     expanded: IdleShelf?,
+    dismissedAuto: Boolean = false,
     recentFiles: List<RecentMediaItem>,
     otps: List<NotificationAlertItem>,
     meeting: NowMeeting?,
@@ -132,7 +135,13 @@ internal fun LazyListScope.ZeroQueryIdleShelf(
 ) {
     val hasRecents = recentFiles.isNotEmpty()
     val hasNow = otps.isNotEmpty() || meeting != null
-    val activeShelf = resolveActiveIdleShelf(expanded, hasRecents = hasRecents, hasNow = hasNow)
+    val activeShelf = resolveActiveIdleShelf(
+        requested = expanded,
+        hasRecents = hasRecents,
+        hasNow = hasNow,
+        hasOtps = otps.isNotEmpty(),
+        dismissedAuto = dismissedAuto,
+    )
 
     item(key = "idle-shelf-bar", contentType = "idle-shelf-bar") {
         IdleShelfBar(
@@ -233,9 +242,13 @@ private fun IdleShelfBar(
             }
 
             if (nowSummary != null) {
+                val isNowExpanded = activeShelf == IdleShelf.Now
+                val singleOtpCode = otps.singleOrNull()?.otpCode
                 val nowLabel = when {
                     nowSummary.otpCount > 0 && nowSummary.meetingMinutes != null ->
                         "${stringResource(R.string.search_now_title)} · ${nowSummary.otpCount + 1}"
+                    nowSummary.otpCount == 1 && !isNowExpanded && singleOtpCode != null ->
+                        singleOtpCode
                     nowSummary.otpCount == 1 ->
                         stringResource(R.string.search_now_code_pill)
                     nowSummary.otpCount > 1 ->
@@ -247,7 +260,7 @@ private fun IdleShelfBar(
                 }
                 ShelfTogglePill(
                     label = nowLabel,
-                    expanded = activeShelf == IdleShelf.Now,
+                    expanded = isNowExpanded,
                     colors = colors,
                     dotColor = if (nowSummary.tone == NowPillTone.Live) colors.live else colors.signal,
                     onClick = {
