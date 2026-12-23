@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -189,7 +190,6 @@ fun ClockWidget(
                         onSwitchToClassicClock = { viewModel.setShowJotBoard(false) },
                         onScrollAtTopChanged = onScrollAtTopChanged,
                         onCaptureFocusChanged = { jotCaptureFocused = it },
-                        homeSearchBar = if (!jotCaptureFocused) homeSearchBar else null,
                     )
                 } else if (!showHomeClock) {
                     if (fillScreenHeight) {
@@ -290,7 +290,7 @@ fun ClockWidget(
                 }
                 val showGoogleBar by viewModel.showGoogleBar.collectAsState()
                 AnimatedVisibility(
-                    visible = (activeDockProvider != null || showGoogleBar) &&
+                    visible = (activeDockProvider != null || showGoogleBar || homeSearchBar != null) &&
                             !(showJotBoard && jotCaptureFocused),
                     enter = expandVertically(tween(160)) + fadeIn(tween(120)),
                     exit = shrinkVertically(tween(130)) + fadeOut(tween(90)),
@@ -307,6 +307,22 @@ fun ClockWidget(
                         }
                         if (showGoogleBar) {
                             PersistentGoogleSearchBar()
+                        }
+                        if (homeSearchBar != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = if (isUnfolded) 28.dp else 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .then(if (isUnfolded) Modifier.widthIn(max = 704.dp) else Modifier)
+                                        .fillMaxWidth(),
+                                ) {
+                                    homeSearchBar()
+                                }
+                            }
                         }
                     }
                 }

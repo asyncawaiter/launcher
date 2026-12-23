@@ -90,7 +90,6 @@ fun JotBoard(
     onSwitchToClassicClock: () -> Unit,
     onScrollAtTopChanged: ((Boolean) -> Unit)? = null,
     onCaptureFocusChanged: ((Boolean) -> Unit)? = null,
-    homeSearchBar: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isUnfolded = LocalIsUnfolded.current
@@ -249,10 +248,6 @@ fun JotBoard(
                     .padding(top = 8.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
             ) {
-                if (homeSearchBar != null) {
-                    homeSearchBar()
-                }
-
                 if (useTwoPages) {
                     Row(
                         modifier = Modifier
@@ -418,10 +413,6 @@ fun JotBoard(
                     .padding(top = 8.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
             ) {
-                if (homeSearchBar != null) {
-                    homeSearchBar()
-                }
-
                 if (hasUntimed) {
                     JotUntimedPane(
                         model = model,

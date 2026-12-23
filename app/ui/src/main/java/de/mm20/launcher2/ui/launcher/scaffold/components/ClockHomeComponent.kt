@@ -13,7 +13,6 @@ import de.mm20.launcher2.ui.component.SearchBar
 import de.mm20.launcher2.ui.component.SearchBarLevel
 import de.mm20.launcher2.ui.launcher.jot.JotShapes
 import de.mm20.launcher2.ui.launcher.scaffold.LauncherScaffoldState
-import de.mm20.launcher2.ui.launcher.scaffold.SearchBarPosition
 import de.mm20.launcher2.ui.launcher.searchbar.SearchBarMenu
 import de.mm20.launcher2.ui.launcher.widgets.clock.ClockWidget
 import kotlinx.coroutines.launch
@@ -39,8 +38,7 @@ internal object ClockHomeComponent : ScaffoldComponent() {
         state: LauncherScaffoldState,
     ) {
         val scope = rememberCoroutineScope()
-        val embedHomeSearchBar = state.searchBarStyle != SearchBarStyle.Hidden &&
-            state.searchBarPosition == SearchBarPosition.Top
+        val embedHomeSearchBar = state.searchBarStyle != SearchBarStyle.Hidden
 
         ClockWidget(
             modifier = modifier

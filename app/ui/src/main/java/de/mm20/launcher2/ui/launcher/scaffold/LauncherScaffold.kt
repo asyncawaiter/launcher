@@ -58,7 +58,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -109,7 +108,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.ktx.isAtLeastApiLevel
 import de.mm20.launcher2.preferences.SearchBarStyle
-import de.mm20.launcher2.preferences.ui.UiSettings
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.animation.FixedDurationScale
 import de.mm20.launcher2.ui.component.SearchBarLevel
@@ -138,7 +136,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.koin.compose.koinInject
 import kotlin.math.absoluteValue
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -1154,12 +1151,8 @@ internal fun LauncherScaffold(
         }
 
         val isUnfolded = LocalIsUnfolded.current
-        val uiSettings: UiSettings = koinInject()
-        val showJotBoard by uiSettings.homeScreenJotBoard.collectAsState(true)
         val homeEmbedsSearchBar = config.homeComponent is ClockHomeComponent &&
-            showJotBoard &&
-            config.searchBarStyle != SearchBarStyle.Hidden &&
-            config.searchBarPosition == SearchBarPosition.Top
+            config.searchBarStyle != SearchBarStyle.Hidden
         val baseSearchBarHeight = if (isUnfolded) 72.dp else 68.dp
         val searchBarHeight by animateDpAsState(
             if (state.isSearchBarHidden) 0.dp else baseSearchBarHeight
