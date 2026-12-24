@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -30,10 +29,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
@@ -46,6 +47,8 @@ import de.mm20.launcher2.ui.R
 internal object JotColors {
     val Glass = Color(0xFF0B0D12).copy(alpha = 0.84f)
     val GlassDim = Color(0xFF0B0D12).copy(alpha = 0.60f)
+    val SheetSurface = Color(0xFF14171F)
+    val SheetSurfaceHigh = Color(0xFF1B1F2A)
     val Field = Color(0xFF222732).copy(alpha = 0.94f)
     val FieldHairline = Color.White.copy(alpha = 0.16f)
     val Chip = Color.White.copy(alpha = 0.11f)
@@ -139,7 +142,46 @@ internal fun JotAlertTier.icon(): Int = when (this) {
     else -> R.drawable.notifications_24px
 }
 
-/** 48dp touch target around a 24dp glyph. */
+/** Matches Jots sheets and dialogs to the board's smoked-dark palette in dark themes. */
+@Composable
+internal fun jotSheetContainerColor(): Color {
+    val scheme = MaterialTheme.colorScheme
+    return if (scheme.surface.luminance() < 0.5f) JotColors.SheetSurface else scheme.surfaceContainerLow
+}
+
+/** Applies the Jots board's cohesive Coral/Amber/Sky palette to inline panes, sheets and dialogs. */
+@Composable
+internal fun JotSheetTheme(forceBoardPalette: Boolean = false, content: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    if (!forceBoardPalette && scheme.surface.luminance() >= 0.5f) {
+        content()
+        return
+    }
+    val ink = Color(0xFF0B0D12)
+    MaterialTheme(
+        colorScheme = scheme.copy(
+            primary = JotColors.Sky,
+            onPrimary = ink,
+            surface = JotColors.SheetSurface,
+            surfaceContainerLow = JotColors.SheetSurface,
+            surfaceContainerHigh = JotColors.SheetSurfaceHigh,
+            surfaceContainerHighest = JotColors.Field,
+            onSurface = JotColors.Ink,
+            onSurfaceVariant = JotColors.InkMuted,
+            secondaryContainer = JotColors.Ink.copy(alpha = 0.16f),
+            onSecondaryContainer = JotColors.Ink,
+            tertiaryContainer = JotColors.NudgeBg,
+            onTertiaryContainer = JotColors.Nudge,
+            errorContainer = JotColors.AlarmBadgeBg,
+            onErrorContainer = JotColors.AlarmBadgeText,
+            error = JotColors.AlarmBadgeText,
+            outlineVariant = JotColors.Divider,
+        ),
+        content = content,
+    )
+}
+
+/** Compact icon button scaled to match Jots board density. */
 @Composable
 internal fun JotIconButton(
     @DrawableRes icon: Int,
@@ -147,10 +189,12 @@ internal fun JotIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = JotColors.InkMuted,
+    buttonSize: Dp = 38.dp,
+    iconSize: Dp = 19.dp,
 ) {
     Box(
         modifier = modifier
-            .size(48.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -159,7 +203,7 @@ internal fun JotIconButton(
             painter = painterResource(icon),
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }
@@ -167,7 +211,7 @@ internal fun JotIconButton(
 internal enum class JotChipStyle { Glass, Sheet }
 
 /**
- * A pill that never squeezes or truncates: reserves a 48dp touch target around a 40dp body.
+ * Compact pill scaled to match the Jots board (`34dp`, `12.5sp`, never ellipsized).
  * Set [fillWidth] when placing inside an equal-width row grid so the label sits centered.
  */
 @Composable
@@ -199,15 +243,14 @@ internal fun JotChip(
     }
     Row(
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .height(40.dp)
+            .height(34.dp)
             .clip(CircleShape)
             .background(container)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (fillWidth) 10.dp else 14.dp),
+            .padding(horizontal = if (fillWidth) 8.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(
-            space = 6.dp,
+            space = 5.dp,
             alignment = if (fillWidth) Alignment.CenterHorizontally else Alignment.Start,
         ),
     ) {
@@ -216,13 +259,14 @@ internal fun JotChip(
                 painter = painterResource(icon),
                 contentDescription = null,
                 tint = content,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
         Text(
             text = label,
             color = content,
-            fontSize = 14.sp,
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
@@ -232,7 +276,7 @@ internal fun JotChip(
                 painter = painterResource(trailingIcon),
                 contentDescription = null,
                 tint = content.copy(alpha = 0.7f),
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(14.dp),
             )
         }
     }
@@ -256,11 +300,11 @@ internal fun JotQuickTimeGrid(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             JotQuickTime.entries.forEach { preset ->
@@ -277,7 +321,7 @@ internal fun JotQuickTimeGrid(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             JotChip(
@@ -322,8 +366,8 @@ internal fun JotDueLines(
         Text(
             text = localSummary,
             color = primaryColor,
-            fontSize = 13.sp,
-            lineHeight = 17.sp,
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Medium,
         )
         if (!worldTag.isNullOrBlank()) {
@@ -335,13 +379,13 @@ internal fun JotDueLines(
                     painter = painterResource(R.drawable.public_20px),
                     contentDescription = null,
                     tint = secondaryColor,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(12.dp),
                 )
                 Text(
                     text = worldTag,
                     color = secondaryColor,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
@@ -356,7 +400,7 @@ internal data class JotSegment(
     val selectedContent: Color,
 )
 
-/** Equal-width segmented control for sheets. Meant for two or three short labels. */
+/** Compact equal-width segmented control (`36dp`, `12.5sp`) matching Jots board proportions. */
 @Composable
 internal fun JotSegmented(
     segments: List<JotSegment>,
@@ -368,12 +412,12 @@ internal fun JotSegmented(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .height(36.dp)
+            .clip(RoundedCornerShape(11.dp))
             .background(scheme.surfaceContainerHighest)
-            .padding(4.dp)
+            .padding(3.dp)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         segments.forEachIndexed { index, segment ->
             val selected = index == selectedIndex
@@ -381,7 +425,7 @@ internal fun JotSegmented(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(if (selected) segment.selectedContainer else Color.Transparent)
                     .selectable(
                         selected = selected,
@@ -393,7 +437,8 @@ internal fun JotSegmented(
                 Text(
                     text = segment.label,
                     color = if (selected) segment.selectedContent else scheme.onSurfaceVariant,
-                    fontSize = if (segments.size >= 3) 13.sp else 15.sp,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,

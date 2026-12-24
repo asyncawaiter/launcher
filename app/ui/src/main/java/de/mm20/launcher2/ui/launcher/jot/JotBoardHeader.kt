@@ -19,7 +19,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -121,8 +120,12 @@ internal fun JotBoardHeader(
         ) {
             val dueAt = nextAlert?.dueAt
             if (nextAlert != null && dueAt != null) {
-                val label = remember(dueAt, nowMillis, twentyFourHours) {
-                    JotTimeParser.formatShortTime(dueAt, nowMillis, twentyFourHours = twentyFourHours)
+                val label = remember(nextAlert, nowMillis, twentyFourHours) {
+                    if (nextAlert.allDay) {
+                        JotTimeParser.formatDay(dueAt, nowMillis)
+                    } else {
+                        JotTimeParser.formatShortTime(dueAt, nowMillis, twentyFourHours = twentyFourHours)
+                    }
                 }
                 NextAlertPill(
                     label = label,
@@ -156,24 +159,23 @@ private fun NextAlertPill(
 ) {
     Row(
         modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(36.dp)
+            .height(32.dp)
             .jotGlass(CircleShape)
             .clickable(role = Role.Button, onClickLabel = "Open next reminder", onClick = onClick)
-            .padding(start = 10.dp, end = 12.dp),
+            .padding(start = 9.dp, end = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
             painter = painterResource(tier.icon()),
             contentDescription = null,
             tint = tier.tint(),
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(14.dp),
         )
         Text(
             text = label,
             color = JotColors.Ink,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false,
@@ -283,40 +285,39 @@ internal fun JotPermissionBanner(
         modifier = modifier
             .widthIn(max = 480.dp)
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 46.dp)
             .jotGlass(JotShapes.Card, border = JotColors.Nudge.copy(alpha = 0.35f))
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
             painter = painterResource(R.drawable.warning_20px),
             contentDescription = null,
             tint = JotColors.Nudge,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
         Text(
             text = label,
             color = JotColors.Ink,
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
         Box(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .height(40.dp)
+                .height(32.dp)
                 .clip(CircleShape)
                 .background(JotColors.Nudge)
                 .clickable(role = Role.Button, onClick = onAllow)
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "Allow",
                 color = JotColors.Glass.copy(alpha = 1f),
-                fontSize = 14.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 softWrap = false,

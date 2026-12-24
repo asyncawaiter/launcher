@@ -59,7 +59,14 @@ class JotAlarmReceiver : BroadcastReceiver() {
             taskText = taskText,
             tier = tier,
             snoozeCount = snoozeCount,
+            dueLabel = storedTask?.let { JotAlarmScheduler.upcomingDueLabel(context, it) },
         )
+
+        // A jot has one alarm slot, and this alert has used it; arm what still has to ring.
+        if (storedTask != null) {
+            JotScheduleMath.alertAfterRinging(storedTask, System.currentTimeMillis())
+                ?.let { JotAlarmScheduler.armTaskAlarm(context, storedTask, it) }
+        }
 
         if (tier == JotAlertTier.Alarm) {
             val alarmActivity = Intent(context, JotAlarmActivity::class.java).apply {

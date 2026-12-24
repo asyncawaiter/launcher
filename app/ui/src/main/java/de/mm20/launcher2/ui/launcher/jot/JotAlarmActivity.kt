@@ -70,6 +70,7 @@ class JotAlarmActivity : ComponentActivity() {
     private var taskIdState = mutableStateOf("")
     private var taskTextState = mutableStateOf("")
     private var snoozeCountState = mutableStateOf(0)
+    private var dueLabelState = mutableStateOf<String?>(null)
     private var sourceCityState = mutableStateOf<String?>(null)
     private var sourceZoneIdState = mutableStateOf<String?>(null)
 
@@ -101,6 +102,7 @@ class JotAlarmActivity : ComponentActivity() {
             JotAlarmScreen(
                 taskText = taskTextState.value,
                 snoozeCount = snoozeCountState.value,
+                dueLabel = dueLabelState.value,
                 sourceCity = sourceCityState.value,
                 sourceZoneId = sourceZoneIdState.value,
                 onMarkDone = {
@@ -160,6 +162,7 @@ class JotAlarmActivity : ComponentActivity() {
         snoozeCountState.value = stored?.snoozeCount
             ?: intent?.getIntExtra(JotAlarmScheduler.EXTRA_SNOOZE_COUNT, 0)
             ?: 0
+        dueLabelState.value = stored?.let { JotAlarmScheduler.upcomingDueLabel(this, it) }
         sourceCityState.value = stored?.sourceCity
         sourceZoneIdState.value = stored?.sourceZoneId
     }
@@ -190,6 +193,7 @@ class JotAlarmActivity : ComponentActivity() {
 private fun JotAlarmScreen(
     taskText: String,
     snoozeCount: Int,
+    dueLabel: String?,
     sourceCity: String?,
     sourceZoneId: String?,
     onMarkDone: () -> Unit,
@@ -309,6 +313,18 @@ private fun JotAlarmScreen(
                         textAlign = TextAlign.Center,
                     )
                 }
+            }
+
+            if (dueLabel != null) {
+                Text(
+                    text = dueLabel,
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
 
             // The jot takes whatever room is left and scrolls if it is a long one, so it can

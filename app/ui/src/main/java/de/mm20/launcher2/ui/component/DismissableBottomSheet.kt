@@ -27,9 +27,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
@@ -45,8 +49,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -68,6 +74,9 @@ fun DismissableBottomSheet(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     maxSheetWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
+    skipPartiallyExpanded: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape: Shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     content: @Composable () -> Unit,
 ) {
     DismissableBottomSheet(
@@ -75,6 +84,9 @@ fun DismissableBottomSheet(
         expanded = { it },
         onDismissRequest = onDismissRequest,
         maxSheetWidth = maxSheetWidth,
+        skipPartiallyExpanded = skipPartiallyExpanded,
+        containerColor = containerColor,
+        shape = shape,
     ) {
         content()
     }
@@ -87,6 +99,7 @@ fun DismissableBottomSheet(
  *
  * @param expanded Whether the bottom sheet is visible.
  * @param onDismissRequest Called when the bottom sheet is dismissed.
+ * @param skipPartiallyExpanded Opens tall content at its full height instead of halfway.
  * @param content The content of the bottom sheet.
  */
 @Composable
@@ -95,6 +108,9 @@ fun <T> DismissableBottomSheet(
     expanded: (T) -> Boolean,
     onDismissRequest: () -> Unit,
     maxSheetWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
+    skipPartiallyExpanded: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape: Shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     content: @Composable (state: T) -> Unit,
 ) {
 
@@ -170,11 +186,11 @@ fun <T> DismissableBottomSheet(
                 var sheetHeight by remember { mutableIntStateOf(0) }
                 var hasOpened by remember { mutableStateOf(false) }
 
-                LaunchedEffect(sheetHeight, containerHeight, imeVisible) {
+                LaunchedEffect(sheetHeight, containerHeight, imeVisible, skipPartiallyExpanded) {
                     if (sheetHeight <= 0) return@LaunchedEffect
                     val newAnchors = DraggableAnchors {
                         SheetValue.Hidden at 0f
-                        if (!imeVisible && sheetHeight > containerHeight * 0.5f) {
+                        if (!skipPartiallyExpanded && !imeVisible && sheetHeight > containerHeight * 0.5f) {
                             SheetValue.PartiallyExpanded at containerHeight * -0.5f
                             SheetValue.Expanded at sheetHeight * -1f
                         } else {
@@ -244,8 +260,8 @@ fun <T> DismissableBottomSheet(
 
                 Surface(
                     shadowElevation = 1.dp,
-                    shape = BottomSheetDefaults.ExpandedShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = shape,
+                    color = containerColor,
                     modifier = Modifier
                         .statusBarsPadding()
                         .nestedScroll(
@@ -259,8 +275,9 @@ fun <T> DismissableBottomSheet(
                         .onSizeChanged {
                             sheetHeight = it.height
                         }
-                        .fillMaxWidth()
+                        // The cap has to come first: after fillMaxWidth it has no effect.
                         .widthIn(max = maxSheetWidth)
+                        .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .wrapContentHeight()
                         .heightIn(min = 96.dp, max = maxHeight)
@@ -282,7 +299,13 @@ fun <T> DismissableBottomSheet(
                                 .consumeWindowInsets(WindowInsets.ime),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            BottomSheetDefaults.DragHandle()
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 10.dp, bottom = 6.dp)
+                                    .size(width = 32.dp, height = 3.5.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)),
+                            )
                             Box {
                                 content(
                                     if (expandedTarget) expandedState.targetState else expandedState.currentState

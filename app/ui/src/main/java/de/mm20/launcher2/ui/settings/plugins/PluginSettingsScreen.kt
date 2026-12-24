@@ -45,6 +45,7 @@ import de.mm20.launcher2.crashreporter.CrashReporter
 import de.mm20.launcher2.ktx.sendWithBackgroundPermission
 import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.plugin.PluginState
+import de.mm20.launcher2.ui.component.preferences.preferenceContentWidth
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.preferences.GuardedPreference
 import de.mm20.launcher2.ui.component.preferences.MainSwitchPreference
@@ -193,7 +194,7 @@ fun PluginSettingsScreen(pluginId: String) {
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .preferenceContentWidth()
                 .padding(it)
         ) {
             Surface(

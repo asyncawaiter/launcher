@@ -113,7 +113,7 @@ internal fun JotTimelineList(
                 twentyFourHours = twentyFourHours,
                 expanded = controller.expandedTaskId == task.id,
                 swipedOpen = controller.swipedTaskId == task.id,
-                editing = controller.editingTask?.id == task.id,
+                editing = controller.editDraft?.id == task.id,
                 completing = task.id in controller.completingIds,
                 controller = controller,
                 modifier = Modifier.animateItem(
@@ -157,7 +157,7 @@ internal fun JotTimelineStaticColumn(
                 twentyFourHours = twentyFourHours,
                 expanded = controller.expandedTaskId == task.id,
                 swipedOpen = controller.swipedTaskId == task.id,
-                editing = controller.editingTask?.id == task.id,
+                editing = controller.editDraft?.id == task.id,
                 completing = task.id in controller.completingIds,
                 controller = controller,
             )
@@ -183,9 +183,10 @@ private fun JotTimelineRow(
     controller: JotBoardController,
     modifier: Modifier = Modifier,
 ) {
-    val dueAt = task.dueAt ?: return
+    val schedule = task.schedule ?: return
+    val dueAt = schedule.dueAt
     val isAlarm = task.alertTier == JotAlertTier.Alarm
-    val overdue = dueAt < nowMillis - 60_000L
+    val overdue = task.isOverdue(nowMillis - 60_000L)
     val tierTint = when {
         overdue || isAlarm -> JotColors.Alarm
         else -> JotColors.Nudge
@@ -200,18 +201,34 @@ private fun JotTimelineRow(
             targetMillis = dueAt,
             nowMillis = nowMillis,
             twentyFourHours = twentyFourHours,
-        )
+        ).let { if (schedule.allDay) it.copy(second = "All day") else it }
     }
-    val headlineTime = remember(dueAt, nowMillis, twentyFourHours) {
-        JotTimeParser.formatShortTime(
-            targetMillis = dueAt,
-            nowMillis = nowMillis,
-            twentyFourHours = twentyFourHours,
-        )
+    val headlineTime = remember(schedule, nowMillis, twentyFourHours) {
+        if (schedule.allDay) {
+            JotTimeParser.formatDay(dueAt, nowMillis)
+        } else {
+            JotTimeParser.formatShortTime(dueAt, nowMillis, twentyFourHours = twentyFourHours)
+        }
     }
-    val relativeLabel = remember(dueAt, nowMillis) {
-        JotTimeParser.formatRelativeDue(dueAt, nowMillis)
+    val relativeLabel = remember(schedule, nowMillis) { JotScheduleLabels.relative(schedule, nowMillis) }
+    // What the gutter does not say. None of these exist on a plain reminder.
+    val facts = remember(task, nowMillis, twentyFourHours) {
+        buildList {
+            if (schedule.allDay && showHeadlineClock) add(R.drawable.today_24px to "All day")
+            if (schedule.endAt != null) {
+                add(R.drawable.schedule_24px to "to " + JotScheduleLabels.endLabel(schedule, nowMillis, twentyFourHours))
+            }
+            schedule.repeat?.let { add(R.drawable.autorenew_24px to JotScheduleLabels.repeat(it)) }
+            if (schedule.remindBeforeMinutes > 0) {
+                add(R.drawable.notifications_24px to JotScheduleLabels.lead(schedule.remindBeforeMinutes, schedule.allDay))
+            }
+            task.snoozedUntil?.takeIf { it > nowMillis }?.let {
+                add(R.drawable.snooze_24px to JotTimeParser.formatShortTime(it, nowMillis, twentyFourHours = twentyFourHours))
+            }
+            if (task.pinned) add(R.drawable.keep_24px to "Pinned")
+        }
     }
+    val hasMarks = task.note != null || task.checklist.isNotEmpty()
     val worldTag = remember(dueAt, twentyFourHours, task.sourceCity, task.sourceZoneId) {
         JotWorldClockBridge.formatSourceZoneTag(
             dueAt = dueAt,
@@ -439,7 +456,7 @@ private fun JotTimelineRow(
                             .padding(top = 9.dp, bottom = 3.dp, end = 4.dp),
                     )
 
-                    val showMeta = !showHeadlineClock || worldTag != null || task.pinned
+                    val showMeta = !showHeadlineClock || worldTag != null || facts.isNotEmpty() || hasMarks
                     if (showMeta && !swipeLeftActive) {
                         FlowRow(
                             modifier = Modifier
@@ -474,20 +491,21 @@ private fun JotTimelineRow(
                             if (worldTag != null) {
                                 JotWorldPill(label = worldTag)
                             }
-                            if (task.pinned) {
+                            JotDetailMarks(task, Modifier.align(Alignment.CenterVertically))
+                            facts.forEach { (icon, label) ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                                     modifier = Modifier.align(Alignment.CenterVertically),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.keep_24px),
+                                        painter = painterResource(icon),
                                         contentDescription = null,
                                         tint = JotColors.InkMuted,
                                         modifier = Modifier.size(13.dp),
                                     )
                                     Text(
-                                        text = "Pinned",
+                                        text = label,
                                         color = JotColors.InkMuted,
                                         fontSize = 11.5.sp,
                                         lineHeight = 16.sp,

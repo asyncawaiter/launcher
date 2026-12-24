@@ -22,6 +22,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -138,19 +139,18 @@ object JotAlarmScheduler {
         }
 
     fun syncTaskAlarm(context: Context, task: JotTask) {
-        val triggerAt = task.dueAt
         val now = System.currentTimeMillis()
-        if (task.isCompleted || triggerAt == null || task.alertTier == JotAlertTier.Passive) {
+        // Null when it should not ring, or is already overdue: editing or undoing never re-triggers.
+        val triggerAt = JotScheduleMath.nextAlertAt(task, now)
+        if (triggerAt == null) {
             cancelTaskAlarm(context, task.id)
             return
         }
-        // Never re-trigger an already-overdue alarm when editing or toggling undo.
-        if (triggerAt < now - 60_000L) {
-            cancelTaskAlarm(context, task.id)
-            return
-        }
+        armTaskAlarm(context, task, triggerAt.coerceAtLeast(now + 1_000L))
+    }
+
+    fun armTaskAlarm(context: Context, task: JotTask, effectiveTrigger: Long) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        val effectiveTrigger = triggerAt.coerceAtLeast(now + 1_000L)
         val firePendingIntent = buildFirePendingIntent(context, task)
 
         try {
@@ -175,6 +175,15 @@ object JotAlarmScheduler {
             Log.w(TAG, "Exact alarm denied, falling back to inexact allow-while-idle", se)
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, effectiveTrigger, firePendingIntent)
         }
+    }
+
+    /** When the jot is due, for an alert that rings ahead of it. Null when it is due right now. */
+    fun upcomingDueLabel(context: Context, task: JotTask): String? {
+        val schedule = task.schedule ?: return null
+        val now = System.currentTimeMillis()
+        if (schedule.dueAt <= now + JotScheduleMath.LATE_ALERT_MS) return null
+        val due = JotScheduleLabels.whenLabel(schedule, now, DateFormat.is24HourFormat(context))
+        return "Due $due · ${JotScheduleLabels.relative(schedule, now)}"
     }
 
     fun cancelTaskAlarm(context: Context, taskId: String) {
@@ -231,7 +240,9 @@ object JotAlarmScheduler {
             openHomeIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val dueLabel = task.dueAt?.let { JotTimeParser.formatShortTime(it) } ?: "earlier"
+        val dueLabel = task.schedule?.let {
+            JotScheduleLabels.whenLabel(it, System.currentTimeMillis(), DateFormat.is24HourFormat(context))
+        } ?: "earlier"
         val notification = NotificationCompat.Builder(context, CHANNEL_NUDGE)
             .setSmallIcon(R.drawable.alarm_24px)
             .setContentTitle("Missed Jot Alarm ($dueLabel)")
@@ -289,6 +300,7 @@ object JotAlarmScheduler {
         taskText: String,
         tier: JotAlertTier,
         snoozeCount: Int,
+        dueLabel: String? = null,
     ) {
         ensureChannels(context)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -319,6 +331,7 @@ object JotAlarmScheduler {
                 .setSmallIcon(R.drawable.alarm_24px)
                 .setContentTitle("JOT ALARM")
                 .setContentText(taskText)
+                .setSubText(dueLabel)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(taskText))
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -352,7 +365,7 @@ object JotAlarmScheduler {
             val notification = NotificationCompat.Builder(context, CHANNEL_NUDGE)
                 .setSmallIcon(R.drawable.notifications_24px)
                 .setContentTitle(taskText)
-                .setContentText("From your home screen board")
+                .setContentText(dueLabel ?: "From your home screen board")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

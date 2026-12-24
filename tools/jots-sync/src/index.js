@@ -1,5 +1,10 @@
 const VALID_BUCKETS = new Set(["Now", "Today", "Morning"]);
 const VALID_TIERS = new Set(["Passive", "Nudge", "Alarm"]);
+const VALID_REPEAT_UNITS = new Set(["Day", "Week", "Month", "Year"]);
+
+// Sent with every sync, so the app knows this worker stores notes, checklists and schedules.
+const SCHEMA_VERSION = 2;
+const DETAIL_KEYS = ["note", "checklist", "endAt", "allDay", "remindBeforeMinutes", "repeat", "snoozedUntil"];
 
 let cachedAccessToken = null;
 let cachedAccessTokenExp = 0;
@@ -33,6 +38,81 @@ function authorize(request, env) {
   return timingSafeEqual(header.slice(7).trim(), expected);
 }
 
+function parseJson(text) {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+function cleanChecklist(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item) => item && typeof item.text === "string" && item.text.trim())
+    .map((item) => ({
+      id: typeof item.id === "string" && item.id ? item.id : crypto.randomUUID(),
+      text: item.text.trim(),
+      done: item.done === true,
+    }));
+}
+
+function cleanRepeat(value) {
+  if (!value || !VALID_REPEAT_UNITS.has(value.unit)) return null;
+  const weekdays = Array.isArray(value.weekdays) ? value.weekdays : [];
+  const monthDay = Number.isInteger(value.monthDay) && value.monthDay >= 1 && value.monthDay <= 31;
+  return {
+    unit: value.unit,
+    interval: Number.isFinite(value.interval) ? Math.min(999, Math.max(1, Math.trunc(value.interval))) : 1,
+    weekdays: [...new Set(weekdays)].filter((day) => Number.isInteger(day) && day >= 1 && day <= 7).sort(),
+    monthDay: monthDay ? value.monthDay : null,
+  };
+}
+
+/**
+ * The fields older clients have never heard of. They leave them out, which must not erase what is
+ * stored; `null` or `[]` does. When such a client moves the due time, the rest of the schedule
+ * moves with it.
+ */
+function normalizeDetails(input, dueAt, existing) {
+  const given = (key) => input[key] !== undefined;
+  const int = (value) => (Number.isFinite(value) ? Math.trunc(value) : null);
+  const moved = existing != null && existing.dueAt !== dueAt;
+
+  const note = given("note") ? input.note : existing?.note;
+  const details = {
+    note: typeof note === "string" && note.trim() ? note : null,
+    checklist: cleanChecklist(given("checklist") ? input.checklist : existing?.checklist),
+    endAt: null,
+    allDay: false,
+    remindBeforeMinutes: 0,
+    repeat: null,
+    snoozedUntil: null,
+  };
+  if (dueAt == null) return details;
+
+  if (given("allDay")) details.allDay = input.allDay === true;
+  else details.allDay = existing?.allDay === true && !moved;
+
+  if (given("endAt")) details.endAt = int(input.endAt);
+  else if (existing?.endAt != null && !(existing.allDay && !details.allDay)) {
+    details.endAt = existing.endAt + (dueAt - existing.dueAt);
+  }
+  if (details.endAt != null && details.endAt <= dueAt) details.endAt = null;
+
+  details.remindBeforeMinutes = Math.max(
+    0,
+    int(given("remindBeforeMinutes") ? input.remindBeforeMinutes : existing?.remindBeforeMinutes) ?? 0
+  );
+
+  if (given("repeat")) details.repeat = cleanRepeat(input.repeat);
+  else if (existing?.repeat) details.repeat = moved ? { ...existing.repeat, monthDay: null } : existing.repeat;
+
+  if (given("snoozedUntil")) details.snoozedUntil = int(input.snoozedUntil);
+  else details.snoozedUntil = moved ? null : (existing?.snoozedUntil ?? null);
+  return details;
+}
+
 function rowToJot(row) {
   return {
     id: row.id,
@@ -50,10 +130,17 @@ function rowToJot(row) {
     archivedAt: row.archived_at ?? null,
     deletedAt: row.deleted_at ?? null,
     origin: row.origin || "phone",
+    note: row.note ?? null,
+    checklist: parseJson(row.checklist) ?? [],
+    endAt: row.end_at ?? null,
+    allDay: Boolean(row.all_day),
+    remindBeforeMinutes: row.remind_before_min ?? 0,
+    repeat: parseJson(row.repeat_rule),
+    snoozedUntil: row.snoozed_until ?? null,
   };
 }
 
-function normalizeRecord(input, fallbackNow, defaultOrigin = "cli") {
+function normalizeRecord(input, fallbackNow, defaultOrigin = "cli", existing = null) {
   const now = fallbackNow;
   const id = typeof input.id === "string" && input.id.trim() ? input.id.trim() : crypto.randomUUID();
   const text = typeof input.text === "string" ? input.text.trim() : "";
@@ -92,20 +179,27 @@ function normalizeRecord(input, fallbackNow, defaultOrigin = "cli") {
     archivedAt,
     deletedAt,
     origin,
+    ...normalizeDetails(input, dueAt, existing),
   };
 }
 
-async function upsertJotLww(db, rec) {
-  const existing = await db.prepare("SELECT updated_at FROM jots WHERE id = ?").bind(rec.id).first();
-  if (existing && existing.updated_at > rec.updatedAt) {
+async function findJot(db, id) {
+  const row = await db.prepare("SELECT * FROM jots WHERE id = ?").bind(id).first();
+  return row ? rowToJot(row) : null;
+}
+
+/** Last write wins. `existing` is the stored jot that `rec` was normalized against. */
+async function upsertJotLww(db, rec, existing) {
+  if (existing && existing.updatedAt > rec.updatedAt) {
     return false;
   }
   await db
     .prepare(
       `INSERT INTO jots (
          id, text, created_at, updated_at, bucket, pinned, due_at, alert_tier,
-         completed_at, snooze_count, source_city, source_zone_id, archived_at, deleted_at, origin
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         completed_at, snooze_count, source_city, source_zone_id, archived_at, deleted_at, origin,
+         note, checklist, end_at, all_day, remind_before_min, repeat_rule, snoozed_until
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          text = excluded.text,
          created_at = excluded.created_at,
@@ -120,7 +214,14 @@ async function upsertJotLww(db, rec) {
          source_zone_id = excluded.source_zone_id,
          archived_at = excluded.archived_at,
          deleted_at = excluded.deleted_at,
-         origin = excluded.origin`
+         origin = excluded.origin,
+         note = excluded.note,
+         checklist = excluded.checklist,
+         end_at = excluded.end_at,
+         all_day = excluded.all_day,
+         remind_before_min = excluded.remind_before_min,
+         repeat_rule = excluded.repeat_rule,
+         snoozed_until = excluded.snoozed_until`
     )
     .bind(
       rec.id,
@@ -137,7 +238,14 @@ async function upsertJotLww(db, rec) {
       rec.sourceZoneId,
       rec.archivedAt,
       rec.deletedAt,
-      rec.origin
+      rec.origin,
+      rec.note,
+      rec.checklist.length ? JSON.stringify(rec.checklist) : null,
+      rec.endAt,
+      rec.allDay ? 1 : 0,
+      rec.remindBeforeMinutes,
+      rec.repeat ? JSON.stringify(rec.repeat) : null,
+      rec.snoozedUntil
     )
     .run();
   return true;
@@ -326,8 +434,9 @@ export default {
       let applied = 0;
       for (const item of incoming) {
         if (!item || typeof item.id !== "string") continue;
-        const rec = normalizeRecord(item, now, "phone");
-        const wrote = await upsertJotLww(env.DB, rec);
+        const existing = await findJot(env.DB, item.id.trim());
+        const rec = normalizeRecord(item, now, "phone", existing);
+        const wrote = await upsertJotLww(env.DB, rec, existing);
         if (wrote) applied++;
       }
 
@@ -337,6 +446,7 @@ export default {
       const { results } = await stmt.all();
 
       return json({
+        schema: SCHEMA_VERSION,
         serverTime: now,
         applied,
         deviceId,
@@ -377,6 +487,7 @@ export default {
         return json({ error: "text is required" }, 400);
       }
       const now = Date.now();
+      const existing = typeof body.id === "string" ? await findJot(env.DB, body.id.trim()) : null;
       const rec = normalizeRecord(
         {
           ...body,
@@ -384,9 +495,10 @@ export default {
           updatedAt: now,
         },
         now,
-        body.origin || "openbot"
+        body.origin || "openbot",
+        existing
       );
-      await upsertJotLww(env.DB, rec);
+      await upsertJotLww(env.DB, rec, existing);
       ctx.waitUntil(sendFcmWake(env, "jot_created", rec.id).catch(() => {}));
       return json({ ok: true, jot: rec }, 201);
     }
@@ -396,17 +508,16 @@ export default {
       const id = decodeURIComponent(match[1]);
 
       if (request.method === "GET") {
-        const row = await env.DB.prepare("SELECT * FROM jots WHERE id = ?").bind(id).first();
-        if (!row) return json({ error: "not_found" }, 404);
-        return json({ jot: rowToJot(row) });
+        const jot = await findJot(env.DB, id);
+        if (!jot) return json({ error: "not_found" }, 404);
+        return json({ jot });
       }
 
       if (request.method === "PATCH") {
-        const existingRow = await env.DB.prepare("SELECT * FROM jots WHERE id = ?").bind(id).first();
-        if (!existingRow) return json({ error: "not_found" }, 404);
+        const cur = await findJot(env.DB, id);
+        if (!cur) return json({ error: "not_found" }, 404);
         const body = await request.json().catch(() => null);
         if (!body) return json({ error: "invalid json" }, 400);
-        const cur = rowToJot(existingRow);
         const now = Date.now();
 
         let nextDueAt = cur.dueAt;
@@ -442,6 +553,8 @@ export default {
         const rec = normalizeRecord(
           {
             ...cur,
+            // Only what the request names; the rest is kept, and moved along, from `cur`.
+            ...Object.fromEntries(DETAIL_KEYS.map((key) => [key, body[key]])),
             id,
             text: typeof body.text === "string" && body.text.trim() ? body.text.trim() : cur.text,
             bucket: VALID_BUCKETS.has(body.bucket) ? body.bucket : cur.bucket,
@@ -457,9 +570,10 @@ export default {
             origin: body.origin || "openbot",
           },
           now,
-          "openbot"
+          "openbot",
+          cur
         );
-        await upsertJotLww(env.DB, rec);
+        await upsertJotLww(env.DB, rec, cur);
         ctx.waitUntil(sendFcmWake(env, "jot_updated", rec.id).catch(() => {}));
         return json({ ok: true, jot: rec });
       }

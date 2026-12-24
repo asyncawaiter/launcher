@@ -13,7 +13,14 @@ CREATE TABLE IF NOT EXISTS jots (
   source_zone_id TEXT,
   archived_at INTEGER,
   deleted_at INTEGER,
-  origin TEXT NOT NULL DEFAULT 'phone'
+  origin TEXT NOT NULL DEFAULT 'phone',
+  note TEXT,
+  checklist TEXT, -- JSON: [{"id","text","done"}]
+  end_at INTEGER,
+  all_day INTEGER NOT NULL DEFAULT 0,
+  remind_before_min INTEGER NOT NULL DEFAULT 0,
+  repeat_rule TEXT, -- JSON: {"unit","interval","weekdays","monthDay"}
+  snoozed_until INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_jots_updated_at ON jots(updated_at);

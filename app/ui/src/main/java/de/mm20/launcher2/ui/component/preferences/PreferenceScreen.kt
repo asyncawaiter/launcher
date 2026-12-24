@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -36,6 +39,9 @@ import de.mm20.launcher2.ui.component.dragndrop.LazyDragAndDropListState
 import de.mm20.launcher2.ui.component.dragndrop.rememberLazyDragAndDropListState
 import de.mm20.launcher2.ui.locals.LocalBackStack
 
+/** Fills the screen, but keeps settings in a centered readable column on wide screens. */
+fun Modifier.preferenceContentWidth(): Modifier =
+    fillMaxSize().wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth()
 
 @Composable
 @Deprecated("Use the overload with title as a composable function instead")
@@ -89,7 +95,7 @@ fun PreferenceScreen(
     ) {
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
+                .preferenceContentWidth()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             state = lazyColumnState,
             content = content,
@@ -129,7 +135,7 @@ fun DragAndDropPreferenceScreen(
     ) {
         LazyDragAndDropColumn(
             modifier = Modifier
-                .fillMaxSize()
+                .preferenceContentWidth()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             state = lazyColumnState,
             content = content,

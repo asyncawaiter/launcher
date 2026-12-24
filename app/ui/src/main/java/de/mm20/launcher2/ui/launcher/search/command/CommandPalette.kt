@@ -1179,6 +1179,17 @@ object TimezoneEngine {
         }
     }
 
+    /** Zone id and name of every place there is a zone for, the hand-picked names first. */
+    val places: List<Pair<String, String>> by lazy {
+        val picked = zoneAliases.values.filter { '/' in it.first }
+        val others = platformCities.values.map { it to it.substringAfterLast('/').replace('_', ' ') }.sortedBy { it.second }
+        (picked + others).distinctBy { it.second }
+    }
+
+    /** The place [name] stands for, by any of the names a query can use: "nyc", "bombay", "ist". */
+    fun placeNamed(name: String): Pair<String, String>? =
+        zoneAliases[name.trim().lowercase()]?.takeIf { '/' in it.first }
+
     private fun resolveZone(token: String, localZone: ZoneId): Pair<ZoneId, String>? {
         val clean = token.trim().lowercase().replace(Regex("\\s+"), " ")
         if (clean == "local" || clean == "home" || clean == "here") {

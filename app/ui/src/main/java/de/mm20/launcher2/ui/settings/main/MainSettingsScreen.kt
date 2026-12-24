@@ -28,6 +28,11 @@ data object MainRoute: NavKey
 @Composable
 fun MainSettingsScreen() {
     val backStack = LocalBackStack.current
+    // Unfolded keeps this list next to the open section, so a tap replaces that section.
+    fun openSection(route: NavKey) {
+        while (backStack.size > 1) backStack.removeLastOrNull()
+        backStack.add(route)
+    }
     PreferenceScreen(
         title = stringResource(R.string.settings),
     ) {
@@ -38,7 +43,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_appearance),
                     summary = stringResource(id = R.string.preference_screen_appearance_summary),
                     onClick = {
-                        backStack.add(AppearanceSettingsRoute)
+                        openSection(AppearanceSettingsRoute)
                     }
                 )
                 Preference(
@@ -46,7 +51,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_homescreen),
                     summary = stringResource(id = R.string.preference_screen_homescreen_summary),
                     onClick = {
-                        backStack.add(HomescreenSettingsRoute)
+                        openSection(HomescreenSettingsRoute)
                     }
                 )
                 Preference(
@@ -54,7 +59,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_foldable),
                     summary = stringResource(id = R.string.preference_screen_foldable_summary),
                     onClick = {
-                        backStack.add(FoldableSettingsRoute)
+                        openSection(FoldableSettingsRoute)
                     }
                 )
                 Preference(
@@ -62,7 +67,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_icons),
                     summary = stringResource(id = R.string.preference_screen_icons_summary),
                     onClick = {
-                        backStack.add(IconsSettingsRoute)
+                        openSection(IconsSettingsRoute)
                     }
                 )
                 Preference(
@@ -70,7 +75,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_search),
                     summary = stringResource(id = R.string.preference_screen_search_summary),
                     onClick = {
-                        backStack.add(SearchSettingsRoute)
+                        openSection(SearchSettingsRoute)
                     }
                 )
                 Preference(
@@ -78,7 +83,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_gestures),
                     summary = stringResource(id = R.string.preference_screen_gestures_summary),
                     onClick = {
-                        backStack.add(GesturesSettingsRoute)
+                        openSection(GesturesSettingsRoute)
                     }
                 )
                 Preference(
@@ -86,7 +91,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_integrations),
                     summary = stringResource(id = R.string.preference_screen_integrations_summary),
                     onClick = {
-                        backStack.add(IntegrationsSettingsRoute)
+                        openSection(IntegrationsSettingsRoute)
                     }
                 )
                 Preference(
@@ -94,7 +99,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_plugins),
                     summary = stringResource(id = R.string.preference_screen_plugins_summary),
                     onClick = {
-                        backStack.add(PluginsSettingsRoute)
+                        openSection(PluginsSettingsRoute)
                     }
                 )
                 Preference(
@@ -102,7 +107,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_locale),
                     summary = stringResource(id = R.string.preference_screen_locale_summary),
                     onClick = {
-                        backStack.add(LocaleSettingsRoute)
+                        openSection(LocaleSettingsRoute)
                     }
                 )
                 Preference(
@@ -110,7 +115,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_backup),
                     summary = stringResource(id = R.string.preference_screen_backup_summary),
                     onClick = {
-                        backStack.add(BackupSettingsRoute)
+                        openSection(BackupSettingsRoute)
                     }
                 )
                 Preference(
@@ -118,7 +123,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_debug),
                     summary = stringResource(id = R.string.preference_screen_debug_summary),
                     onClick = {
-                        backStack.add(DebugSettingsRoute)
+                        openSection(DebugSettingsRoute)
                     }
                 )
                 Preference(
@@ -126,7 +131,7 @@ fun MainSettingsScreen() {
                     title = stringResource(id = R.string.preference_screen_about),
                     summary = stringResource(id = R.string.preference_screen_about_summary),
                     onClick = {
-                        backStack.add(AboutSettingsRoute)
+                        openSection(AboutSettingsRoute)
                     }
                 )
             }

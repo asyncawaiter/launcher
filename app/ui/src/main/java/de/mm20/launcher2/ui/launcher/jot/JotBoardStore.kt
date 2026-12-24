@@ -43,15 +43,30 @@ data class JotTask(
     val archivedAt: Long? = null,
     val updatedAt: Long = createdAt,
     val deletedAt: Long? = null,
+    val note: String? = null,
+    val checklist: List<JotChecklistItem> = emptyList(),
+    /** See [JotSchedule] for these four. */
+    val endAt: Long? = null,
+    val allDay: Boolean = false,
+    val remindBeforeMinutes: Int = 0,
+    val repeat: JotRepeat? = null,
+    /** Rings next at this time instead. Set where moving [dueAt] would lose the real due time. */
+    val snoozedUntil: Long? = null,
 ) {
     val isCompleted: Boolean get() = completedAt != null
+
+    /** Holds something that a client or server from before these fields does not know about. */
+    val hasDetails: Boolean
+        get() = note != null || checklist.isNotEmpty() || endAt != null || allDay ||
+            remindBeforeMinutes > 0 || repeat != null || snoozedUntil != null
     val isArchived: Boolean get() = archivedAt != null
     val isDeleted: Boolean get() = deletedAt != null
     val hasActiveTrigger: Boolean get() = !isCompleted && !isArchived && !isDeleted && dueAt != null && alertTier != JotAlertTier.Passive
 }
 
+/** Fields added later all have defaults, so files from every earlier version load as they are. */
 @Serializable
-private data class JotBoardSnapshot(
+internal data class JotBoardSnapshot(
     val version: Int = 1,
     val tasks: List<JotTask> = emptyList(),
 )
@@ -69,8 +84,9 @@ object JotBoardRepository {
     private const val MAX_COMPLETED_HISTORY = 30
     private const val TOMBSTONE_RETENTION_MS = 90L * 24L * 3600_000L
 
-    private val json = Json {
+    internal val json = Json {
         ignoreUnknownKeys = true
+        coerceInputValues = true
         encodeDefaults = true
         prettyPrint = false
     }
@@ -138,21 +154,24 @@ object JotBoardRepository {
         alertTier: JotAlertTier = JotAlertTier.Passive,
         sourceCity: String? = null,
         sourceZoneId: String? = null,
+        schedule: JotSchedule? = dueAt?.let {
+            JotSchedule(
+                dueAt = it,
+                sourceCity = sourceCity?.trim()?.takeIf { city -> city.isNotEmpty() },
+                sourceZoneId = sourceZoneId?.trim()?.takeIf { zone -> zone.isNotEmpty() },
+            )
+        },
     ): JotTask {
         val now = System.currentTimeMillis()
         val clean = text.trim()
-        val effectiveTier = if (dueAt == null) JotAlertTier.Passive else alertTier
         val task = JotTask(
             text = clean,
             createdAt = now,
             updatedAt = now,
             bucket = bucket,
             pinned = pinned,
-            dueAt = dueAt,
-            alertTier = effectiveTier,
-            sourceCity = if (dueAt == null) null else sourceCity?.trim()?.takeIf { it.isNotEmpty() },
-            sourceZoneId = if (dueAt == null) null else sourceZoneId?.trim()?.takeIf { it.isNotEmpty() },
-        )
+            alertTier = alertTier,
+        ).withSchedule(schedule).normalizedSchedule()
         mutate(context) { listOf(task) + it }
         JotAlarmScheduler.syncTaskAlarm(context, task)
         JotSyncEngine.notifyLocalMutation(context)
@@ -161,15 +180,8 @@ object JotBoardRepository {
 
     fun updateTask(context: Context, updated: JotTask) {
         val now = System.currentTimeMillis()
-        val normalized = (if (updated.dueAt == null) {
-            updated.copy(
-                alertTier = JotAlertTier.Passive,
-                sourceCity = null,
-                sourceZoneId = null,
-            )
-        } else {
-            updated
-        }).copy(updatedAt = maxOf(now, updated.updatedAt + 1L), deletedAt = null)
+        val normalized = updated.normalizedSchedule()
+            .copy(updatedAt = maxOf(now, updated.updatedAt + 1L), deletedAt = null)
         mutate(context, touching = normalized.id) { current ->
             current.map { if (it.id == normalized.id) normalized else it }
         }
@@ -177,22 +189,64 @@ object JotBoardRepository {
         JotSyncEngine.notifyLocalMutation(context)
     }
 
+    /**
+     * Saves what an editor changed on top of the jot as it is now, wherever it is now.
+     * Returns null when it has been deleted in the meantime.
+     */
+    fun saveEdit(context: Context, base: JotTask, edited: JotTask): JotTask? {
+        getTask(context, base.id)?.let { current ->
+            updateTask(context, mergeJotEdit(base, edited, current))
+            return getTask(context, base.id)
+        }
+        val parked = JotArchive.tasks.value.firstOrNull { it.id == base.id } ?: return null
+        val updated = mergeJotEdit(base, edited, parked).normalizedSchedule()
+            .copy(updatedAt = maxOf(System.currentTimeMillis(), parked.updatedAt + 1L))
+        JotArchive.add(context, listOf(updated))
+        JotSyncEngine.notifyLocalMutation(context)
+        return updated
+    }
+
+    /**
+     * Ticks [task] off within [tasks]. The one place this happens, so that a repeating jot moves on
+     * however it was finished. Call from inside [mutate].
+     */
+    private fun finish(context: Context, tasks: List<JotTask>, task: JotTask, now: Long): Pair<List<JotTask>, JotTask> {
+        val (next, done) = JotScheduleMath.complete(task, now)
+        if (done != null) clearTombstone(context, done.id)
+        val others = tasks.filterNot { it.id == done?.id }.map { if (it.id == task.id) next else it }
+        return (listOfNotNull(done) + others) to next
+    }
+
+    /** Takes back finishing the repeating jot [before], along with the finished copy it left. */
+    fun undoOccurrence(context: Context, before: JotTask) {
+        val now = System.currentTimeMillis()
+        val copyId = JotScheduleMath.doneCopyId(before)
+        var restored: JotTask? = null
+        mutate(context, touching = before.id) { current ->
+            current.filterNot { it.id == copyId }.map {
+                if (it.id != before.id) return@map it
+                before.copy(updatedAt = maxOf(now, it.updatedAt + 1L)).also { task -> restored = task }
+            }
+        }
+        JotArchive.take(context, copyId)
+        recordTombstone(context, copyId, now)
+        restored?.let { JotAlarmScheduler.syncTaskAlarm(context, it) }
+        JotSyncEngine.notifyLocalMutation(context)
+    }
+
     fun toggleComplete(context: Context, taskId: String): JotTask? {
         var result: JotTask? = null
         mutate(context, touching = taskId) { current ->
             val now = System.currentTimeMillis()
-            current.map { task ->
-                if (task.id == taskId) {
-                    val toggled = if (task.isCompleted) {
-                        task.copy(completedAt = null, updatedAt = maxOf(now, task.updatedAt + 1L))
-                    } else {
-                        task.copy(completedAt = now, updatedAt = maxOf(now, task.updatedAt + 1L))
-                    }
-                    result = toggled
-                    toggled
-                } else {
-                    task
-                }
+            val task = current.firstOrNull { it.id == taskId } ?: return@mutate current
+            if (task.isCompleted) {
+                val reopened = task.copy(completedAt = null, updatedAt = maxOf(now, task.updatedAt + 1L))
+                result = reopened
+                current.map { if (it.id == taskId) reopened else it }
+            } else {
+                val (tasks, finished) = finish(context, current, task, now)
+                result = finished
+                tasks
             }
         }
         result?.let {
@@ -203,20 +257,18 @@ object JotBoardRepository {
         return result
     }
 
+    /** Returns the jot as it is afterwards: finished, or moved to its next occurrence. */
     fun markCompleted(context: Context, taskId: String): JotTask? {
         var result: JotTask? = null
         mutate(context) { current ->
-            val now = System.currentTimeMillis()
-            current.map { task ->
-                if (task.id == taskId && !task.isCompleted) {
-                    task.copy(completedAt = now, updatedAt = maxOf(now, task.updatedAt + 1L)).also { result = it }
-                } else {
-                    task
-                }
-            }
+            val task = current.firstOrNull { it.id == taskId && !it.isCompleted } ?: return@mutate current
+            val (tasks, finished) = finish(context, current, task, System.currentTimeMillis())
+            result = finished
+            tasks
         }
         JotAlarmScheduler.cancelTaskAlarm(context, taskId)
         JotAlarmScheduler.dismissNotification(context, taskId)
+        result?.let { JotAlarmScheduler.syncTaskAlarm(context, it) }
         if (result != null) JotSyncEngine.notifyLocalMutation(context)
         return result
     }
@@ -281,9 +333,11 @@ object JotBoardRepository {
                         task.alertTier == JotAlertTier.Passive -> JotAlertTier.Nudge
                         else -> task.alertTier
                     }
+                    val keepsDue = JotScheduleMath.snoozeKeepsDue(task)
                     task.copy(
                         completedAt = null,
-                        dueAt = nextTrigger,
+                        dueAt = if (keepsDue) task.dueAt else nextTrigger,
+                        snoozedUntil = if (keepsDue) nextTrigger else null,
                         alertTier = tier,
                         snoozeCount = task.snoozeCount + 1,
                         updatedAt = maxOf(now, task.updatedAt + 1L),
@@ -359,19 +413,20 @@ object JotBoardRepository {
 
     /**
      * Moves an archived or previously completed jot from [JotArchive] back onto the home screen.
-     * Expired due times are cleared so restored jots do not immediately fire stale alarms.
+     * Expired due times are cleared, or moved to the next occurrence for a repeating jot, so
+     * restored jots do not immediately fire stale alarms.
      */
     fun unarchiveTask(context: Context, taskId: String): JotTask? {
         val archived = JotArchive.take(context, taskId) ?: return null
         val now = System.currentTimeMillis()
-        val dueIsFuture = archived.dueAt != null && archived.dueAt > now
-        val restored = archived.copy(
+        val isAhead = JotScheduleMath.endsAt(archived)?.let { it > now } == true
+        val scheduled = when {
+            isAhead -> archived
+            else -> JotScheduleMath.nextOccurrence(archived, now) ?: archived.withoutSchedule()
+        }
+        val restored = scheduled.copy(
             archivedAt = null,
             completedAt = null,
-            dueAt = if (dueIsFuture) archived.dueAt else null,
-            alertTier = if (dueIsFuture) archived.alertTier else JotAlertTier.Passive,
-            sourceCity = if (dueIsFuture) archived.sourceCity else null,
-            sourceZoneId = if (dueIsFuture) archived.sourceZoneId else null,
             updatedAt = maxOf(now, archived.updatedAt + 1L),
             deletedAt = null,
         )
@@ -436,9 +491,8 @@ object JotBoardRepository {
         ensureLoaded(context)
         val now = System.currentTimeMillis()
         _tasks.value.forEach { task ->
-            val due = task.dueAt ?: return@forEach
             if (!task.hasActiveTrigger) return@forEach
-            if (due > now - 60_000L) {
+            if (JotScheduleMath.nextAlertAt(task, now) != null) {
                 JotAlarmScheduler.syncTaskAlarm(context, task)
             } else {
                 // Missed while powered off or rebooting: surface immediately so it isn't silently lost.
@@ -491,7 +545,11 @@ object JotBoardRepository {
      * Merges remote sync deltas into local board + archive + tombstones using LWW (`updatedAt`),
      * and reconciles exact AlarmManager triggers for every changed task without echoing back.
      */
-    internal fun applyRemoteSync(context: Context, remoteRecords: List<JotTask>): Boolean {
+    internal fun applyRemoteSync(
+        context: Context,
+        remoteRecords: List<JotTask>,
+        legacyIds: Set<String> = emptySet(),
+    ): Boolean {
         if (remoteRecords.isEmpty()) return true
         ensureLoaded(context)
         if (!loaded || !JotArchive.ensureLoadedBlocking(context)) return false
@@ -502,6 +560,7 @@ object JotBoardRepository {
                 localArchive = currentArchive,
                 localTombstones = tombstones,
                 remote = remoteRecords,
+                legacyIds = legacyIds,
                 nowMillis = System.currentTimeMillis(),
                 tombstoneRetentionMs = TOMBSTONE_RETENTION_MS,
             )
@@ -518,13 +577,16 @@ object JotBoardRepository {
         if (outcome.archiveChanged) {
             JotArchive.replaceFromSync(context, outcome.archive)
         }
-        outcome.alarmsToSync.forEach { task ->
-            JotAlarmScheduler.syncTaskAlarm(context, task)
-        }
+        // Cancel first: a repeating jot finished elsewhere is in both lists.
         outcome.alarmsToCancel.forEach { taskId ->
             JotAlarmScheduler.cancelTaskAlarm(context, taskId)
             JotAlarmScheduler.dismissNotification(context, taskId)
         }
+        outcome.alarmsToSync.forEach { task ->
+            JotAlarmScheduler.syncTaskAlarm(context, task)
+        }
+        // Next occurrences were worked out here, so the other devices have yet to hear of them.
+        if (outcome.advancedRepeats) JotSyncEngine.notifyLocalMutation(context)
         return true
     }
 

@@ -23,13 +23,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.jot.JotAlertTier
+import de.mm20.launcher2.ui.launcher.jot.JotDetailMarks
+import de.mm20.launcher2.ui.launcher.jot.JotScheduleLabels
 import de.mm20.launcher2.ui.launcher.jot.JotTask
-import de.mm20.launcher2.ui.launcher.jot.JotTimeParser
+import de.mm20.launcher2.ui.launcher.jot.excerpt
 import de.mm20.launcher2.ui.launcher.jot.icon
+import de.mm20.launcher2.ui.launcher.jot.isOverdue
+import de.mm20.launcher2.ui.launcher.jot.schedule
 import de.mm20.launcher2.ui.launcher.search.deck.deckColors
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.common.ShowAllButton
@@ -79,10 +82,8 @@ fun LazyListScope.JotResults(
 }
 
 /**
- * One jot with its due time, and Done, Snooze and Pin on the row itself. Tapping it opens it.
- *
- * @param textLines a jot is the user's own sentence, so its own list gives it two lines. Among
- * mixed results it gets one, like every other row.
+ * One jot with its due time, and Done, Snooze and Pin on the row itself. Tapping it opens it. A
+ * jot is the user's own sentence, so it is always shown in full.
  */
 @Composable
 internal fun JotRow(
@@ -90,13 +91,14 @@ internal fun JotRow(
     highlight: Boolean,
     viewModel: SearchVM,
     onLongClick: (() -> Unit)? = null,
-    textLines: Int = 2,
 ) {
     val context = LocalContext.current
     val now = remember(task) { System.currentTimeMillis() }
     val twentyFourHours = remember { DateFormat.is24HourFormat(context) }
     val due = task.dueAt
-    val overdue = !task.isCompleted && due != null && due <= now
+    val overdue = task.isOverdue(now)
+    val query = viewModel.searchQuery.value
+    val excerpt = remember(task, query) { task.excerpt(query) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
@@ -134,9 +136,11 @@ internal fun JotRow(
                 style = HitTitleStyle,
                 color = if (task.isCompleted) muted else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                maxLines = textLines,
-                overflow = TextOverflow.Ellipsis,
             )
+            if (excerpt != null) {
+                Text(text = excerpt, style = HitMetaStyle, color = muted)
+            }
+            JotDetailMarks(task = task, color = muted)
             if (due != null && !task.isCompleted) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val tint = if (overdue) MaterialTheme.colorScheme.error else muted
@@ -148,11 +152,9 @@ internal fun JotRow(
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = dueLabel(task, due, now, overdue, twentyFourHours),
+                        text = dueLabel(task, now, overdue, twentyFourHours),
                         style = HitMetaStyle,
                         color = tint,
-                        maxLines = 1,
-                        softWrap = false,
                     )
                 }
             }
@@ -193,15 +195,15 @@ internal fun JotRow(
 }
 
 @Composable
-private fun dueLabel(task: JotTask, due: Long, now: Long, overdue: Boolean, twentyFourHours: Boolean): String {
-    val time = JotTimeParser.formatShortTime(due, now, twentyFourHours = twentyFourHours)
+private fun dueLabel(task: JotTask, now: Long, overdue: Boolean, twentyFourHours: Boolean): String {
+    val time = task.schedule?.let { JotScheduleLabels.whenLabel(it, now, twentyFourHours) }.orEmpty()
     val tier = when (task.alertTier) {
         JotAlertTier.Alarm -> "Alarm"
         JotAlertTier.Nudge -> "Reminder"
         JotAlertTier.Passive -> null
     }
     val head = if (overdue) "${stringResource(R.string.search_jot_overdue)} · $time" else time
-    return listOfNotNull(head, tier).joinToString(" · ")
+    return listOfNotNull(head, tier, task.repeat?.let(JotScheduleLabels::repeat)).joinToString(" · ")
 }
 
 /** The row that saves what is typed as a new jot, with the time it would be due. */

@@ -108,7 +108,7 @@ fun LazyListScope.NowStack(
                 onJoin = { viewModel.joinMeeting(context, entry.meeting) },
             )
 
-            is NowEntry.Jot -> JotRow(task = entry.task, highlight = false, viewModel = viewModel, textLines = 1)
+            is NowEntry.Jot -> JotRow(task = entry.task, highlight = false, viewModel = viewModel)
         }
     }
 }

@@ -2,16 +2,20 @@ package de.mm20.launcher2.ui.launcher.search.inspect
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -24,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -35,9 +40,14 @@ import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ktx.tryStartActivity
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.jot.JotAlertTier
+import de.mm20.launcher2.ui.launcher.jot.JotScheduleLabels
 import de.mm20.launcher2.ui.launcher.jot.JotTask
 import de.mm20.launcher2.ui.launcher.jot.JotTimeParser
+import de.mm20.launcher2.ui.launcher.jot.detailLines
 import de.mm20.launcher2.ui.launcher.jot.icon
+import de.mm20.launcher2.ui.launcher.jot.isOverdue
+import de.mm20.launcher2.ui.launcher.jot.rememberLinkedText
+import de.mm20.launcher2.ui.launcher.jot.schedule
 import de.mm20.launcher2.ui.launcher.search.SearchHit
 import de.mm20.launcher2.ui.launcher.search.SearchVM
 import de.mm20.launcher2.ui.launcher.search.command.AlertSource
@@ -71,8 +81,8 @@ internal fun JotCard(
             )
 
             due != null -> listOfNotNull(
-                stringResource(R.string.search_jot_overdue).takeIf { due <= now },
-                JotTimeParser.formatShortTime(due, now, twentyFourHours = twentyFourHours),
+                stringResource(R.string.search_jot_overdue).takeIf { task.isOverdue(now) },
+                task.schedule?.let { JotScheduleLabels.whenLabel(it, now, twentyFourHours) },
             ).joinToString(" · ")
 
             else -> stringResource(R.string.search_inspect_jot_no_time)
@@ -83,6 +93,7 @@ internal fun JotCard(
                 JotAlertTier.Nudge -> stringResource(R.string.search_inspect_jot_reminder)
                 JotAlertTier.Passive -> null
             }.takeIf { due != null && completedAt == null },
+            task.repeat?.let(JotScheduleLabels::repeat),
             stringResource(R.string.search_inspect_jot_pinned).takeIf { task.pinned },
             stringResource(R.string.search_inspect_jot_added, JotTimeParser.formatAge(task.createdAt, now)),
         ).joinToString(" · "),
@@ -98,6 +109,37 @@ internal fun JotCard(
             style = MaterialTheme.typography.bodyLarge,
             textDecoration = if (completedAt != null) TextDecoration.LineThrough else null,
         )
+    }
+    if (task.detailLines.isNotEmpty()) {
+        PaneTile {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                task.note?.let {
+                    Text(
+                        text = rememberLinkedText(it, LocalPaneColors.current.accent),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                task.checklist.forEach { item ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(
+                            painter = painterResource(
+                                if (item.done) R.drawable.check_circle_24px_filled else R.drawable.circle_24px
+                            ),
+                            contentDescription = stringResource(R.string.search_jot_done).takeIf { item.done },
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = rememberLinkedText(item.text, LocalPaneColors.current.accent),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                        )
+                    }
+                }
+            }
+        }
     }
     PaneActions {
         PaneAction(

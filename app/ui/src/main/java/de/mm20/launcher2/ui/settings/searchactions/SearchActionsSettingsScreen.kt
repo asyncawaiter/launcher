@@ -54,6 +54,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import de.mm20.launcher2.searchactions.builders.CustomizableSearchActionBuilder
+import de.mm20.launcher2.ui.component.preferences.preferenceContentWidth
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.SearchActionIcon
 import de.mm20.launcher2.ui.component.dragndrop.DraggableItem
@@ -152,7 +153,7 @@ fun SearchActionsSettingsScreen() {
             bidirectionalDrag = false,
             contentPadding = it,
             modifier = Modifier
-                .fillMaxSize()
+                .preferenceContentWidth()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {

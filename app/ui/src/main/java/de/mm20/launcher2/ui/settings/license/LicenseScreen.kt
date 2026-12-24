@@ -23,6 +23,7 @@ import androidx.navigation3.runtime.NavKey
 import de.mm20.launcher2.licenses.AppLicense
 import de.mm20.launcher2.licenses.OpenSourceLibrary
 import de.mm20.launcher2.licenses.OpenSourceLicenses
+import de.mm20.launcher2.ui.component.preferences.preferenceContentWidth
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.preferences.PreferenceCategory
 import de.mm20.launcher2.ui.locals.LocalBackStack
@@ -88,6 +89,7 @@ fun LicenseScreen(libraryName: String?) {
     ) {
         LazyColumn(
             modifier = Modifier
+                .preferenceContentWidth()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(it)
         ) {

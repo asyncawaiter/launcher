@@ -136,6 +136,118 @@ def _parse_time_only(s):
     return dt.time(hour, minute)
 
 
+def parse_end(spec, due_ms, tz_name=None):
+    """The end of a duration. A bare time means the first such time after the start."""
+    t = _parse_time_only(spec)
+    if t is None:
+        return parse_due(spec, tz_name)
+    tz = ZoneInfo(tz_name) if tz_name else dt.datetime.now().astimezone().tzinfo
+    start = dt.datetime.fromtimestamp(due_ms / 1000, tz=tz)
+    end = dt.datetime.combine(start.date(), t, tzinfo=tz)
+    if end <= start:
+        end = dt.datetime.combine(start.date() + dt.timedelta(days=1), t, tzinfo=tz)
+    return int(end.timestamp() * 1000)
+
+
+def at_nine(ms):
+    """All-day jots are stored at 9:00 on their day, which is when they remind."""
+    day = dt.datetime.fromtimestamp(ms / 1000).date()
+    return int(dt.datetime.combine(day, dt.time(9, 0)).timestamp() * 1000)
+
+
+def parse_lead(spec):
+    """Minutes before the due time: '0', '5m', '1h', '1d'."""
+    s = spec.strip().lower()
+    if s in ("0", "on-time"):
+        return 0
+    m = re.fullmatch(r"(\d+)\s*([mhd])", s)
+    if not m:
+        sys.exit(f"Invalid --remind '{spec}'. Examples: 0, 5m, 30m, 1h, 1d")
+    return int(m.group(1)) * {"m": 1, "h": 60, "d": 1440}[m.group(2)]
+
+
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def parse_repeat(spec):
+    s = spec.strip().lower()
+    unit, interval, days = None, 1, []
+    m = re.fullmatch(r"every\s+(\d+)\s+(day|week|month|year)s?", s)
+    named = {"daily": "Day", "weekly": "Week", "monthly": "Month", "yearly": "Year"}
+    if s in named:
+        unit = named[s]
+    elif s == "weekdays":
+        unit, days = "Week", [1, 2, 3, 4, 5]
+    elif m and 1 <= int(m.group(1)) <= 999:
+        unit, interval = m.group(2).capitalize(), int(m.group(1))
+    else:
+        names = [part.strip()[:3] for part in s.split(",")]
+        if all(name in WEEKDAYS for name in names):
+            unit, days = "Week", sorted({WEEKDAYS.index(name) + 1 for name in names})
+    if unit is None:
+        sys.exit(
+            f"Invalid --repeat '{spec}'. Use daily, weekly, monthly, yearly, weekdays, 'every 2 weeks' or 'mon,wed'."
+        )
+    return {"unit": unit, "interval": interval, "weekdays": days}
+
+
+def fmt_repeat(rule):
+    every, unit = rule.get("interval", 1), rule.get("unit", "Day").lower()
+    label = f"every {unit}" if every == 1 else f"every {every} {unit}s"
+    days = [WEEKDAYS[d - 1].capitalize() for d in rule.get("weekdays") or []]
+    return f"{label} on {', '.join(days)}" if days else label
+
+
+def add_detail_args(parser):
+    parser.add_argument("--note", help="Longer text kept with the jot")
+    parser.add_argument("--check", action="append", metavar="ITEM", help="Checklist item (repeat for more)")
+    parser.add_argument("--end", help="End of a duration (e.g. '15:30', '2026-12-26 18:00')")
+    parser.add_argument("--all-day", action="store_true", help="No clock time; reminds at 9:00 on the day")
+    parser.add_argument("--remind", help="How early to remind: 0, 5m, 30m, 1h, 1d")
+    parser.add_argument("--repeat", help="daily, weekly, monthly, yearly, weekdays, 'every 2 weeks', 'mon,wed'")
+
+
+def add_details(args, body, current):
+    """Turns the shared detail options into request fields. `current` is the jot being edited."""
+    if args.note is not None:
+        body["note"] = args.note
+    if args.check:
+        body["checklist"] = (current.get("checklist") or []) + [{"text": t} for t in args.check]
+
+    due = None if body.get("clearDue") else body.get("dueAt", current.get("dueAt"))
+    if due is None and (args.end or args.all_day or args.remind or args.repeat):
+        sys.exit("--end, --all-day, --remind and --repeat need a due time (--due or --in).")
+    if args.all_day:
+        if args.tz:
+            sys.exit("--all-day has no clock time, so it cannot be combined with --tz.")
+        due = body["dueAt"] = at_nine(due)
+        body.update(allDay=True, endAt=None, sourceCity=None, sourceZoneId=None)
+    if args.end:
+        end = parse_end(args.end, due, args.tz)
+        if args.all_day or (current.get("allDay") and "dueAt" not in body):
+            end = at_nine(end)
+            if end == due:
+                end = None
+        if end is not None and end <= due:
+            sys.exit("--end has to be after the start.")
+        body["endAt"] = end
+    if args.remind:
+        body["remindBeforeMinutes"] = parse_lead(args.remind)
+    if args.repeat:
+        body["repeat"] = parse_repeat(args.repeat)
+
+
+def warn_if_dropped(body, jot):
+    """A worker from before notes and checklists accepts them without storing them."""
+    sent = {"note", "checklist", "endAt", "allDay", "remindBeforeMinutes", "repeat"} & body.keys()
+    if sent and "checklist" not in jot:
+        print("Warning: this server does not store notes, checklists or repeats yet.", file=sys.stderr)
+
+
+def get_jot(jid):
+    return api("GET", f"/v1/jots/{urllib.parse.quote(jid, safe='')}")["jot"]
+
+
 def resolve_id(prefix):
     prefix = prefix.strip()
     if len(prefix) >= 32:
@@ -149,11 +261,11 @@ def resolve_id(prefix):
     sys.exit(f"Ambiguous id prefix '{prefix}' matched {len(matches)} jots: {', '.join(m[:10] for m in matches)}")
 
 
-def fmt_due(ms, source_city=None):
+def fmt_due(ms, source_city=None, all_day=False):
     if ms is None:
         return ""
     local_dt = dt.datetime.fromtimestamp(ms / 1000, tz=dt.datetime.now().astimezone().tzinfo)
-    label = local_dt.strftime("%b %d %H:%M")
+    label = local_dt.strftime("%b %d" if all_day else "%b %d %H:%M")
     if source_city:
         label += f" ({source_city})"
     return label
@@ -177,9 +289,29 @@ def print_jots(jots, as_json=False):
             flags.append("ARCH")
         if j.get("dueAt"):
             tier = j.get("alertTier", "Nudge").upper()
-            flags.append(f"{tier}:{fmt_due(j['dueAt'], j.get('sourceCity'))}")
+            all_day = bool(j.get("allDay"))
+            when = fmt_due(j["dueAt"], j.get("sourceCity"), all_day)
+            if j.get("endAt"):
+                when += f" to {fmt_due(j['endAt'], all_day=all_day)}"
+            flags.append(f"{tier}:{when}")
+        if j.get("repeat"):
+            flags.append(fmt_repeat(j["repeat"]))
+        if j.get("note"):
+            flags.append("NOTE")
+        if j.get("checklist"):
+            flags.append(f"{sum(1 for i in j['checklist'] if i.get('done'))}/{len(j['checklist'])}")
         tag = f" [{' | '.join(flags)}]" if flags else ""
         print(f"{short}  {j['text']}{tag}")
+
+
+def print_details(jot):
+    print_jots([jot])
+    if jot.get("note"):
+        print(f"\n{jot['note']}")
+    if jot.get("checklist"):
+        print()
+        for n, item in enumerate(jot["checklist"], 1):
+            print(f"{n:>3}. [{'x' if item.get('done') else ' '}] {item['text']}")
 
 
 def main():
@@ -202,6 +334,7 @@ def main():
     p_add.add_argument("--nudge", action="store_true", help="Use Nudge notification tier")
     p_add.add_argument("--pin", action="store_true", help="Pin to top")
     p_add.add_argument("--bucket", choices=["Now", "Today", "Morning"], default="Now")
+    add_detail_args(p_add)
     p_add.add_argument("--json", action="store_true")
 
     p_edit = sub.add_parser("edit", help="Update an existing jot")
@@ -217,7 +350,22 @@ def main():
     p_edit.add_argument("--pin", action="store_true")
     p_edit.add_argument("--unpin", action="store_true")
     p_edit.add_argument("--bucket", choices=["Now", "Today", "Morning"])
+    add_detail_args(p_edit)
+    p_edit.add_argument("--clear-note", action="store_true")
+    p_edit.add_argument("--clear-checklist", action="store_true")
+    p_edit.add_argument("--clear-end", action="store_true", help="Turn a duration back into one time")
+    p_edit.add_argument("--no-repeat", action="store_true")
     p_edit.add_argument("--json", action="store_true")
+
+    p_show = sub.add_parser("show", help="Show a jot with its note and checklist")
+    p_show.add_argument("id", help="Jot ID or unique prefix")
+    p_show.add_argument("--json", action="store_true")
+
+    for name, help_text in [("check", "Tick checklist items"), ("uncheck", "Untick checklist items")]:
+        sp = sub.add_parser(name, help=help_text)
+        sp.add_argument("id", help="Jot ID or unique prefix")
+        sp.add_argument("items", type=int, nargs="+", help="Item numbers as printed by 'show'")
+        sp.add_argument("--json", action="store_true")
 
     for name, help_text in [
         ("done", "Mark a jot completed"),
@@ -268,7 +416,9 @@ def main():
                 body["sourceZoneId"] = args.tz
             if args.city:
                 body["sourceCity"] = args.city
+        add_details(args, body, {})
         res = api("POST", "/v1/jots", body)
+        warn_if_dropped(body, res["jot"])
         if args.json:
             print(json.dumps(res, indent=2))
         else:
@@ -301,12 +451,50 @@ def main():
             body["pinned"] = False
         if args.bucket:
             body["bucket"] = args.bucket
+        clears = {}
+        if args.clear_note:
+            clears["note"] = None
+        if args.clear_checklist:
+            clears["checklist"] = []
+        if args.clear_end:
+            clears["endAt"] = None
+        if args.no_repeat:
+            clears["repeat"] = None
+        body.update(clears)
+        # These build on what the jot already has.
+        if args.check or args.end or args.all_day or args.remind or args.repeat:
+            clears = {**get_jot(jid), **clears}
+        add_details(args, body, clears)
         res = api("PATCH", f"/v1/jots/{urllib.parse.quote(jid, safe='')}", body)
+        warn_if_dropped(body, res["jot"])
         if args.json:
             print(json.dumps(res, indent=2))
         else:
             j = res["jot"]
             print(f"Updated {j['id'][:8]}: {j['text']}")
+        return
+
+    if args.cmd == "show":
+        jot = get_jot(resolve_id(args.id))
+        if args.json:
+            print(json.dumps(jot, indent=2))
+        else:
+            print_details(jot)
+        return
+
+    if args.cmd in ("check", "uncheck"):
+        jid = resolve_id(args.id)
+        items = get_jot(jid).get("checklist") or []
+        for n in args.items:
+            if not 1 <= n <= len(items):
+                sys.exit(f"There is no item {n}; this checklist has {len(items)}.")
+            items[n - 1]["done"] = args.cmd == "check"
+        body = {"checklist": items, "origin": os.environ.get("JOTS_ORIGIN", "openbot")}
+        res = api("PATCH", f"/v1/jots/{urllib.parse.quote(jid, safe='')}", body)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print_details(res["jot"])
         return
 
     if args.cmd in ("done", "undo", "archive", "unarchive", "pin", "unpin"):

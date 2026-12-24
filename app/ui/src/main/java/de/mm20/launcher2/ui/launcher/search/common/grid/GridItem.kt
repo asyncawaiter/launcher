@@ -402,14 +402,15 @@ private fun Modifier.placeOverlay(
     animationProgress: Float,
 ): Modifier {
     return layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
+        val maxCardWidth = minOf(constraints.maxWidth, 560.dp.roundToPx())
+        val placeable = measurable.measure(constraints.copy(maxWidth = maxCardWidth))
         layout(constraints.maxWidth, constraints.maxHeight) {
             placeable.place(
                 (
                         lerp(
                             origin.center.x,
                             constraints.maxWidth / 2,
-                            ((placeable.width.toFloat() - origin.width) / (constraints.maxWidth.toFloat() - origin.width))
+                            ((placeable.width.toFloat() - origin.width) / (maxCardWidth.toFloat() - origin.width))
                         ) - placeable.width / 2),
                 lerp(
                     origin.top,

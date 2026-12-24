@@ -5,9 +5,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.Month
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 
@@ -29,8 +29,6 @@ object JotTimeParser {
     private val weekdayFmt = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
     private val monthDayFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
     private val monthDayYearFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
-    private val weekdayMonthDayFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
-    private val weekdayMonthDayYearFmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
 
     private val relativeRegex = Regex(
         """(?i)(?:\b(?:in|after)\s+|\+)(\d{1,3})\s*(?:(h|hr|hrs|hour|hours)\s*(?:(\d{1,2})\s*(?:m|min|mins|minute|minutes))?|(m|min|mins|minute|minutes))\b"""
@@ -364,35 +362,6 @@ object JotTimeParser {
         return target.toInstant().toEpochMilli()
     }
 
-    fun customDateTimeMillis(
-        date: LocalDate,
-        hour24: Int,
-        minute: Int,
-        nowMillis: Long = System.currentTimeMillis(),
-        zone: ZoneId = ZoneId.systemDefault(),
-    ): Long {
-        val nowZdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
-        val today = nowZdt.toLocalDate()
-        val safeDate = if (date.isBefore(today)) today else date
-        var target = safeDate.atTime(hour24.coerceIn(0, 23), minute.coerceIn(0, 59)).atZone(zone)
-        if (safeDate == today && !target.isAfter(nowZdt)) {
-            target = target.plusDays(1)
-        }
-        return target.toInstant().toEpochMilli()
-    }
-
-    fun customTimeMillis(
-        hour24: Int,
-        minute: Int,
-        tomorrow: Boolean,
-        nowMillis: Long = System.currentTimeMillis(),
-        zone: ZoneId = ZoneId.systemDefault(),
-    ): Long {
-        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-        val baseDate = if (tomorrow) today.plusDays(1) else today
-        return customDateTimeMillis(baseDate, hour24, minute, nowMillis, zone)
-    }
-
     /**
      * True when [dueAt] lies strictly past the 1-week rolling home-screen window (today through
      * today + 7 calendar days inclusive). Untimed tasks (`dueAt == null`) always return false.
@@ -411,26 +380,18 @@ object JotTimeParser {
         return dueAt >= cutoffMillis
     }
 
-    /** Converts a local calendar date to Material3 DatePicker's UTC midnight epoch millis. */
-    fun localDateToUtcPickerMillis(date: LocalDate): Long =
-        date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-
-    /** Converts Material3 DatePicker's UTC midnight epoch millis back to a [LocalDate]. */
-    fun utcPickerMillisToLocalDate(utcMillis: Long): LocalDate =
-        Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
-
-    /** Human-readable full date label for the date+time picker banner (zero truncation). */
-    fun formatPickerDateLabel(
-        date: LocalDate,
+    /** `Today`, `Tmrw`, `Yest`, `Thu`, `Dec 24` or `Dec 24, 2028`. */
+    fun formatDay(
+        targetMillis: Long,
         nowMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): String {
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-        return when {
-            date == today -> "Today · ${date.format(weekdayMonthDayFmt)}"
-            date == today.plusDays(1) -> "Tomorrow · ${date.format(weekdayMonthDayFmt)}"
-            date.year == today.year -> date.format(weekdayMonthDayFmt)
-            else -> date.format(weekdayMonthDayYearFmt)
+        val date = Instant.ofEpochMilli(targetMillis).atZone(zone).toLocalDate()
+        return if (date.year != today.year && abs(ChronoUnit.DAYS.between(today, date)) > 6) {
+            date.format(monthDayYearFmt)
+        } else {
+            formatTimelineParts(targetMillis, nowMillis, zone).first
         }
     }
 

@@ -53,6 +53,8 @@ import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.jot.JotArchive
 import de.mm20.launcher2.ui.launcher.jot.JotBoardRepository
 import de.mm20.launcher2.ui.launcher.jot.JotTask
+import de.mm20.launcher2.ui.launcher.jot.detailLines
+import de.mm20.launcher2.ui.launcher.jot.isOverdue
 import de.mm20.launcher2.ui.launcher.search.alerts.AlertFeed
 import de.mm20.launcher2.ui.launcher.search.alerts.AlertHistoryRepository
 import de.mm20.launcher2.ui.launcher.search.alerts.AlertHistoryStore
@@ -894,6 +896,9 @@ class SearchVM : ViewModel(), KoinComponent {
                     kind = ResultKind.Jot,
                     label = hit.task.text,
                     timestamp = hit.task.dueAt ?: hit.task.createdAt,
+                    // One word may be in the title and the next in the note.
+                    matchedByProvider = hit.task.detailLines.isNotEmpty() &&
+                        HiddenText.mentions(query, (hit.task.detailLines + hit.task.text).joinToString("\n")),
                 )
 
                 is SearchHit.Alert -> RankCandidate(
@@ -1363,12 +1368,10 @@ class SearchVM : ViewModel(), KoinComponent {
         JotBoardRepository.togglePin(context, task.id)
     }
 
-    fun updateJot(task: JotTask) {
-        JotBoardRepository.updateTask(context, task)
-    }
+    fun saveJot(base: JotTask, edited: JotTask): JotTask? = JotBoardRepository.saveEdit(context, base, edited)
 
     fun deleteJot(task: JotTask) {
-        JotBoardRepository.deleteTask(context, task.id)
+        JotBoardRepository.deleteTask(context, task.id) ?: JotBoardRepository.deleteArchivedTask(context, task.id)
     }
 
     // endregion
@@ -1431,8 +1434,6 @@ class SearchVM : ViewModel(), KoinComponent {
         clear()
         if (items != null) addAll(items)
     }
-
-    private fun JotTask.isOverdue(now: Long): Boolean = dueAt?.let { it <= now } == true
 
     /** Pinned first, then by when they are due, then newest. Completed jots go last. */
     private fun List<JotTask>.browseOrder(includeCompleted: Boolean): List<JotTask> {

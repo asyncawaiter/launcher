@@ -1,6 +1,7 @@
 package de.mm20.launcher2.ui.launcher.jot
 
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -185,15 +186,15 @@ private fun MutableList<JotRow>.addSection(
 
 /** A time the user picked that is not yet committed to a task. */
 internal sealed interface JotDraftTime {
-    fun resolve(nowMillis: Long): Long
+    fun resolve(nowMillis: Long): JotSchedule
 
     /** Counted from the moment the jot is saved, not from when the chip was tapped. */
     data class In(val minutes: Int) : JotDraftTime {
-        override fun resolve(nowMillis: Long): Long = nowMillis + minutes * 60_000L
+        override fun resolve(nowMillis: Long) = JotSchedule(nowMillis + minutes * 60_000L)
     }
 
-    data class At(val millis: Long) : JotDraftTime {
-        override fun resolve(nowMillis: Long): Long = millis
+    data class At(val schedule: JotSchedule) : JotDraftTime {
+        override fun resolve(nowMillis: Long) = schedule
     }
 }
 
@@ -213,10 +214,11 @@ internal enum class JotQuickTime(val label: String, val bucket: JotBucket) {
 }
 
 @Immutable
-internal data class JotTimePickRequest(
+internal data class JotScheduleRequest(
     val taskId: String,
-    val initialMillis: Long,
+    val schedule: JotSchedule?,
     val alarm: Boolean,
+    val promptText: String,
 )
 
 @Immutable
@@ -239,7 +241,7 @@ internal class JotBoardController(
     private val haptics: HapticFeedback,
     private val snackbar: SnackbarHostState,
 ) {
-    var editingTask by mutableStateOf<JotTask?>(null)
+    var editDraft by mutableStateOf<JotEditDraft?>(null)
         private set
 
     /** True when the currently edited jot originated from the left-hand Timeline pane. */
@@ -264,7 +266,7 @@ internal class JotBoardController(
     var archiveInitialTab by mutableStateOf<JotVaultTab?>(null)
         private set
 
-    var timePickRequest by mutableStateOf<JotTimePickRequest?>(null)
+    var scheduleRequest by mutableStateOf<JotScheduleRequest?>(null)
         private set
 
     var worldTimePickRequest by mutableStateOf<JotWorldTimePickRequest?>(null)
@@ -324,10 +326,8 @@ internal class JotBoardController(
     fun add(
         text: String,
         bucket: JotBucket,
-        dueAt: Long?,
+        schedule: JotSchedule?,
         tier: JotAlertTier,
-        sourceCity: String? = null,
-        sourceZoneId: String? = null,
     ) {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         expandedTaskId = null
@@ -336,10 +336,8 @@ internal class JotBoardController(
             context = context,
             text = text,
             bucket = bucket,
-            dueAt = dueAt,
             alertTier = tier,
-            sourceCity = sourceCity,
-            sourceZoneId = sourceZoneId,
+            schedule = schedule,
         )
         if (task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(task.dueAt)) {
             notifyHiddenBeyondWeek(task)
@@ -364,9 +362,19 @@ internal class JotBoardController(
             // flushPendingCompletions() may already have committed it.
             if (task.id !in completingIds) return@launch
             completingIds = completingIds - task.id
-            if (JotBoardRepository.markCompleted(context, task.id) != null) {
+            val before = JotBoardRepository.getTask(context, task.id) ?: return@launch
+            val after = JotBoardRepository.markCompleted(context, task.id) ?: return@launch
+            val next = after.schedule?.takeIf { !after.isCompleted }
+            if (next == null) {
                 showUndo("Done · ${task.text.oneLine()}") {
                     JotBoardRepository.toggleComplete(context, task.id)
+                }
+            } else {
+                val label = JotScheduleLabels.whenLabel(
+                    next, System.currentTimeMillis(), DateFormat.is24HourFormat(context),
+                )
+                showUndo("Done · ${task.text.oneLine()} · Next $label") {
+                    JotBoardRepository.undoOccurrence(context, before)
                 }
             }
         }
@@ -387,7 +395,7 @@ internal class JotBoardController(
 
     fun archive(task: JotTask) {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        if (editingTask?.id == task.id) editingTask = null
+        if (editDraft?.id == task.id) editDraft = null
         if (expandedTaskId == task.id) expandedTaskId = null
         if (swipedTaskId == task.id) swipedTaskId = null
         val archived = JotBoardRepository.archiveTask(context, task.id) ?: return
@@ -415,10 +423,11 @@ internal class JotBoardController(
 
     fun delete(task: JotTask) {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        if (editingTask?.id == task.id) editingTask = null
+        if (editDraft?.id == task.id) editDraft = null
         if (expandedTaskId == task.id) expandedTaskId = null
         if (swipedTaskId == task.id) swipedTaskId = null
-        val removed = JotBoardRepository.deleteTask(context, task.id) ?: return
+        // The editor also opens jots from the archive.
+        val removed = JotBoardRepository.deleteTask(context, task.id) ?: return deleteArchived(task)
         showUndo("Deleted · ${removed.text.oneLine()}") {
             JotBoardRepository.restoreTask(context, removed)
         }
@@ -435,25 +444,28 @@ internal class JotBoardController(
         expandedTaskId = null
         swipedTaskId = null
         editingFromTimed = fromTimed
-        editingTask = task
+        editDraft = JotEditDraft(task)
     }
 
     fun dismissEdit() {
-        editingTask = null
+        editDraft = null
     }
 
-    fun save(task: JotTask) {
-        JotBoardRepository.updateTask(context, task)
-        editingTask = null
-        if (task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(task.dueAt)) {
-            notifyHiddenBeyondWeek(task)
-        } else if (task.hasActiveTrigger) {
-            revealIfBuriedOnTimeline(task)
+    /** Writes what the editor changed. It stays open: this also runs when it is merely left. */
+    fun commitEdit(base: JotTask, edited: JotTask): JotTask? {
+        val saved = JotBoardRepository.saveEdit(context, base, edited) ?: return null
+        if (saved.hasActiveTrigger && saved.schedule != base.schedule) {
+            if (JotTimeParser.isBeyondHomeRollingWindow(saved.dueAt)) {
+                notifyHiddenBeyondWeek(saved)
+            } else {
+                revealIfBuriedOnTimeline(saved)
+            }
         }
+        return saved
     }
 
     fun previewAlarm(task: JotTask) {
-        editingTask = null
+        editDraft = null
         JotAlarmScheduler.launchAlarmNowForTest(context, task)
     }
 
@@ -463,14 +475,19 @@ internal class JotBoardController(
         expandedTaskId = if (expandedTaskId == task.id) null else task.id
     }
 
-    /** One-tap schedule from a row's strip. */
+    /**
+     * One-tap schedule from a row's strip. "15 min" on a repeating jot means this once: it rings
+     * then, and the series stays where it is.
+     */
     fun schedule(task: JotTask, preset: JotQuickTime, alarm: Boolean) {
-        applySchedule(
-            task = task,
-            dueAt = preset.draftTime().resolve(System.currentTimeMillis()),
-            alarm = alarm,
-            bucket = null,
-        )
+        val at = preset.draftTime().resolve(System.currentTimeMillis())
+        if (task.repeat == null) {
+            val moved = task.movedTo(at.dueAt)
+                .copy(remindBeforeMinutes = 0, sourceCity = null, sourceZoneId = null)
+            applySchedule(task, moved, alarm)
+        } else {
+            applySchedule(task, task.copy(snoozedUntil = at.dueAt), alarm)
+        }
     }
 
     /** Switches an already scheduled task between nudge and full-screen alarm. */
@@ -486,34 +503,23 @@ internal class JotBoardController(
     fun clearSchedule(task: JotTask) {
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         expandedTaskId = null
-        JotBoardRepository.updateTask(
-            context,
-            task.copy(
-                dueAt = null,
-                alertTier = JotAlertTier.Passive,
-                sourceCity = null,
-                sourceZoneId = null,
-            ),
-        )
+        JotBoardRepository.updateTask(context, task.withoutSchedule())
     }
 
-    fun requestTimePick(task: JotTask, alarm: Boolean) {
-        timePickRequest = JotTimePickRequest(
-            taskId = task.id,
-            initialMillis = task.dueAt ?: (System.currentTimeMillis() + 30 * 60_000L),
-            alarm = alarm,
-        )
+    fun requestSchedule(task: JotTask, alarm: Boolean) {
+        scheduleRequest = JotScheduleRequest(task.id, task.schedule, alarm, task.text)
     }
 
-    fun dismissTimePick() {
-        timePickRequest = null
+    fun dismissSchedule() {
+        scheduleRequest = null
     }
 
-    fun confirmTimePick(millis: Long) {
-        val request = timePickRequest ?: return
-        timePickRequest = null
+    /** @param schedule null clears it. */
+    fun confirmSchedule(schedule: JotSchedule?, alarm: Boolean) {
+        val request = scheduleRequest ?: return
+        scheduleRequest = null
         val task = JotBoardRepository.getTask(context, request.taskId) ?: return
-        applySchedule(task, dueAt = millis, alarm = request.alarm, bucket = null)
+        if (schedule == null) clearSchedule(task) else applySchedule(task, task.withSchedule(schedule), alarm)
     }
 
     fun requestWorldTimePick(task: JotTask, alarm: Boolean) {
@@ -536,11 +542,11 @@ internal class JotBoardController(
         val task = JotBoardRepository.getTask(context, request.taskId) ?: return
         applySchedule(
             task = task,
-            dueAt = result.epochMs,
+            scheduled = task.movedTo(result.epochMs).copy(
+                sourceCity = result.cityName,
+                sourceZoneId = result.zoneId,
+            ),
             alarm = request.alarm || task.alertTier != JotAlertTier.Nudge,
-            bucket = null,
-            sourceCity = result.cityName,
-            sourceZoneId = result.zoneId,
         )
     }
 
@@ -554,25 +560,13 @@ internal class JotBoardController(
         JotBoardRepository.clearCompleted(context)
     }
 
-    private fun applySchedule(
-        task: JotTask,
-        dueAt: Long,
-        alarm: Boolean,
-        bucket: JotBucket?,
-        sourceCity: String? = null,
-        sourceZoneId: String? = null,
-    ) {
+    private fun applySchedule(task: JotTask, scheduled: JotTask, alarm: Boolean) {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         expandedTaskId = null
-        val updated = task.copy(
-            dueAt = dueAt,
-            alertTier = if (alarm) JotAlertTier.Alarm else JotAlertTier.Nudge,
-            bucket = bucket ?: task.bucket,
-            sourceCity = sourceCity,
-            sourceZoneId = sourceZoneId,
-        )
+        val updated = scheduled.copy(alertTier = if (alarm) JotAlertTier.Alarm else JotAlertTier.Nudge)
         JotBoardRepository.updateTask(context, updated)
-        if (updated.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(updated.dueAt)) {
+        val moved = updated.dueAt != task.dueAt
+        if (moved && updated.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(updated.dueAt)) {
             notifyHiddenBeyondWeek(updated)
         } else {
             revealIfBuriedOnTimeline(updated)

@@ -22,6 +22,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -36,7 +38,44 @@ internal data class JotSyncMergeResult(
     val tombstonesChanged: Boolean,
     val alarmsToSync: List<JotTask>,
     val alarmsToCancel: List<String>,
+    /** A repeating jot was finished on another device and moved on here; that has to be uploaded. */
+    val advancedRepeats: Boolean = false,
 )
+
+/**
+ * A record from a server that has not been migrated yet knows nothing of notes, checklists and
+ * rich schedules. Missing is not the same as cleared, so those are kept from the [local] jot.
+ */
+internal fun JotTask.withDetailsFrom(local: JotTask): JotTask {
+    val due = dueAt
+    val timed = when {
+        due == null -> this
+        due == local.dueAt -> withSchedule(local.schedule?.copy(sourceCity = sourceCity, sourceZoneId = sourceZoneId))
+            .copy(snoozedUntil = local.snoozedUntil)
+        else -> withSchedule(
+            local.movedTo(due).schedule?.copy(sourceCity = sourceCity, sourceZoneId = sourceZoneId)
+        )
+    }
+    return timed.copy(note = local.note, checklist = local.checklist)
+}
+
+/**
+ * Splits decoded `/v1/sync` changes into jots and the ids of those sent without the rich fields.
+ *
+ * @param detailsUploaded false until this phone's notes have reached the server. Up to then a
+ * record without any says only that the server never had them, even if it can store them by now.
+ */
+internal fun decodeSyncChanges(
+    json: Json,
+    changes: List<JsonObject>,
+    detailsUploaded: Boolean = true,
+): Pair<List<JotTask>, Set<String>> {
+    val tasks = changes.map { json.decodeFromJsonElement<JotTask>(it) }
+    val legacy = tasks.filterIndexed { index, task ->
+        "checklist" !in changes[index] || (!detailsUploaded && !task.hasDetails)
+    }.mapTo(HashSet()) { it.id }
+    return tasks to legacy
+}
 
 /**
  * Pure last-write-wins (LWW) merger between local JotBoard + JotArchive + delete tombstones and
@@ -49,6 +88,7 @@ internal fun mergeJotSyncState(
     remote: List<JotTask>,
     nowMillis: Long,
     tombstoneRetentionMs: Long = 90L * 24L * 3600_000L,
+    legacyIds: Set<String> = emptySet(),
 ): JotSyncMergeResult {
     val boardMap = LinkedHashMap<String, JotTask>(localBoard.size)
     localBoard.forEach { boardMap[it.id] = it }
@@ -63,13 +103,16 @@ internal fun mergeJotSyncState(
     var tombstonesChanged = false
     val alarmsToSync = ArrayList<JotTask>()
     val alarmsToCancel = ArrayList<String>()
+    var advancedRepeats = false
 
-    for (raw in remote) {
-        val id = raw.id
+    for (record in remote) {
+        val id = record.id
         if (id.isBlank()) continue
         val localB = boardMap[id]
         val localA = archiveMap[id]
         val localT = tombMap[id]
+        val local = localB ?: localA
+        val raw = if (id in legacyIds && local != null) record.withDetailsFrom(local) else record
         val localUpdated = maxOf(
             localB?.updatedAt ?: Long.MIN_VALUE,
             localA?.updatedAt ?: Long.MIN_VALUE,
@@ -100,16 +143,18 @@ internal fun mergeJotSyncState(
             }
             alarmsToCancel += id
         } else {
-            val normalized = if (raw.dueAt == null) {
-                raw.copy(
-                    alertTier = JotAlertTier.Passive,
-                    sourceCity = null,
-                    sourceZoneId = null,
-                    deletedAt = null,
-                    archivedAt = null,
-                )
-            } else {
-                raw.copy(deletedAt = null, archivedAt = null)
+            var normalized = raw.copy(deletedAt = null, archivedAt = null).normalizedSchedule()
+            // Other clients only tick a repeating jot off. Working out what comes next is done here.
+            if (normalized.isCompleted && normalized.repeat != null) {
+                val (next, done) = JotScheduleMath.complete(normalized, nowMillis)
+                if (done != null) {
+                    normalized = next
+                    boardMap[done.id] = done
+                    if (tombMap.remove(done.id) != null) tombstonesChanged = true
+                    advancedRepeats = true
+                    // The alert of the occurrence that is done, if it is still showing.
+                    alarmsToCancel += id
+                }
             }
             if (archiveMap.remove(id) != null) archiveChanged = true
             if (tombMap.remove(id) != null) tombstonesChanged = true
@@ -141,6 +186,7 @@ internal fun mergeJotSyncState(
         tombstonesChanged = tombstonesChanged,
         alarmsToSync = alarmsToSync,
         alarmsToCancel = alarmsToCancel,
+        advancedRepeats = advancedRepeats,
     )
 }
 
@@ -155,7 +201,9 @@ private data class SyncRequestPayload(
 private data class SyncResponsePayload(
     val serverTime: Long = 0L,
     val applied: Int = 0,
-    val changes: List<JotTask> = emptyList(),
+    /** 2 once the server stores notes, checklists and rich schedules. */
+    val schema: Int = 1,
+    val changes: List<JsonObject> = emptyList(),
 )
 
 @Serializable
@@ -175,6 +223,8 @@ object JotSyncEngine {
     private const val TAG = "JotSyncEngine"
     private const val PREFS_NAME = "jots_sync_prefs"
     private const val KEY_LAST_SYNC_AT = "last_sync_at"
+    private const val KEY_DETAILS_UPLOADED = "details_uploaded"
+    private const val RICH_SCHEMA = 2
     private const val KEY_FCM_TOKEN = "fcm_token"
     private const val KEY_FCM_TOKEN_UPLOADED = "fcm_token_uploaded"
     private const val PERIODIC_WORK_NAME = "jots_periodic_sync_v1"
@@ -183,6 +233,7 @@ object JotSyncEngine {
 
     private val json = Json {
         ignoreUnknownKeys = true
+        coerceInputValues = true
         encodeDefaults = true
         explicitNulls = true
     }
@@ -287,9 +338,15 @@ object JotSyncEngine {
                         ?: return@runCatching false
                     val resp = json.decodeFromString<SyncResponsePayload>(respText)
 
-                    val applied = JotBoardRepository.applyRemoteSync(appCtx, resp.changes)
+                    val detailsUploaded = prefs.getBoolean(KEY_DETAILS_UPLOADED, false)
+                    val (remote, legacyIds) = decodeSyncChanges(json, resp.changes, detailsUploaded)
+                    val applied = JotBoardRepository.applyRemoteSync(appCtx, remote, legacyIds)
                     if (applied && resp.serverTime > 0L) {
                         prefs.edit().putLong(KEY_LAST_SYNC_AT, resp.serverTime).apply()
+                    }
+                    if (applied && resp.schema >= RICH_SCHEMA && !detailsUploaded) {
+                        uploadDetails(appCtx, resp.serverTime)
+                        prefs.edit().putBoolean(KEY_DETAILS_UPLOADED, true).apply()
                     }
                     Log.d(TAG, "Sync($reason) ok: pushed=${localChanges.size}, pulled=${resp.changes.size}")
                     applied
@@ -298,6 +355,18 @@ object JotSyncEngine {
                 }.getOrDefault(false)
             }
         }
+    }
+
+    /**
+     * Notes and schedules made while the server could not store them were dropped by it, and are
+     * too old to be in any later delta. Sent once, as soon as the server can. Throws on failure,
+     * so that the next sync tries again.
+     */
+    private fun uploadDetails(appCtx: Context, since: Long) {
+        val detailed = JotBoardRepository.exportForSync(appCtx, 0L).orEmpty().filter { it.hasDetails }
+        if (detailed.isEmpty()) return
+        val payload = SyncRequestPayload(deviceId = resolveDeviceId(appCtx), since = since, changes = detailed)
+        checkNotNull(postJson("$baseUrl/v1/sync", json.encodeToString(payload))) { "Uploading details failed" }
     }
 
     private fun registerFcmTokenLocked(appCtx: Context, token: String) {

@@ -51,6 +51,7 @@ import de.mm20.launcher2.search.SavableSearchable
 import de.mm20.launcher2.search.Website
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.launcher.jot.JotAlarmScheduler
+import de.mm20.launcher2.ui.launcher.jot.JotEditDraft
 import de.mm20.launcher2.ui.launcher.jot.JotEditSheet
 import de.mm20.launcher2.ui.launcher.search.apps.AppResults
 import de.mm20.launcher2.ui.launcher.search.apps.CompactAppGrid
@@ -903,14 +904,11 @@ private fun SearchPanes(
 
     val editingJot by viewModel.editingJot
     JotEditSheet(
-        task = editingJot,
+        draft = remember(editingJot) { editingJot?.let(::JotEditDraft) },
         nowMillis = System.currentTimeMillis(),
         twentyFourHours = DateFormat.is24HourFormat(context),
         onDismiss = { viewModel.editingJot.value = null },
-        onSave = {
-            viewModel.updateJot(it)
-            viewModel.editingJot.value = null
-        },
+        onCommit = viewModel::saveJot,
         onDelete = {
             viewModel.deleteJot(it)
             viewModel.editingJot.value = null

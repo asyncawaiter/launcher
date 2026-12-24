@@ -61,7 +61,7 @@ import de.mm20.launcher2.ui.utils.isTwentyFourHours
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val UNFOLDED_MAX_WIDTH = 704.dp
+internal val UNFOLDED_MAX_WIDTH = 704.dp
 
 /**
  * The home screen's notes and reminders board (Direction C — Clock First, Refined).
@@ -78,7 +78,7 @@ private val UNFOLDED_MAX_WIDTH = 704.dp
  *
  * @param onScrollAtTopChanged reports whether the lists are at rest (not scrolled), which the
  * launcher needs to tell a swipe down on the board from a swipe down to search.
- * @param onCaptureFocusChanged reports whether the capture bar is being typed into, so the
+ * @param onCaptureFocusChanged reports whether the capture bar or the editor is being typed into, so the
  * host can get the dock out of the way of the keyboard.
  */
 @Composable
@@ -137,7 +137,7 @@ fun JotBoard(
     }
 
     // Back button dismisses inline opposite-page editor on Unfolded.
-    BackHandler(enabled = isUnfolded && controller.editingTask != null) {
+    BackHandler(enabled = isUnfolded && controller.editDraft != null) {
         controller.dismissEdit()
     }
 
@@ -202,6 +202,31 @@ fun JotBoard(
         }
     }
 
+    // Typing anywhere on the board, not just in the capture bar, moves the dock out of the way.
+    var captureFocused by remember { mutableStateOf(false) }
+    var editorFocused by remember { mutableStateOf(false) }
+    val currentOnCaptureFocusChanged by rememberUpdatedState(onCaptureFocusChanged)
+    LaunchedEffect(captureFocused || editorFocused) {
+        currentOnCaptureFocusChanged?.invoke(captureFocused || editorFocused)
+    }
+    DisposableEffect(Unit) {
+        onDispose { currentOnCaptureFocusChanged?.invoke(false) }
+    }
+
+    val editor: @Composable (JotEditDraft) -> Unit = { draft ->
+        JotEditInlinePane(
+            draft = draft,
+            nowMillis = nowMillis,
+            twentyFourHours = twentyFourHours,
+            onDismiss = controller::dismissEdit,
+            onCommit = controller::commitEdit,
+            onDelete = controller::delete,
+            onArchive = controller::archive,
+            onPreviewAlarm = controller::previewAlarm,
+            onFocusChanged = { editorFocused = it },
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -232,12 +257,12 @@ fun JotBoard(
         }
 
         if (isUnfolded) {
-            val editingTask = controller.editingTask
+            val draft = controller.editDraft
             val hasUntimed = model.untimedPinned.isNotEmpty() || model.morning.isNotEmpty() ||
                 model.today.isNotEmpty() || model.completed.isNotEmpty()
             val showLeftPane = model.timed.isNotEmpty() || holdEmptyTimedPage ||
-                (editingTask != null && !controller.editingFromTimed)
-            val showRightPane = hasUntimed || (editingTask != null && controller.editingFromTimed)
+                (draft != null && !controller.editingFromTimed)
+            val showRightPane = hasUntimed || (draft != null && controller.editingFromTimed)
             val useTwoPages = showLeftPane && showRightPane
 
             Column(
@@ -261,17 +286,8 @@ fun JotBoard(
                             modifier = Modifier.weight(1f),
                             contentAlignment = Alignment.BottomStart,
                         ) {
-                            if (editingTask != null && !controller.editingFromTimed) {
-                                JotEditInlinePane(
-                                    task = editingTask,
-                                    nowMillis = nowMillis,
-                                    twentyFourHours = twentyFourHours,
-                                    onDismiss = controller::dismissEdit,
-                                    onSave = controller::save,
-                                    onDelete = controller::delete,
-                                    onArchive = controller::archive,
-                                    onPreviewAlarm = controller::previewAlarm,
-                                )
+                            if (draft != null && !controller.editingFromTimed) {
+                                editor(draft)
                             } else if (model.timed.isNotEmpty()) {
                                 Column(
                                     modifier = Modifier
@@ -312,17 +328,8 @@ fun JotBoard(
                             modifier = Modifier.weight(1f),
                             contentAlignment = Alignment.BottomStart,
                         ) {
-                            if (editingTask != null && controller.editingFromTimed) {
-                                JotEditInlinePane(
-                                    task = editingTask,
-                                    nowMillis = nowMillis,
-                                    twentyFourHours = twentyFourHours,
-                                    onDismiss = controller::dismissEdit,
-                                    onSave = controller::save,
-                                    onDelete = controller::delete,
-                                    onArchive = controller::archive,
-                                    onPreviewAlarm = controller::previewAlarm,
-                                )
+                            if (draft != null && controller.editingFromTimed) {
+                                editor(draft)
                             } else {
                                 JotUntimedPane(
                                     model = model,
@@ -334,7 +341,7 @@ fun JotBoard(
                             }
                         }
                     }
-                } else if ((showLeftPane && model.timed.isNotEmpty()) || hasUntimed) {
+                } else if (draft != null || (showLeftPane && model.timed.isNotEmpty()) || hasUntimed) {
                     // Single-page centered on the exact same 704dp rail as the capture bar and dock
                     Box(
                         modifier = Modifier
@@ -342,7 +349,10 @@ fun JotBoard(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
-                        if (showLeftPane && model.timed.isNotEmpty()) {
+                        if (draft != null) {
+                            // Opened from the archive or Upcoming with nothing on the facing page.
+                            editor(draft)
+                        } else if (showLeftPane && model.timed.isNotEmpty()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -390,7 +400,7 @@ fun JotBoard(
                     nowMillis = nowMillis,
                     twentyFourHours = twentyFourHours,
                     onAdd = controller::add,
-                    onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
+                    onFocusChanged = { captureFocused = it },
                     inset = false,
                     trailingIdleAction = captureTrailingAction,
                 )
@@ -485,7 +495,7 @@ fun JotBoard(
                             nowMillis = nowMillis,
                             twentyFourHours = twentyFourHours,
                             onAdd = controller::add,
-                            onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
+                            onFocusChanged = { captureFocused = it },
                             inset = true,
                             trailingIdleAction = captureTrailingAction,
                             modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
@@ -497,7 +507,7 @@ fun JotBoard(
                         nowMillis = nowMillis,
                         twentyFourHours = twentyFourHours,
                         onAdd = controller::add,
-                        onFocusChanged = { onCaptureFocusChanged?.invoke(it) },
+                        onFocusChanged = { captureFocused = it },
                         inset = false,
                         trailingIdleAction = captureTrailingAction,
                     )
@@ -510,11 +520,11 @@ fun JotBoard(
     // the opposite page so the jot stays visible.
     if (!isUnfolded) {
         JotEditSheet(
-            task = controller.editingTask,
+            draft = controller.editDraft,
             nowMillis = nowMillis,
             twentyFourHours = twentyFourHours,
             onDismiss = controller::dismissEdit,
-            onSave = controller::save,
+            onCommit = controller::commitEdit,
             onDelete = controller::delete,
             onArchive = controller::archive,
             onPreviewAlarm = controller::previewAlarm,
@@ -530,6 +540,7 @@ fun JotBoard(
         twentyFourHours = twentyFourHours,
         onDismiss = controller::closeArchive,
         onEditUpcoming = controller::editFromVault,
+        onEditArchived = controller::editFromVault,
         onDeleteUpcoming = controller::delete,
         onUnarchive = controller::unarchive,
         onDelete = controller::deleteArchived,
@@ -565,12 +576,14 @@ fun JotBoard(
         }
     }
 
-    controller.timePickRequest?.let { request ->
-        JotTimePickerDialog(
-            initialMillis = request.initialMillis,
+    controller.scheduleRequest?.let { request ->
+        JotScheduleDialog(
+            initial = request.schedule,
+            initialAlarm = request.alarm,
+            promptText = request.promptText,
             twentyFourHours = twentyFourHours,
-            onDismiss = controller::dismissTimePick,
-            onConfirm = controller::confirmTimePick,
+            onDismiss = controller::dismissSchedule,
+            onConfirm = controller::confirmSchedule,
         )
     }
 }
@@ -586,7 +599,7 @@ private fun JotArchiveIconButton(
     val totalCount = upcomingCount + archivedCount
     Box(
         modifier = Modifier
-            .size(46.dp)
+            .size(38.dp)
             .clip(CircleShape)
             .clickable(
                 role = Role.Button,
@@ -603,13 +616,13 @@ private fun JotArchiveIconButton(
             painter = painterResource(R.drawable.sticky_note_2_24px),
             contentDescription = "Upcoming and archive",
             tint = if (totalCount > 0) JotColors.Ink.copy(alpha = 0.86f) else JotColors.InkFaint,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(19.dp),
         )
         if (totalCount > 0) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 10.dp, end = 10.dp)
+                    .padding(top = 7.dp, end = 7.dp)
                     .size(7.dp)
                     .clip(CircleShape)
                     .background(if (upcomingCount > 0) JotColors.Nudge else JotColors.Archive),

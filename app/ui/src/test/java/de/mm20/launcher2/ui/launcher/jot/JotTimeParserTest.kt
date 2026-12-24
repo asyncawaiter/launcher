@@ -6,7 +6,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -86,23 +85,6 @@ class JotTimeParserTest {
         assertEquals("Follow up", parsed.cleanText)
         assertEquals(expected, parsed.dueAt)
         assertEquals(JotAlertTier.Nudge, parsed.suggestedTier)
-    }
-
-    @Test
-    fun customDateTimeMillisSupportsArbitraryFutureDatesAndUtcRoundTrip() {
-        val targetDate = LocalDate.of(2027, 2, 14)
-        val utcMillis = JotTimeParser.localDateToUtcPickerMillis(targetDate)
-        assertEquals(targetDate, JotTimeParser.utcPickerMillisToLocalDate(utcMillis))
-
-        val result = JotTimeParser.customDateTimeMillis(
-            date = targetDate,
-            hour24 = 9,
-            minute = 15,
-            nowMillis = baseMillis,
-            zone = zone,
-        )
-        val expected = ZonedDateTime.of(2027, 2, 14, 9, 15, 0, 0, zone).toInstant().toEpochMilli()
-        assertEquals(expected, result)
     }
 
     @Test

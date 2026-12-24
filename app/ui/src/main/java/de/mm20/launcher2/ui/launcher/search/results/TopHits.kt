@@ -203,7 +203,6 @@ internal fun HitRowFor(
             highlight = highlight,
             viewModel = viewModel,
             onLongClick = inspect,
-            textLines = 1,
         )
 
         is SearchHit.Alert -> AlertRow(

@@ -131,8 +131,9 @@ fun <T>BottomSheet(
                         shape = BottomSheetDefaults.ExpandedShape,
                         modifier = Modifier
                             .statusBarsPadding()
-                            .fillMaxWidth()
+                            // The cap has to come first: after fillMaxWidth it has no effect.
                             .widthIn(max = BottomSheetDefaults.SheetMaxWidth)
+                            .fillMaxWidth()
                             .align(Alignment.BottomCenter)
                             .wrapContentHeight()
                     ) {

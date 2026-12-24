@@ -82,10 +82,8 @@ internal fun JotCaptureBar(
     onAdd: (
         text: String,
         bucket: JotBucket,
-        dueAt: Long?,
+        schedule: JotSchedule?,
         tier: JotAlertTier,
-        sourceCity: String?,
-        sourceZoneId: String?,
     ) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     inset: Boolean = false,
@@ -99,8 +97,6 @@ internal fun JotCaptureBar(
     // A time chosen with a chip. Wins over whatever the text says.
     var manualTime by remember { mutableStateOf<JotDraftTime?>(null) }
     var manualBucket by remember { mutableStateOf<JotBucket?>(null) }
-    var manualSourceCity by remember { mutableStateOf<String?>(null) }
-    var manualSourceZoneId by remember { mutableStateOf<String?>(null) }
     // null follows the text ("!!" or "alarm" arm a full alarm), otherwise the explicit choice.
     var alarmChoice by remember { mutableStateOf<Boolean?>(null) }
     // The time found in the text was dismissed; stays so until the draft is emptied.
@@ -117,10 +113,10 @@ internal fun JotCaptureBar(
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val picked = JotWorldClockBridge.parsePickTimeResult(result.data) ?: return@rememberLauncherForActivityResult
         parsedTimeDismissed = false
-        manualTime = JotDraftTime.At(picked.epochMs)
+        manualTime = JotDraftTime.At(
+            JotSchedule(picked.epochMs, sourceCity = picked.cityName, sourceZoneId = picked.zoneId)
+        )
         manualBucket = null
-        manualSourceCity = picked.cityName
-        manualSourceZoneId = picked.zoneId
         if (alarmChoice == null) alarmChoice = true
     }
 
@@ -153,15 +149,15 @@ internal fun JotCaptureBar(
 
     val parsed = remember(draft, nowMillis) { JotTimeParser.parse(draft, nowMillis) }
     val manual = manualTime
-    val previewDueAt: Long? = when {
+    val preview: JotSchedule? = when {
         manual != null -> manual.resolve(nowMillis)
         parsedTimeDismissed -> null
-        else -> parsed.dueAt
+        else -> parsed.dueAt?.let { JotSchedule(it) }
     }
-    val isAlarm = previewDueAt != null &&
+    val isAlarm = preview != null &&
         (alarmChoice ?: (parsed.suggestedTier == JotAlertTier.Alarm))
     val previewTier = when {
-        previewDueAt == null -> JotAlertTier.Passive
+        preview == null -> JotAlertTier.Passive
         isAlarm -> JotAlertTier.Alarm
         else -> JotAlertTier.Nudge
     }
@@ -175,8 +171,6 @@ internal fun JotCaptureBar(
         draftState.clearText()
         manualTime = null
         manualBucket = null
-        manualSourceCity = null
-        manualSourceZoneId = null
         alarmChoice = null
         parsedTimeDismissed = false
     }
@@ -190,23 +184,21 @@ internal fun JotCaptureBar(
         // Only strip the time phrase out of the text when that phrase is what sets the time.
         val text = (if (useTextTime) fresh.cleanText else raw).trim()
         if (text.isEmpty()) return
-        val dueAt = when {
+        val schedule = when {
             manual != null -> manual.resolve(now)
             parsedTimeDismissed -> null
-            else -> fresh.dueAt
+            else -> fresh.dueAt?.let { JotSchedule(it) }
         }
         val tier = when {
-            dueAt == null -> JotAlertTier.Passive
+            schedule == null -> JotAlertTier.Passive
             alarmChoice ?: (fresh.suggestedTier == JotAlertTier.Alarm) -> JotAlertTier.Alarm
             else -> JotAlertTier.Nudge
         }
         onAdd(
             text,
             manualBucket ?: fresh.suggestedBucket,
-            dueAt,
+            schedule,
             tier,
-            if (manual != null) manualSourceCity else null,
-            if (manual != null) manualSourceZoneId else null,
         )
         reset()
         focusManager.clearFocus()
@@ -217,8 +209,6 @@ internal fun JotCaptureBar(
         parsedTimeDismissed = parsed.dueAt != null
         manualTime = null
         manualBucket = null
-        manualSourceCity = null
-        manualSourceZoneId = null
         alarmChoice = null
     }
 
@@ -226,8 +216,8 @@ internal fun JotCaptureBar(
     val textStyle = LocalTextStyle.current.merge(
         TextStyle(
             color = JotColors.Ink,
-            fontSize = 16.sp,
-            lineHeight = 22.sp,
+            fontSize = 14.5.sp,
+            lineHeight = 20.sp,
             fontWeight = FontWeight.Medium,
         )
     )
@@ -250,7 +240,7 @@ internal fun JotCaptureBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
+                .heightIn(min = 46.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -266,13 +256,13 @@ internal fun JotCaptureBar(
                 contentDescription = null,
                 tint = if (focused) JotColors.Ink else JotColors.InkMuted,
                 modifier = Modifier
-                    .padding(start = 14.dp, end = 12.dp)
-                    .size(22.dp),
+                    .padding(start = 14.dp, end = 10.dp)
+                    .size(19.dp),
             )
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(vertical = 14.dp),
+                    .padding(vertical = 11.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (draft.isEmpty()) {
@@ -307,7 +297,7 @@ internal fun JotCaptureBar(
             if (draft.isNotBlank()) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .clickable(
                             role = Role.Button,
@@ -317,7 +307,7 @@ internal fun JotCaptureBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(34.dp)
                             .background(if (isAlarm) JotColors.Alarm else JotColors.Ink, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -325,7 +315,7 @@ internal fun JotCaptureBar(
                             painter = painterResource(R.drawable.north_20px),
                             contentDescription = null,
                             tint = Color(0xFF0B0D12),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -349,31 +339,17 @@ internal fun JotCaptureBar(
                     .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (previewDueAt != null) {
-                    val localSummary = remember(previewDueAt, nowMillis, twentyFourHours) {
-                        JotTimeParser.formatLocalDueSummary(
-                            targetMillis = previewDueAt,
-                            nowMillis = nowMillis,
+                if (preview != null) {
+                    val localSummary = remember(preview, nowMillis, twentyFourHours) {
+                        JotScheduleLabels.summary(preview, nowMillis, twentyFourHours)
+                    }
+                    val worldTag = remember(preview, twentyFourHours) {
+                        JotWorldClockBridge.formatSourceZoneTag(
+                            dueAt = preview.dueAt,
+                            sourceCity = preview.sourceCity,
+                            sourceZoneId = preview.sourceZoneId,
                             twentyFourHours = twentyFourHours,
                         )
-                    }
-                    val worldTag = remember(
-                        previewDueAt,
-                        twentyFourHours,
-                        manual,
-                        manualSourceCity,
-                        manualSourceZoneId,
-                    ) {
-                        if (manual == null) {
-                            null
-                        } else {
-                            JotWorldClockBridge.formatSourceZoneTag(
-                                dueAt = previewDueAt,
-                                sourceCity = manualSourceCity,
-                                sourceZoneId = manualSourceZoneId,
-                                twentyFourHours = twentyFourHours,
-                            )
-                        }
                     }
                     val tierTint = previewTier.tint()
                     Row(
@@ -384,23 +360,23 @@ internal fun JotCaptureBar(
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 40.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .heightIn(min = 34.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(tierTint.copy(alpha = 0.18f))
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = "Clear reminder time",
                                     onClick = { dismissTime() },
                                 )
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
                                 painter = painterResource(previewTier.icon()),
                                 contentDescription = null,
                                 tint = tierTint,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(15.dp),
                             )
                             JotDueLines(
                                 localSummary = localSummary,
@@ -413,7 +389,7 @@ internal fun JotCaptureBar(
                                 painter = painterResource(R.drawable.close_20px),
                                 contentDescription = null,
                                 tint = tierTint.copy(alpha = 0.75f),
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(14.dp),
                             )
                         }
                         JotChip(
@@ -434,15 +410,13 @@ internal fun JotCaptureBar(
                         parsedTimeDismissed = false
                         manualTime = preset.draftTime()
                         manualBucket = preset.bucket
-                        manualSourceCity = null
-                        manualSourceZoneId = null
                     },
                     onPickTime = { showTimePicker = true },
                     onPickWorldTime = {
                         worldTimeLauncher.launch(
                             JotWorldClockBridge.buildPickTimeIntent(
-                                initialEpochMs = previewDueAt,
-                                initialZoneId = manualSourceZoneId,
+                                initialEpochMs = preview?.dueAt,
+                                initialZoneId = preview?.sourceZoneId,
                                 promptText = draft,
                             )
                         )
@@ -453,17 +427,22 @@ internal fun JotCaptureBar(
     }
 
     if (showTimePicker) {
-        JotTimePickerDialog(
-            initialMillis = previewDueAt ?: (System.currentTimeMillis() + 30 * 60_000L),
+        JotScheduleDialog(
+            initial = preview,
+            initialAlarm = isAlarm,
+            promptText = draft,
             twentyFourHours = twentyFourHours,
             onDismiss = { showTimePicker = false },
-            onConfirm = { picked ->
-                parsedTimeDismissed = false
-                manualTime = JotDraftTime.At(picked)
-                manualBucket = null
-                manualSourceCity = null
-                manualSourceZoneId = null
+            onConfirm = { picked, alarm ->
                 showTimePicker = false
+                if (picked == null) {
+                    dismissTime()
+                } else {
+                    parsedTimeDismissed = false
+                    manualTime = JotDraftTime.At(picked)
+                    manualBucket = null
+                    alarmChoice = alarm
+                }
             },
         )
     }

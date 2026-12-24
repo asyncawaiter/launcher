@@ -68,6 +68,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
@@ -257,7 +259,7 @@ internal fun JotUntimedPane(
                             task = task,
                             expanded = controller.expandedTaskId == task.id,
                             swipedOpen = controller.swipedTaskId == task.id,
-                            editing = controller.editingTask?.id == task.id,
+                            editing = controller.editDraft?.id == task.id,
                             completing = task.id in controller.completingIds,
                             controller = controller,
                         )
@@ -368,7 +370,7 @@ internal fun JotUntimedPane(
                             task = item.task,
                             expanded = controller.expandedTaskId == item.task.id,
                             swipedOpen = controller.swipedTaskId == item.task.id,
-                            editing = controller.editingTask?.id == item.task.id,
+                            editing = controller.editDraft?.id == item.task.id,
                             completing = item.task.id in controller.completingIds,
                             controller = controller,
                             modifier = Modifier.animateItem(
@@ -914,8 +916,8 @@ private fun JotUntimedRow(
                 Text(
                     text = task.text,
                     color = if (completing) JotColors.InkFaint else JotColors.Ink,
-                    fontSize = 15.5.sp,
-                    lineHeight = 20.sp,
+                    fontSize = 14.5.sp,
+                    lineHeight = 19.sp,
                     fontWeight = FontWeight.Medium,
                     textDecoration = if (completing) TextDecoration.LineThrough else null,
                     modifier = Modifier
@@ -924,6 +926,7 @@ private fun JotUntimedRow(
                 )
 
                 if (!swipeLeftActive) {
+                    JotDetailMarks(task)
                     Box(
                         modifier = Modifier
                             .size(width = 46.dp, height = 44.dp)
@@ -952,6 +955,40 @@ private fun JotUntimedRow(
             ) {
                 JotQuickScheduleStrip(task = task, controller = controller)
             }
+        }
+    }
+}
+
+/** All a row shows of what is inside: a glyph for a note, `2/4` for a checklist. */
+@Composable
+internal fun JotDetailMarks(task: JotTask, modifier: Modifier = Modifier, color: Color = JotColors.InkMuted) {
+    if (task.note == null && task.checklist.isEmpty()) return
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (task.note != null) {
+            Icon(
+                painter = painterResource(R.drawable.notes_24px),
+                contentDescription = "Has a note",
+                tint = color,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        if (task.checklist.isNotEmpty()) {
+            val done = task.checklist.count { it.done }
+            val total = task.checklist.size
+            Text(
+                text = "$done/$total",
+                color = color,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.semantics { contentDescription = "$done of $total items done" },
+            )
         }
     }
 }
@@ -997,7 +1034,7 @@ internal fun JotQuickScheduleStrip(
             }
             JotCompactPillButton(
                 label = "Pick time",
-                onClick = { controller.requestTimePick(task, alarm) },
+                onClick = { controller.requestSchedule(task, alarm) },
                 modifier = Modifier.weight(1.25f),
             )
         }
@@ -1115,11 +1152,11 @@ internal fun JotCompactPillButton(
     val fg = contentColor ?: if (selected) accent else JotColors.Ink.copy(alpha = 0.92f)
     Row(
         modifier = modifier
-            .height(40.dp)
+            .height(34.dp)
             .clip(CircleShape)
             .background(bg)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
@@ -1250,8 +1287,10 @@ private fun JotCompletedRow(
             textDecoration = TextDecoration.LineThrough,
             modifier = Modifier
                 .weight(1f)
+                .clickable(onClickLabel = "Open", onClick = { controller.edit(task, fromTimed = false) })
                 .padding(top = 8.dp, bottom = 8.dp, end = 6.dp),
         )
+        JotDetailMarks(task)
         Box(
             modifier = Modifier
                 .size(width = 46.dp, height = 42.dp)

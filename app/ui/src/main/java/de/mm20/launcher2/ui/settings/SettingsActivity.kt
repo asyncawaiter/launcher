@@ -36,6 +36,13 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.ui.unit.dp
+import de.mm20.launcher2.ui.locals.LocalIsUnfolded
 import de.mm20.launcher2.ui.base.BaseActivity
 import de.mm20.launcher2.ui.base.ProvideCompositionLocals
 import de.mm20.launcher2.ui.locals.LocalBackStack
@@ -159,6 +166,7 @@ import de.mm20.launcher2.ui.settings.wikipedia.WikipediaSettingsScreen
 import de.mm20.launcher2.ui.theme.LauncherTheme
 import de.mm20.launcher2.ui.theme.wallpaperColorsAsState
 
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 class SettingsActivity : BaseActivity() {
 
     private var initialRoute by mutableStateOf<NavKey?>(null)
@@ -170,177 +178,182 @@ class SettingsActivity : BaseActivity() {
         val newRoute = getStartRoute(intent)
         initialRoute = newRoute
 
+        val detailPane = ListDetailSceneStrategy.detailPane()
         val entryProvider = entryProvider {
-            entry<MainRoute> {
+            entry<MainRoute>(
+                metadata = ListDetailSceneStrategy.listPane(
+                    detailPlaceholder = { AppearanceSettingsScreen() },
+                )
+            ) {
                 MainSettingsScreen()
             }
-            entry<AppearanceSettingsRoute> {
+            entry<AppearanceSettingsRoute>(metadata = detailPane) {
                 AppearanceSettingsScreen()
             }
-            entry<ExportThemeSettingsRoute> {
+            entry<ExportThemeSettingsRoute>(metadata = detailPane) {
                 ExportThemeSettingsScreen()
             }
-            entry<ImportThemeSettingsRoute> {
+            entry<ImportThemeSettingsRoute>(metadata = detailPane) {
                 ImportThemeSettingsScreen(it.fromUri)
             }
-            entry<HomescreenSettingsRoute> {
+            entry<HomescreenSettingsRoute>(metadata = detailPane) {
                 HomescreenSettingsScreen()
             }
-            entry<FoldableSettingsRoute> {
+            entry<FoldableSettingsRoute>(metadata = detailPane) {
                 FoldableSettingsScreen()
             }
-            entry<IconsSettingsRoute> {
+            entry<IconsSettingsRoute>(metadata = detailPane) {
                 IconsSettingsScreen()
             }
-            entry<ColorSchemesSettingsRoute> {
+            entry<ColorSchemesSettingsRoute>(metadata = detailPane) {
                 ColorSchemesSettingsScreen()
             }
-            entry<ColorSchemeSettingsRoute> {
+            entry<ColorSchemeSettingsRoute>(metadata = detailPane) {
                 ColorSchemeSettingsScreen(it.id)
             }
-            entry<ShapeSchemesSettingsRoute> {
+            entry<ShapeSchemesSettingsRoute>(metadata = detailPane) {
                 ShapeSchemesSettingsScreen()
             }
-            entry<ShapeSchemeSettingsRoute> {
+            entry<ShapeSchemeSettingsRoute>(metadata = detailPane) {
                 ShapeSchemeSettingsScreen(it.id)
             }
 
-            entry<TransparencySchemesSettingsRoute> {
+            entry<TransparencySchemesSettingsRoute>(metadata = detailPane) {
                 TransparencySchemesSettingsScreen()
             }
-            entry<TransparencySchemeSettingsRoute> {
+            entry<TransparencySchemeSettingsRoute>(metadata = detailPane) {
                 TransparencySchemeSettingsScreen(it.id)
             }
-            entry<TypographiesSettingsRoute> {
+            entry<TypographiesSettingsRoute>(metadata = detailPane) {
                 TypographiesSettingsScreen()
             }
-            entry<TypographySettingsRoute> {
+            entry<TypographySettingsRoute>(metadata = detailPane) {
                 TypographySettingsScreen(it.id)
             }
-            entry<SearchSettingsRoute> {
+            entry<SearchSettingsRoute>(metadata = detailPane) {
                 SearchSettingsScreen()
             }
-            entry<GesturesSettingsRoute> {
+            entry<GesturesSettingsRoute>(metadata = detailPane) {
                 GestureSettingsScreen()
             }
-            entry<UnitConverterSettingsRoute> {
+            entry<UnitConverterSettingsRoute>(metadata = detailPane) {
                 UnitConverterSettingsScreen()
             }
-            entry<UnitConverterHelpSettingsRoute> {
+            entry<UnitConverterHelpSettingsRoute>(metadata = detailPane) {
                 UnitConverterHelpSettingsScreen()
             }
-            entry<WikipediaSettingsRoute> {
+            entry<WikipediaSettingsRoute>(metadata = detailPane) {
                 WikipediaSettingsScreen()
             }
-            entry<LocationsSettingsRoute> {
+            entry<LocationsSettingsRoute>(metadata = detailPane) {
                 LocationsSettingsScreen()
             }
-            entry<OsmSettingsRoute> {
+            entry<OsmSettingsRoute>(metadata = detailPane) {
                 OsmSettingsScreen()
             }
-            entry<FileSearchSettingsRoute> {
+            entry<FileSearchSettingsRoute>(metadata = detailPane) {
                 FileSearchSettingsScreen()
             }
-            entry<CalendarSearchSettingsRoute> {
+            entry<CalendarSearchSettingsRoute>(metadata = detailPane) {
                 CalendarSearchSettingsScreen()
             }
-            entry<CalendarProviderSettingsRoute> {
+            entry<CalendarProviderSettingsRoute>(metadata = detailPane) {
                 CalendarProviderSettingsScreen(it.providerId)
             }
-            entry<SearchActionsSettingsRoute> {
+            entry<SearchActionsSettingsRoute>(metadata = detailPane) {
                 SearchActionsSettingsScreen()
             }
-            entry<HiddenItemsSettingsRoute> {
+            entry<HiddenItemsSettingsRoute>(metadata = detailPane) {
                 HiddenItemsSettingsScreen()
             }
-            entry<TagsSettingsRoute> {
+            entry<TagsSettingsRoute>(metadata = detailPane) {
                 TagsSettingsScreen()
             }
-            entry<WeatherIntegrationSettingsRoute> {
+            entry<WeatherIntegrationSettingsRoute>(metadata = detailPane) {
                 WeatherIntegrationSettingsScreen()
             }
-            entry<MediaIntegrationSettingsRoute> {
+            entry<MediaIntegrationSettingsRoute>(metadata = detailPane) {
                 MediaIntegrationSettingsScreen()
             }
-            entry<FavoritesSettingsRoute> {
+            entry<FavoritesSettingsRoute>(metadata = detailPane) {
                 FavoritesSettingsScreen()
             }
-            entry<AppShortcutsSettingsRoute> {
+            entry<AppShortcutsSettingsRoute>(metadata = detailPane) {
                 AppShortcutsSettingsScreen()
             }
-            entry<ContactsSettingsRoute> {
+            entry<ContactsSettingsRoute>(metadata = detailPane) {
                 ContactsSettingsScreen()
             }
-            entry<IntegrationsSettingsRoute> {
+            entry<IntegrationsSettingsRoute>(metadata = detailPane) {
                 IntegrationsSettingsScreen()
             }
-            entry<NextcloudSettingsRoute> {
+            entry<NextcloudSettingsRoute>(metadata = detailPane) {
                 NextcloudSettingsScreen()
             }
-            entry<OwncloudSettingsRoute> {
+            entry<OwncloudSettingsRoute>(metadata = detailPane) {
                 OwncloudSettingsScreen()
             }
-            entry<TasksIntegrationSettingsRoute> {
+            entry<TasksIntegrationSettingsRoute>(metadata = detailPane) {
                 TasksIntegrationSettingsScreen()
             }
-            entry<BreezyWeatherSettingsRoute> {
+            entry<BreezyWeatherSettingsRoute>(metadata = detailPane) {
                 BreezyWeatherSettingsScreen()
             }
-            entry<PluginsSettingsRoute> {
+            entry<PluginsSettingsRoute>(metadata = detailPane) {
                 PluginsSettingsScreen()
             }
-            entry<PluginSettingsRoute> {
+            entry<PluginSettingsRoute>(metadata = detailPane) {
                 PluginSettingsScreen(it.pluginId)
             }
-            entry<AboutSettingsRoute> {
+            entry<AboutSettingsRoute>(metadata = detailPane) {
                 AboutSettingsScreen()
             }
-            entry<BuildInfoSettingsRoute> {
+            entry<BuildInfoSettingsRoute>(metadata = detailPane) {
                 BuildInfoSettingsScreen()
             }
-            entry<EasterEggSettingsRoute> {
+            entry<EasterEggSettingsRoute>(metadata = detailPane) {
                 EasterEggSettingsScreen()
             }
-            entry<DebugSettingsRoute> {
+            entry<DebugSettingsRoute>(metadata = detailPane) {
                 DebugSettingsScreen()
             }
-            entry<StringNormalizerTestRoute> {
+            entry<StringNormalizerTestRoute>(metadata = detailPane) {
                 StringNormalizerTestScreen()
             }
-            entry<LocaleSettingsRoute> {
+            entry<LocaleSettingsRoute>(metadata = detailPane) {
                 LocaleSettingsScreen()
             }
-            entry<CalendarSettingsRoute> {
+            entry<CalendarSettingsRoute>(metadata = detailPane) {
                 CalendarSettingsScreen()
             }
-            entry<CurrencySettingsRoute> {
+            entry<CurrencySettingsRoute>(metadata = detailPane) {
                 CurrencySettingsScreen()
             }
-            entry<MeasurementSystemSettingsRoute> {
+            entry<MeasurementSystemSettingsRoute>(metadata = detailPane) {
                 MeasurementSystemSettingsScreen()
             }
-            entry<BackupSettingsRoute> {
+            entry<BackupSettingsRoute>(metadata = detailPane) {
                 BackupSettingsScreen()
             }
-            entry<CrashReporterRoute> {
+            entry<CrashReporterRoute>(metadata = detailPane) {
                 CrashReporterScreen()
             }
-            entry<LogRoute> {
+            entry<LogRoute>(metadata = detailPane) {
                 LogScreen()
             }
-            entry<CrashReportRoute> {
+            entry<CrashReportRoute>(metadata = detailPane) {
                 CrashReportScreen(it.fileName)
             }
-            entry<LicenseRoute> {
+            entry<LicenseRoute>(metadata = detailPane) {
                 LicenseScreen(it.libraryName)
             }
-            entry<AppSearchSettingsRoute> {
+            entry<AppSearchSettingsRoute>(metadata = detailPane) {
                 AppSearchSettingsScreen()
             }
-            entry<SmartspacerSettingsRoute> {
+            entry<SmartspacerSettingsRoute>(metadata = detailPane) {
                 SmartspacerSettingsScreen()
             }
-            entry<FeedIntegrationSettingsRoute> {
+            entry<FeedIntegrationSettingsRoute>(metadata = detailPane) {
                 FeedIntegrationSettingsScreen()
             }
         }
@@ -380,8 +393,18 @@ class SettingsActivity : BaseActivity() {
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.surfaceContainer)
                         ) {
+                            // Unfolded shows the settings list and the open section side by side.
+                            val listDetail = rememberListDetailSceneStrategy<NavKey>(
+                                backNavigationBehavior = BackNavigationBehavior.PopLatest,
+                                directive = PaneScaffoldDirective.Default.copy(
+                                    maxHorizontalPartitions = if (LocalIsUnfolded.current) 2 else 1,
+                                    horizontalPartitionSpacerSize = 0.dp,
+                                    defaultPanePreferredWidth = 320.dp,
+                                ),
+                            )
                             NavDisplay(
                                 backStack = backStack,
+                                sceneStrategies = listOf(listDetail),
                                 onBack = { backStack.removeLastOrNull() },
                                 entryProvider = entryProvider,
                                 transitionSpec = {
