@@ -150,7 +150,11 @@ internal fun JotCard(
         )
         PaneAction(
             icon = if (task.pinned) R.drawable.star_20px_filled else R.drawable.star_20px,
-            label = stringResource(if (task.pinned) R.string.search_jot_unpin else R.string.search_jot_pin),
+            label = stringResource(when {
+                        task.pinned -> R.string.search_jot_unpin
+                        task.hasActiveTrigger -> R.string.search_jot_keep_on_home
+                        else -> R.string.search_jot_pin
+                    }),
             onClick = { viewModel.togglePinJot(task) },
         )
         PaneAction(

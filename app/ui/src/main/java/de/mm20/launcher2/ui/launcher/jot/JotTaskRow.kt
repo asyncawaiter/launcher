@@ -1,8 +1,9 @@
 package de.mm20.launcher2.ui.launcher.jot
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -16,11 +17,13 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,7 +56,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -60,24 +66,31 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private const val TYPE_SUB_HEADER = 0
 private const val TYPE_ACTIVE = 1
@@ -88,8 +101,23 @@ private val SWIPE_ACTION_WIDTH = 58.dp
 private val SWIPE_REVEAL_WIDTH = SWIPE_ACTION_WIDTH * 2 // 116dp overlay tray
 private val SWIPE_PIN_THRESHOLD = 72.dp
 private val SWIPE_MAX_RIGHT = 112.dp
-private val SWIPE_MAX_LEFT = 144.dp
-private val SWIPE_REVEAL_SNAP_THRESHOLD = 52.dp
+private val SWIPE_TRAY_SHAPE = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
+
+internal enum class JotSwipeEnd { Rest, Pin, Tray }
+
+/**
+ * Where a row goes when let go at [offset] (dp, right is positive) moving at [velocity] (dp/s).
+ * A flick settles the way it is heading, but a stray one near the start never pins.
+ */
+internal fun jotSwipeEnd(offset: Float, velocity: Float): JotSwipeEnd {
+    val flick = 400f
+    return when {
+        offset > 0f && velocity > -flick &&
+            (offset >= SWIPE_PIN_THRESHOLD.value || (offset >= 32f && velocity >= flick)) -> JotSwipeEnd.Pin
+        offset < 0f && velocity < flick && (offset <= -52f || velocity <= -flick) -> JotSwipeEnd.Tray
+        else -> JotSwipeEnd.Rest
+    }
+}
 
 /**
  * Unified untimed glass slab for Direction C (used on both Cover's upper card and Unfolded's right
@@ -588,9 +616,25 @@ private fun Modifier.fadeClippedScrollEdges(state: LazyListState): Modifier = th
         }
     }
 
+/** The swipe actions for screen readers, which cannot swipe a row. */
+internal fun Modifier.jotSwipeSemantics(task: JotTask, controller: JotBoardController): Modifier = semantics {
+    customActions = listOf(
+        CustomAccessibilityAction(jotPinLabel(task)) { controller.togglePin(task); true },
+        CustomAccessibilityAction("Archive") { controller.archive(task); true },
+        CustomAccessibilityAction("Delete") { controller.delete(task); true },
+    )
+}
+
+private fun jotPinLabel(task: JotTask): String = when {
+    task.pinned -> "Unpin"
+    task.hasActiveTrigger -> "Keep on home"
+    else -> "Pin"
+}
+
 /**
  * Shared overlay swipe wrapper used by both untimed rows and timeline rows:
- * - Dragging right slides the row right to reveal warm amber `Pin / Unpin` (72dp haptic detent).
+ * - Dragging right slides the row right to reveal a warm amber pin panel, which lights up once
+ *   letting go would pin.
  * - Dragging left slides the `Archive` + `Delete` tray OVER the trailing edge without pushing the
  *   row title off screen. [content] receives `swipeLeftActive = true` while left-swiped so the
  *   bell or time gutter can step aside and keep the title readable.
@@ -607,239 +651,223 @@ internal fun JotSwipeRow(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val revealWidthPx = with(density) { SWIPE_REVEAL_WIDTH.toPx() }
-    val pinThresholdPx = with(density) { SWIPE_PIN_THRESHOLD.toPx() }
+    val revealPx = with(density) { SWIPE_REVEAL_WIDTH.toPx() }
+    val pinPx = with(density) { SWIPE_PIN_THRESHOLD.toPx() }
     val maxRightPx = with(density) { SWIPE_MAX_RIGHT.toPx() }
-    val maxLeftPx = with(density) { SWIPE_MAX_LEFT.toPx() }
-    val revealSnapPx = with(density) { SWIPE_REVEAL_SNAP_THRESHOLD.toPx() }
 
-    val offsetX = remember(task.id) { Animatable(0f) }
+    // Only read in layout and draw, or through derived state, so a drag does not recompose the row.
+    val offsetX = remember(task.id) { mutableFloatStateOf(if (swipedOpen) -revealPx else 0f) }
+    val settling = remember(task.id) { mutableStateOf<Job?>(null) }
+    val dragging = remember(task.id) { mutableStateOf(false) }
     val currentTask by rememberUpdatedState(task)
     val currentExpanded by rememberUpdatedState(expanded)
     val currentSwipedOpen by rememberUpdatedState(swipedOpen)
 
+    fun settle(open: Boolean, velocity: Float = 0f) {
+        settling.value?.cancel()
+        val from = offsetX.floatValue
+        val target = if (open) -revealPx else 0f
+        settling.value = scope.launch {
+            animate(from, target, velocity, spring(stiffness = Spring.StiffnessMediumLow)) { value, _ ->
+                // A fast release must not overshoot into the panel on the other side.
+                offsetX.floatValue = if (from > 0f) value.coerceIn(0f, maxRightPx) else value.coerceIn(-revealPx, 0f)
+            }
+        }
+    }
+
+    // For rows opened or closed from elsewhere. A drag settles itself first, with its own speed.
+    var settledOpen by remember(task.id) { mutableStateOf(swipedOpen) }
     LaunchedEffect(swipedOpen) {
-        val target = if (swipedOpen) -revealWidthPx else 0f
-        if (offsetX.value != target) {
-            offsetX.animateTo(
-                targetValue = target,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-            )
+        if (swipedOpen != settledOpen) {
+            settledOpen = swipedOpen
+            settle(swipedOpen)
         }
     }
 
-    LaunchedEffect(expanded) {
-        if (expanded && offsetX.value != 0f) {
-            offsetX.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-            )
-        }
+    val leftActive by remember(task.id, density) {
+        derivedStateOf { offsetX.floatValue < with(density) { -8.dp.toPx() } }
     }
-
-    val currentOffset = offsetX.value
-    val swipeLeftActive = swipedOpen || currentOffset < -24f
+    val showPin by remember(task.id) { derivedStateOf { offsetX.floatValue > 0.5f } }
+    val showTray by remember(task.id) { derivedStateOf { offsetX.floatValue < -0.5f } }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .clipToBounds()
+            // The detector below leaves events without sideways movement alone, and one of those is
+            // enough for the home pager to take over. While a row is dragged it owns every event.
             .pointerInput(task.id) {
-                var crossedPinDetent = false
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (dragging.value) event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .pointerInput(task.id, density) {
+                val velocity = VelocityTracker()
+                var armed = JotSwipeEnd.Rest
+                var fromOpen = false
                 detectHorizontalDragGestures(
                     onDragStart = {
-                        crossedPinDetent = false
+                        dragging.value = true
+                        settling.value?.cancel()
+                        velocity.resetTracking()
+                        fromOpen = offsetX.floatValue < 0f
+                        armed = jotSwipeEnd(offsetX.floatValue.toDp().value, 0f)
                         if (controller.swipedTaskId != null && controller.swipedTaskId != currentTask.id) {
                             controller.closeSwipe()
                         }
-                        if (currentExpanded) {
-                            controller.toggleQuickSchedule(currentTask)
-                        }
+                        if (currentExpanded) controller.toggleQuickSchedule(currentTask)
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        scope.launch {
-                            val current = offsetX.value
-                            val scaledDelta = if (current > pinThresholdPx && dragAmount > 0f) {
-                                dragAmount * 0.35f
-                            } else if (current < -revealWidthPx && dragAmount < 0f) {
-                                dragAmount * 0.35f
-                            } else {
-                                dragAmount
-                            }
-                            val next = (current + scaledDelta).coerceIn(-maxLeftPx, maxRightPx)
-                            offsetX.snapTo(next)
-                            val nowCrossed = next >= pinThresholdPx
-                            if (nowCrossed && !crossedPinDetent) {
-                                crossedPinDetent = true
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            } else if (!nowCrossed && crossedPinDetent) {
-                                crossedPinDetent = false
+                        velocity.addPointerInputChange(change)
+                        val current = offsetX.floatValue
+                        val delta = if (current > pinPx) dragAmount * 0.35f else dragAmount
+                        // Closing the tray stops at rest: one gesture never closes it and pins.
+                        val next = (current + delta).coerceIn(-revealPx, if (fromOpen) 0f else maxRightPx)
+                        offsetX.floatValue = next
+                        val end = jotSwipeEnd(next.toDp().value, 0f)
+                        if (end != armed) {
+                            armed = end
+                            if (end != JotSwipeEnd.Rest) {
+                                haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                             }
                         }
                     },
                     onDragEnd = {
-                        scope.launch {
-                            val finalOffset = offsetX.value
-                            when {
-                                finalOffset >= pinThresholdPx -> {
-                                    controller.togglePin(currentTask)
-                                    offsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    )
-                                }
-
-                                finalOffset <= -revealSnapPx -> {
-                                    controller.openSwipe(currentTask.id)
-                                    offsetX.animateTo(
-                                        targetValue = -revealWidthPx,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    )
-                                }
-
-                                else -> {
-                                    if (currentSwipedOpen) controller.closeSwipe()
-                                    offsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    )
-                                }
-                            }
+                        dragging.value = false
+                        val speed = velocity.calculateVelocity().x
+                        val end = jotSwipeEnd(offsetX.floatValue.toDp().value, speed.toDp().value)
+                        val open = end == JotSwipeEnd.Tray
+                        settledOpen = open
+                        settle(open, speed)
+                        when {
+                            open -> controller.openSwipe(currentTask.id)
+                            currentSwipedOpen -> controller.closeSwipe()
                         }
+                        if (end == JotSwipeEnd.Pin) controller.togglePin(currentTask)
                     },
+                    // The system took the gesture (back, for one), so nothing was chosen.
                     onDragCancel = {
-                        scope.launch {
-                            val target = if (currentSwipedOpen) -revealWidthPx else 0f
-                            offsetX.animateTo(
-                                targetValue = target,
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            )
-                        }
+                        dragging.value = false
+                        settle(currentSwipedOpen)
                     },
                 )
             },
     ) {
-        // Right-drag backdrop: warm amber Pin / Unpin pill on left
-        if (currentOffset > 0.5f) {
-            val pastThreshold = currentOffset >= pinThresholdPx
-            Row(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(JotColors.SwipePinBg)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.keep_24px),
-                    contentDescription = null,
-                    tint = JotColors.SwipePinInk,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .graphicsLayer {
-                            val s = if (pastThreshold) 1.15f else 1f
-                            scaleX = s
-                            scaleY = s
-                        },
-                )
-                Text(
-                    text = if (task.pinned) "Unpin" else "Pin",
-                    color = JotColors.SwipePinInk,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
+        if (showPin) JotSwipePinPanel(label = jotPinLabel(task), offset = { offsetX.floatValue }, thresholdPx = pinPx)
 
-        // Foreground shifts ONLY on right drag; on left drag it stays put while the overlay tray slides in!
+        // Foreground shifts ONLY on right drag; on left drag it stays put while the tray slides in.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(currentOffset.coerceAtLeast(0f).roundToInt(), 0) },
+                .offset { IntOffset(offsetX.floatValue.coerceAtLeast(0f).roundToInt(), 0) },
         ) {
-            content(swipeLeftActive)
+            content(swipedOpen || leftActive)
         }
 
-        // Left-drag overlay tray: slides over trailing edge so the row title stays readable
-        if (currentOffset < -0.5f) {
-            val trayWidthDp = with(density) { (-currentOffset).coerceAtMost(revealWidthPx).toDp() }
+        if (showTray) {
             Box(modifier = Modifier.matchParentSize()) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .width(trayWidthDp)
-                        .fillMaxHeight(),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .width(SWIPE_REVEAL_WIDTH)
+                        .fillMaxHeight()
+                        .offset { IntOffset((revealPx + offsetX.floatValue).roundToInt(), 0) }
+                        .clip(SWIPE_TRAY_SHAPE),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(JotColors.SwipeArchiveBg)
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = "Archive jot",
-                            ) {
-                                scope.launch {
-                                    offsetX.animateTo(0f, tween(110))
-                                    controller.archive(currentTask)
-                                }
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.archive_24px),
-                            contentDescription = null,
-                            tint = JotColors.SwipeArchiveInk,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Archive",
-                            color = JotColors.SwipeArchiveInk,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(JotColors.SwipeDeleteBg)
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = "Delete jot",
-                            ) {
-                                scope.launch {
-                                    offsetX.animateTo(0f, tween(110))
-                                    controller.delete(currentTask)
-                                }
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.delete_24px),
-                            contentDescription = null,
-                            tint = JotColors.SwipeDeleteInk,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Delete",
-                            color = JotColors.SwipeDeleteInk,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
+                    JotSwipeAction(
+                        icon = R.drawable.archive_24px,
+                        label = "Archive",
+                        ink = JotColors.SwipeArchiveInk,
+                        background = JotColors.SwipeArchiveBg,
+                        onClick = { controller.archive(currentTask) },
+                    )
+                    JotSwipeAction(
+                        icon = R.drawable.delete_24px,
+                        label = "Delete",
+                        ink = JotColors.SwipeDeleteInk,
+                        background = JotColors.SwipeDeleteBg,
+                        onClick = { controller.delete(currentTask) },
+                    )
                 }
             }
         }
+    }
+}
+
+/** Fills the gap a right drag opens. Inverts to solid amber once letting go would pin. */
+@Composable
+private fun BoxScope.JotSwipePinPanel(label: String, offset: () -> Float, thresholdPx: Float) {
+    val armed by remember(thresholdPx) { derivedStateOf { offset() >= thresholdPx } }
+    val background by animateColorAsState(if (armed) JotColors.SwipePinInk else JotColors.SwipePinBg, tween(120))
+    val ink by animateColorAsState(if (armed) JotColors.SwipePinBg else JotColors.SwipePinInk, tween(120))
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .drawWithContent {
+                clipRect(right = offset()) {
+                    drawRect(background)
+                    this@drawWithContent.drawContent()
+                }
+            },
+    ) {
+        Column(
+            modifier = Modifier
+                .width(SWIPE_PIN_THRESHOLD)
+                .fillMaxHeight()
+                .padding(horizontal = 8.dp)
+                .graphicsLayer { alpha = (offset() / thresholdPx).coerceIn(0f, 1f) },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.keep_24px),
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                color = ink,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RowScope.JotSwipeAction(icon: Int, label: String, ink: Color, background: Color, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .background(background)
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = label,
+            color = ink,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -871,6 +899,7 @@ private fun JotUntimedRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
+                    .jotSwipeSemantics(task, controller)
                     .clickable(
                         onClickLabel = if (swipedOpen) "Close actions" else "Edit",
                         onClick = {

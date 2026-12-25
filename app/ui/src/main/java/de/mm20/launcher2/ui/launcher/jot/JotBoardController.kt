@@ -22,7 +22,7 @@ internal enum class JotVaultTab { Upcoming, Archived, Done }
 /** The board's tasks, split into the sections it renders. Built once per change of the store. */
 @Immutable
 internal data class JotBoardModel(
-    /** Pinned jots within the home rolling window (or untimed), always placed at the top. */
+    /** Pinned jots. Untimed ones sit at the top; timed ones keep their place on the timeline, however far off. */
     val pinned: List<JotTask>,
     /** Unpinned armed nudges and alarms within the 1-week rolling window, soonest first. */
     val scheduled: List<JotTask>,
@@ -30,7 +30,7 @@ internal data class JotBoardModel(
     val morning: List<JotTask>,
     /** Everything else that is still open; newest last, so it lands next to the capture bar. */
     val today: List<JotTask>,
-    /** Active armed reminders scheduled beyond the 1-week rolling window, soonest first. */
+    /** Unpinned armed reminders beyond the 1-week rolling window, soonest first. */
     val upcoming: List<JotTask>,
     val completed: List<JotTask>,
 ) {
@@ -41,6 +41,10 @@ internal data class JotBoardModel(
                 .thenByDescending { it.alertTier == JotAlertTier.Alarm }
                 .thenBy { it.createdAt }
         )
+
+    /** The collapsed Cover timeline: the next three, plus every pinned jot wherever it falls. */
+    val coverTimed: List<JotTask> =
+        if (timed.size < 5) timed else timed.filterIndexed { index, task -> index < 3 || task.pinned }
 
     /** Pinned jots without an active scheduled reminder; rendered at the top of the untimed list. */
     val untimedPinned: List<JotTask> = pinned.filter { !it.hasActiveTrigger }
@@ -59,13 +63,7 @@ internal data class JotBoardModel(
             zone: ZoneId = ZoneId.systemDefault(),
         ): JotBoardModel {
             val active = tasks.filter { !it.isCompleted && !it.isArchived }
-            val (beyondWindow, homeActive) = active.partition { task ->
-                task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(
-                    dueAt = task.dueAt,
-                    nowMillis = nowMillis,
-                    zone = zone,
-                )
-            }
+            val (beyondWindow, homeActive) = active.partition { it.waitsInUpcoming(nowMillis, zone) }
             val upcoming = beyondWindow.sortedWith(
                 compareBy<JotTask> { it.dueAt ?: Long.MAX_VALUE }
                     .thenByDescending { it.alertTier == JotAlertTier.Alarm }
@@ -105,6 +103,12 @@ internal data class JotBoardModel(
         }
     }
 }
+
+/** Too far off for the home screen, unless a pin keeps it there. */
+internal fun JotTask.waitsInUpcoming(
+    nowMillis: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): Boolean = !pinned && hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(dueAt, nowMillis, zone)
 
 /** One lazy list item. */
 @Immutable
@@ -339,7 +343,7 @@ internal class JotBoardController(
             alertTier = tier,
             schedule = schedule,
         )
-        if (task.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(task.dueAt)) {
+        if (task.waitsInUpcoming()) {
             notifyHiddenBeyondWeek(task)
         } else {
             revealIfBuriedOnTimeline(task)
@@ -437,7 +441,8 @@ internal class JotBoardController(
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         if (swipedTaskId == task.id) swipedTaskId = null
         JotBoardRepository.togglePin(context, task.id)
-        revealTaskId = task.id
+        val updated = JotBoardRepository.getTask(context, task.id) ?: return
+        if (updated.waitsInUpcoming()) notifyHiddenBeyondWeek(updated) else revealTaskId = task.id
     }
 
     fun edit(task: JotTask, fromTimed: Boolean = task.hasActiveTrigger) {
@@ -454,8 +459,8 @@ internal class JotBoardController(
     /** Writes what the editor changed. It stays open: this also runs when it is merely left. */
     fun commitEdit(base: JotTask, edited: JotTask): JotTask? {
         val saved = JotBoardRepository.saveEdit(context, base, edited) ?: return null
-        if (saved.hasActiveTrigger && saved.schedule != base.schedule) {
-            if (JotTimeParser.isBeyondHomeRollingWindow(saved.dueAt)) {
+        if (saved.hasActiveTrigger && (saved.schedule != base.schedule || saved.pinned != base.pinned)) {
+            if (saved.waitsInUpcoming()) {
                 notifyHiddenBeyondWeek(saved)
             } else {
                 revealIfBuriedOnTimeline(saved)
@@ -566,18 +571,18 @@ internal class JotBoardController(
         val updated = scheduled.copy(alertTier = if (alarm) JotAlertTier.Alarm else JotAlertTier.Nudge)
         JotBoardRepository.updateTask(context, updated)
         val moved = updated.dueAt != task.dueAt
-        if (moved && updated.hasActiveTrigger && JotTimeParser.isBeyondHomeRollingWindow(updated.dueAt)) {
+        if (moved && updated.waitsInUpcoming()) {
             notifyHiddenBeyondWeek(updated)
         } else {
             revealIfBuriedOnTimeline(updated)
         }
     }
 
-    /** If a newly scheduled jot lands past row 3 on a 5+ item Cover timeline, open the rail. */
+    /** If a newly scheduled jot lands on a row the collapsed Cover timeline hides, open the rail. */
     private fun revealIfBuriedOnTimeline(task: JotTask) {
         if (!task.hasActiveTrigger) return
-        val timed = JotBoardModel.from(JotBoardRepository.tasks.value).timed
-        if (timed.size >= 5 && timed.indexOfFirst { it.id == task.id } >= 3) {
+        val model = JotBoardModel.from(JotBoardRepository.tasks.value)
+        if (model.timed.any { it.id == task.id } && model.coverTimed.none { it.id == task.id }) {
             timelineExpanded = true
         }
     }

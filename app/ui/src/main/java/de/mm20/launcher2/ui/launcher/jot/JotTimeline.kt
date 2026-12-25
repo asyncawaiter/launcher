@@ -443,6 +443,7 @@ private fun JotTimelineRow(
                         textDecoration = if (completing) TextDecoration.LineThrough else null,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .jotSwipeSemantics(task, controller)
                             .clickable(
                                 onClickLabel = if (swipedOpen) "Close actions" else "Edit",
                                 onClick = {

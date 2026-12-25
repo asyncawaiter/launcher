@@ -1294,6 +1294,7 @@
     <string name="search_jot_reopen">Reopen</string>
     <string name="search_jot_snooze_hour_description">Snooze for one hour</string>
     <string name="search_jot_pin">Pin</string>
+    <string name="search_jot_keep_on_home">Keep on home</string>
     <string name="search_jot_unpin">Unpin</string>
     <string name="search_jot_overdue">Overdue</string>
     <string name="search_jots_empty">No jots yet. Type one and press Enter.</string>

@@ -228,8 +228,8 @@ class SearchVM : ViewModel(), KoinComponent {
     val moreChips = mutableStateOf<List<MoreChip>>(emptyList())
 
     /**
-     * Where the query goes when it names nothing here: the first target of the deck. Set only in
-     * All when there are no top hits, and Enter then runs it.
+     * Where the query goes when it names nothing here: a Google search. Set only when there is
+     * nothing for Enter to run, and Enter then runs it.
      */
     val fallback = mutableStateOf<SearchHit.Command?>(null)
 
@@ -290,10 +290,6 @@ class SearchVM : ViewModel(), KoinComponent {
     val editingJot = mutableStateOf<JotTask?>(null)
 
     val commandDeckDispatchTargets = searchUiSettings.commandDeckDispatchTargets
-
-    /** The same targets, readable while ranking: the first of them is the fallback. */
-    private val deckTargetIds = searchUiSettings.commandDeckDispatchTargets
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
      * True on a single column, where the best result may be drawn as a hero card. Beside the
@@ -739,12 +735,16 @@ class SearchVM : ViewModel(), KoinComponent {
         hiddenInAll.value = (filesOnly + folded + chipIds)
             .mapNotNullTo(HashSet()) { (hits[it] as? SearchHit.Item)?.searchable?.key }
 
-        // Nothing here is what the query names, so it is offered to the web instead.
-        val elsewhere = if (isAll && top.isEmpty() && !hasTool) fallbackFor(query) else null
-        fallback.value = elsewhere
-
-        val first = if (isAll) top.firstOrNull() else ranked.firstOrNull { it.shown() }
+        // Panes only ever opens by hand: a recipe may be listed, but it is never what Enter runs.
+        fun RankedHit.leads(): Boolean =
+            ((hits[id] as? SearchHit.Command)?.command !is ParsedCommand.OpenPanesRecipe)
+        val first = if (isAll) top.firstOrNull { it.leads() } else ranked.firstOrNull { it.shown() && it.leads() }
         val best = first?.let { hits[it.id] }
+
+        // Nothing here is what the query names, so it is offered to Google instead.
+        val calls = scope.lens == SearchLens.People && recentCalls.isNotEmpty()
+        val elsewhere = if (best == null && !(isAll && hasTool) && !calls) googleFor(query) else null
+        fallback.value = elsewhere
         firstHit.value = best
         enterTarget.value = when {
             best != null -> best.takeIf { launchOnEnter.value || it is SearchHit.Command || it is SearchHit.SaveJot }
@@ -802,17 +802,9 @@ class SearchVM : ViewModel(), KoinComponent {
             .toList()
     }
 
-    /** The query, sent to the first target of the deck. */
-    private fun fallbackFor(query: String): SearchHit.Command? {
-        val text = query.trim()
-        if (text.isEmpty()) return null
-        val target = DispatchTarget.resolveForDeck(
-            customIds = deckTargetIds.value,
-            isUnfolded = !singleColumn,
-            panesInstalled = panesInstalled.value,
-        ).firstOrNull() ?: return null
-        return SearchHit.Command(ParsedCommand.DispatchBang(target, text), FallbackId, Certainty.Implied)
-    }
+    /** The query as a Google search, whatever the order of the deck's targets. */
+    private fun googleFor(query: String): SearchHit.Command =
+        SearchHit.Command(ParsedCommand.DispatchBang(DispatchTarget.Google, query.trim()), FallbackId, Certainty.Implied)
 
     private fun captureFor(query: String, scope: SearchScope, suppressImplied: Boolean, now: Long): JotCapture? {
         val parsed = JotCaptureParser.parse(query, now)

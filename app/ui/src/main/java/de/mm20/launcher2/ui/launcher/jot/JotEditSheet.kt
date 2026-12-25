@@ -1,8 +1,5 @@
 package de.mm20.launcher2.ui.launcher.jot
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +17,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -145,7 +142,6 @@ private fun JotEditor(
     modifier: Modifier = Modifier,
     glass: Boolean = false,
 ) {
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val currentOnCommit by rememberUpdatedState(onCommit)
     var scheduling by remember(draft) { mutableStateOf(false) }
@@ -164,14 +160,6 @@ private fun JotEditor(
         imeWasVisible = imeVisible
     }
 
-    val worldClockAvailable = remember(context) { JotWorldClockBridge.isZoneboardPickerAvailable(context) }
-    val worldTimeLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        JotWorldClockBridge.parsePickTimeResult(result.data)?.let(draft::remindAt)
-    }
-
     JotSheetTheme(forceBoardPalette = glass) {
         val scheme = MaterialTheme.colorScheme
 
@@ -179,7 +167,7 @@ private fun JotEditor(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = if (glass) 6.dp else 0.dp, bottom = 2.dp),
+                    .padding(start = 20.dp, end = 10.dp, top = if (glass) 14.dp else 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -229,7 +217,11 @@ private fun JotEditor(
                 }
                 JotIconButton(
                     icon = R.drawable.keep_24px,
-                    contentDescription = if (draft.pinned) "Unpin" else "Pin to top",
+                    contentDescription = when {
+                        draft.pinned -> "Unpin"
+                        draft.schedule != null -> "Keep on home"
+                        else -> "Pin to top"
+                    },
                     tint = if (draft.pinned) scheme.primary else scheme.onSurfaceVariant,
                     buttonSize = 36.dp,
                     iconSize = 18.dp,
@@ -250,32 +242,30 @@ private fun JotEditor(
                     .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                JotScheduleFacts(draft, nowMillis, twentyFourHours, Modifier.padding(horizontal = 2.dp))
+                JotScheduleFacts(draft, nowMillis, twentyFourHours)
                 JotLinkTextField(
                     state = draft.title,
                     placeholder = "Title",
                     style = TextStyle(
                         color = scheme.onSurface,
-                        fontSize = 15.5.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 18.sp,
+                        lineHeight = 24.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    modifier = Modifier.padding(horizontal = 2.dp),
                 )
                 JotLinkTextField(
                     state = draft.note,
-                    placeholder = "Note",
+                    placeholder = "Write a note",
                     style = TextStyle(
                         color = scheme.onSurface,
-                        fontSize = 13.5.sp,
-                        lineHeight = 18.5.sp,
+                        fontSize = 14.5.sp,
+                        lineHeight = 21.sp,
                     ),
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                    // Compact tap target at rest; grows naturally with multi-line notes.
-                    fieldModifier = Modifier.heightIn(min = if (draft.items.isEmpty()) 38.dp else 24.dp),
+                    // Room to write from the start; grows with longer notes.
+                    fieldModifier = Modifier.heightIn(min = if (draft.items.isEmpty()) 120.dp else 42.dp),
                 )
                 JotChecklistEditor(
                     draft = draft,
@@ -317,98 +307,58 @@ private fun JotEditor(
                     },
                 )
 
-                HorizontalDivider(thickness = 0.75.dp, color = scheme.outlineVariant)
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Reminder",
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(role = Role.Button) {
-                                    onPreviewAlarm(draft.edited().copy(alertTier = JotAlertTier.Alarm))
-                                }
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.alarm_24px),
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = "Preview alarm",
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = scheme.primary,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                    JotSegmented(
-                        segments = listOf(
-                            JotSegment("Off", scheme.secondaryContainer, scheme.onSecondaryContainer),
-                            JotSegment("Nudge", scheme.tertiaryContainer, scheme.onTertiaryContainer),
-                            JotSegment("Alarm", scheme.errorContainer, scheme.onErrorContainer),
-                        ),
-                        selectedIndex = when {
-                            draft.schedule == null || draft.tier == JotAlertTier.Passive -> 0
-                            draft.tier == JotAlertTier.Nudge -> 1
-                            else -> 2
-                        },
-                        onSelect = { index ->
-                            val next = draft.schedule ?: JotSchedule(System.currentTimeMillis() + 60 * 60_000L)
-                            draft.schedule(next.takeIf { index > 0 }, alarm = index == 2)
-                        },
+                // The keyboard leaves little room, so while typing all of it goes to the text.
+                if (!imeVisible) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        thickness = 0.75.dp,
+                        color = scheme.outlineVariant,
                     )
-                    // "In 15 minutes" would shift a whole series; those are changed in the scheduler.
-                    if (draft.schedule?.repeat == null) {
-                        JotQuickTimeGrid(
-                            worldClockAvailable = worldClockAvailable,
-                            style = JotChipStyle.Sheet,
-                            onSelectPreset = { draft.remindAt(it.draftTime().resolve(System.currentTimeMillis()).dueAt) },
-                            onPickTime = { scheduling = true },
-                            onPickWorldTime = {
-                                runCatching {
-                                    worldTimeLauncher.launch(
-                                        JotWorldClockBridge.buildPickTimeIntent(
-                                            initialEpochMs = draft.schedule?.dueAt,
-                                            initialZoneId = draft.schedule?.sourceZoneId,
-                                            promptText = draft.edited().text,
-                                        )
-                                    )
-                                }
+                    JotEditorOption("Reminder") {
+                        JotSegmented(
+                            segments = listOf(
+                                JotSegment("Off", scheme.secondaryContainer, scheme.onSecondaryContainer),
+                                JotSegment("Nudge", scheme.tertiaryContainer, scheme.onTertiaryContainer),
+                                JotSegment("Alarm", scheme.errorContainer, scheme.onErrorContainer),
+                            ),
+                            selectedIndex = when {
+                                draft.schedule == null || draft.tier == JotAlertTier.Passive -> 0
+                                draft.tier == JotAlertTier.Nudge -> 1
+                                else -> 2
+                            },
+                            onSelect = { index ->
+                                val next = draft.schedule ?: JotSchedule(System.currentTimeMillis() + 60 * 60_000L)
+                                draft.schedule(next.takeIf { index > 0 }, alarm = index == 2)
                             },
                         )
                     }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "List",
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    JotSegmented(
-                        segments = JotBucket.entries.map {
-                            JotSegment(it.name, scheme.secondaryContainer, scheme.onSecondaryContainer)
-                        },
-                        selectedIndex = draft.bucket.ordinal,
-                        onSelect = { draft.bucket = JotBucket.entries[it] },
-                    )
+                    // "In 15 minutes" would shift a whole series; those are changed in the scheduler.
+                    if (draft.schedule?.repeat == null) {
+                        JotEditorOption("Remind in") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                JotQuickTime.entries.forEach { preset ->
+                                    JotChip(
+                                        label = preset.label,
+                                        style = JotChipStyle.Sheet,
+                                        fillWidth = true,
+                                        onClick = {
+                                            draft.remindAt(preset.draftTime().resolve(System.currentTimeMillis()).dueAt)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    JotEditorOption("List") {
+                        JotSegmented(
+                            segments = JotBucket.entries.map {
+                                JotSegment(it.name, scheme.secondaryContainer, scheme.onSecondaryContainer)
+                            },
+                            selectedIndex = draft.bucket.ordinal,
+                            onSelect = { draft.bucket = JotBucket.entries[it] },
+                        )
+                    }
                 }
             }
 
@@ -416,7 +366,7 @@ private fun JotEditor(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(start = 12.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -445,6 +395,16 @@ private fun JotEditor(
                             draft.isSettled = true
                             onArchive(draft.base)
                         },
+                    )
+                }
+                if (draft.schedule != null && draft.tier == JotAlertTier.Alarm) {
+                    JotIconButton(
+                        icon = R.drawable.alarm_24px,
+                        contentDescription = "Preview alarm",
+                        tint = scheme.onSurfaceVariant,
+                        buttonSize = 36.dp,
+                        iconSize = 18.dp,
+                        onClick = { onPreviewAlarm(draft.edited()) },
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -478,6 +438,22 @@ private fun JotEditor(
                 draft.schedule(schedule, alarm)
             },
         )
+    }
+}
+
+/** One setting of the editor: its name on the left, its control lined up with the others. */
+@Composable
+private fun JotEditorOption(label: String, control: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(84.dp),
+        )
+        Box(Modifier.weight(1f)) { control() }
     }
 }
 

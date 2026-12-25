@@ -199,8 +199,10 @@ class JotBoardModelTest {
         )
         assertEquals(listOf("within_week"), modelDay0.scheduled.map { it.id })
         assertEquals(listOf("untimed"), modelDay0.today.map { it.id })
-        assertTrue(modelDay0.pinned.isEmpty())
-        assertEquals(listOf("day_8", "far_pinned"), modelDay0.upcoming.map { it.id })
+        // A pin keeps a jot on Home however far off it is, in its place on the timeline.
+        assertEquals(listOf("far_pinned"), modelDay0.pinned.map { it.id })
+        assertEquals(listOf("within_week", "far_pinned"), modelDay0.timed.map { it.id })
+        assertEquals(listOf("day_8"), modelDay0.upcoming.map { it.id })
         // Permissions still stay gated because an upcoming full-screen alarm is armed.
         assertTrue(modelDay0.hasArmedAlarm)
         assertTrue(modelDay0.hasArmedNudge)
@@ -213,7 +215,40 @@ class JotBoardModelTest {
             zone = kolkata,
         )
         assertEquals(listOf("within_week", "day_8"), modelDay1.scheduled.map { it.id })
-        assertEquals(listOf("far_pinned"), modelDay1.upcoming.map { it.id })
+        assertTrue(modelDay1.upcoming.isEmpty())
+    }
+
+    @Test
+    fun collapsedCoverTimelineNeverHidesPinnedJots() {
+        val now = 1_760_000_000_000L
+        fun timed(count: Int, pinned: Set<Int>) = JotBoardModel.from(
+            tasks = (1..count).map {
+                JotTask(
+                    id = "$it",
+                    text = "$it",
+                    pinned = it in pinned,
+                    dueAt = now + it * 3600_000L,
+                    alertTier = JotAlertTier.Nudge,
+                )
+            },
+            nowMillis = now,
+        ).coverTimed.map { it.id }
+
+        assertEquals(listOf("1", "2", "3", "4"), timed(4, emptySet()))
+        assertEquals(listOf("1", "2", "3"), timed(6, emptySet()))
+        assertEquals(listOf("1", "2", "3", "5"), timed(6, setOf(2, 5)))
+    }
+
+    @Test
+    fun swipeSettlesByDistanceOrFlick() {
+        assertEquals(JotSwipeEnd.Pin, jotSwipeEnd(offset = 80f, velocity = 0f))
+        assertEquals(JotSwipeEnd.Pin, jotSwipeEnd(offset = 40f, velocity = 900f))
+        assertEquals(JotSwipeEnd.Rest, jotSwipeEnd(offset = 10f, velocity = 900f))
+        assertEquals(JotSwipeEnd.Rest, jotSwipeEnd(offset = 80f, velocity = -900f))
+        assertEquals(JotSwipeEnd.Tray, jotSwipeEnd(offset = -60f, velocity = 0f))
+        assertEquals(JotSwipeEnd.Tray, jotSwipeEnd(offset = -10f, velocity = -900f))
+        assertEquals(JotSwipeEnd.Rest, jotSwipeEnd(offset = -30f, velocity = 0f))
+        assertEquals(JotSwipeEnd.Rest, jotSwipeEnd(offset = -100f, velocity = 900f))
     }
 
     @Test

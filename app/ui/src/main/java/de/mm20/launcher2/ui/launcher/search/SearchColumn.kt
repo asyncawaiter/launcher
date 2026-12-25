@@ -556,17 +556,17 @@ private fun SearchPanes(
                     // the inspector lists them.
                     if (!split && hero == null) TopAppInlineShortcuts(topApp = enterItem as? Application)
                     if (topHits.isNotEmpty() && reverse) SectionLabel(R.string.search_section_top_hits, reverse)
+                }
 
-                    // Nothing here is what the query names. It is not dressed up as a top hit: one
-                    // plain row offers to take the query elsewhere, and Enter runs it.
-                    fallback?.let { elsewhere ->
-                        CardRows(key = "fallback", ids = listOf(elsewhere.id), reverse = reverse) {
-                            CommandRow(
-                                command = elsewhere.command,
-                                highlight = elsewhere.id == enterId,
-                                onClick = { viewModel.launch(context, elsewhere) },
-                            )
-                        }
+                // Nothing here is what the query names. It is not dressed up as a top hit: one
+                // plain row offers to take the query elsewhere, and Enter runs it.
+                fallback?.let { elsewhere ->
+                    CardRows(key = "fallback", ids = listOf(elsewhere.id), reverse = reverse) {
+                        CommandRow(
+                            command = elsewhere.command,
+                            highlight = elsewhere.id == enterId,
+                            onClick = { viewModel.launch(context, elsewhere) },
+                        )
                     }
                 }
 

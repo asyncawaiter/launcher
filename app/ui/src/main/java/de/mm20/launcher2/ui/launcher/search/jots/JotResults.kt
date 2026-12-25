@@ -185,7 +185,11 @@ internal fun JotRow(
             Icon(
                 painter = painterResource(R.drawable.keep_24px),
                 contentDescription = stringResource(
-                    if (task.pinned) R.string.search_jot_unpin else R.string.search_jot_pin
+                    when {
+                        task.pinned -> R.string.search_jot_unpin
+                        task.hasActiveTrigger -> R.string.search_jot_keep_on_home
+                        else -> R.string.search_jot_pin
+                    }
                 ),
                 modifier = Modifier.size(20.dp),
                 tint = if (task.pinned) MaterialTheme.colorScheme.primary else muted,
