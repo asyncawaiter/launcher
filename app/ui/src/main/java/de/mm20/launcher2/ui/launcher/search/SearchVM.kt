@@ -177,7 +177,8 @@ class SearchVM : ViewModel(), KoinComponent {
     private var lastAutoExpandedOtpKey: String? = null
     private val dismissedOtpKeys = mutableSetOf<String>()
 
-    val profiles = profileManager.profiles
+    /** The profiles with a tab. Cloned apps are listed with the personal ones. */
+    val profiles = profileManager.profiles.map { list -> list.filter { it.type != Profile.Type.Clone } }
     val profileStates = profileManager.profileStates
     val hasProfilesPermission = permissionsManager.hasPermission(PermissionGroup.ManageProfiles)
 

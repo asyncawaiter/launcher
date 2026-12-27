@@ -392,14 +392,14 @@ private fun ProfilePills(
 
 internal val Profile.Type.labelRes: Int
     get() = when (this) {
-        Profile.Type.Personal -> R.string.apps_profile_main
+        Profile.Type.Personal, Profile.Type.Clone -> R.string.apps_profile_main
         Profile.Type.Work -> R.string.apps_profile_work
         Profile.Type.Private -> R.string.apps_profile_private
     }
 
 @DrawableRes
 private fun Profile.Type.iconRes(selected: Boolean): Int = when (this) {
-    Profile.Type.Personal -> if (selected) R.drawable.person_24px_filled else R.drawable.person_24px
+    Profile.Type.Personal, Profile.Type.Clone -> if (selected) R.drawable.person_24px_filled else R.drawable.person_24px
     Profile.Type.Work -> if (selected) R.drawable.enterprise_24px_filled else R.drawable.enterprise_24px
     Profile.Type.Private -> if (selected) R.drawable.encrypted_24px_filled else R.drawable.encrypted_24px
 }

@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,6 +72,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -135,6 +136,7 @@ internal fun jotSwipeEnd(offset: Float, velocity: Float): JotSwipeEnd {
 internal fun JotUntimedPane(
     model: JotBoardModel,
     listState: LazyListState,
+    pinScrollState: ScrollState,
     showDone: Boolean,
     brief: Boolean,
     controller: JotBoardController,
@@ -251,17 +253,16 @@ internal fun JotUntimedPane(
         }
     }
 
-    Column(
+    JotSplitColumn(
         modifier = modifier
             .fillMaxWidth()
             .jotGlass(JotShapes.Panel)
             .padding(bottom = if (brief) 0.dp else 4.dp),
     ) {
         if (pinnedTasks.isNotEmpty()) {
-            val pinScrollState = rememberScrollState()
-            val capPinHeight = pinnedTasks.size > 4
             Column(
                 modifier = Modifier
+                    .layoutId(JotSplit.Rest)
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 3.dp),
             ) {
@@ -271,15 +272,12 @@ internal fun JotUntimedPane(
                 )
                 Column(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
-                        .then(
-                            if (capPinHeight) {
-                                Modifier
-                                    .heightIn(max = 220.dp)
-                                    .verticalScroll(pinScrollState)
-                            } else {
-                                Modifier
-                            }
+                        // Without anything to scroll, drags are left to the home screen.
+                        .verticalScroll(
+                            state = pinScrollState,
+                            enabled = pinScrollState.canScrollForward || pinScrollState.canScrollBackward,
                         ),
                 ) {
                     pinnedTasks.forEach { task ->
@@ -335,34 +333,35 @@ internal fun JotUntimedPane(
                     )
                 }
             }
-            return
+            return@JotSplitColumn
         }
+        if (scrollRows.isEmpty()) return@JotSplitColumn
 
-        if (openScrollCount > 0 && primaryHeaderTitle != null) {
-            JotPaneSectionHeader(
-                title = primaryHeaderTitle,
-                count = primaryHeaderCount,
-                hiddenAboveCount = hiddenAboveCount,
-                hiddenBelowCount = hiddenBelowCount,
-                onScrollToTop = {
-                    if (scrollRows.isNotEmpty()) {
-                        scope.launch {
-                            listState.animateScrollToItem(scrollRows.lastIndex)
+        Column(modifier = Modifier.layoutId(JotSplit.First)) {
+            if (openScrollCount > 0 && primaryHeaderTitle != null) {
+                JotPaneSectionHeader(
+                    title = primaryHeaderTitle,
+                    count = primaryHeaderCount,
+                    hiddenAboveCount = hiddenAboveCount,
+                    hiddenBelowCount = hiddenBelowCount,
+                    onScrollToTop = {
+                        if (scrollRows.isNotEmpty()) {
+                            scope.launch {
+                                listState.animateScrollToItem(scrollRows.lastIndex)
+                            }
                         }
-                    }
-                },
-                onScrollToBottom = {
-                    if (scrollRows.isNotEmpty()) {
-                        scope.launch {
-                            listState.animateScrollToItem(0)
+                    },
+                    onScrollToBottom = {
+                        if (scrollRows.isNotEmpty()) {
+                            scope.launch {
+                                listState.animateScrollToItem(0)
+                            }
                         }
-                    }
-                },
-                modifier = Modifier.padding(top = if (pinnedTasks.isEmpty()) 4.dp else 2.dp),
-            )
-        }
+                    },
+                    modifier = Modifier.padding(top = if (pinnedTasks.isEmpty()) 4.dp else 2.dp),
+                )
+            }
 
-        if (scrollRows.isNotEmpty()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier

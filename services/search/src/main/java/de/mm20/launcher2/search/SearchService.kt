@@ -292,6 +292,7 @@ internal class SearchServiceImpl(
     override fun getAllApps(): Flow<AllAppsResults> {
         return profileManager.profiles.flatMapLatest { profiles ->
             val standardProfile = profiles.find { it.type == Profile.Type.Personal }
+            val cloneProfile = profiles.find { it.type == Profile.Type.Clone }
             val workProfile = profiles.find { it.type == Profile.Type.Work }
             val privateSpace = profiles.find { it.type == Profile.Type.Private }
             appRepository.search("", false)
@@ -303,6 +304,10 @@ internal class SearchServiceImpl(
                     for (app in apps) {
                         when {
                             standardProfile != null && app.user == standardProfile.userHandle -> standardProfileApps.add(
+                                app
+                            )
+
+                            cloneProfile != null && app.user == cloneProfile.userHandle -> standardProfileApps.add(
                                 app
                             )
 

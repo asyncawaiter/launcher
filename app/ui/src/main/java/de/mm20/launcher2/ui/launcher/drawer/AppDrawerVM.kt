@@ -76,9 +76,11 @@ class AppDrawerVM : FavoritesVM() {
     val profileStates: Flow<Map<Profile.Type, Profile.State>> = profileManager.profileStates
     val hasProfilesPermission: Flow<Boolean> = permissionsManager.hasPermission(PermissionGroup.ManageProfiles)
 
-    /** The profiles besides the personal one that have a pill: there, and not hidden away. */
+    /** The profiles besides the personal one (which includes clones) that have a pill: there, and not hidden away. */
     val extraProfiles: Flow<List<Profile>> = combine(profileManager.profiles, profileStates) { profiles, states ->
-        profiles.filter { it.type != Profile.Type.Personal && states[it.type]?.hidden == false }
+        profiles.filter {
+            it.type != Profile.Type.Personal && it.type != Profile.Type.Clone && states[it.type]?.hidden == false
+        }
     }.distinctUntilChanged()
 
     private val picked = MutableStateFlow<DrawerFilter>(DrawerFilter.All)

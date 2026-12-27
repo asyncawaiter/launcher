@@ -37,6 +37,12 @@ data class Profile(
          * The private space profile (Android 15+)
          */
         Private,
+
+        /**
+         * Second copies of apps, such as Samsung's Dual Messenger. They are listed with the
+         * personal apps, so this profile has no tab of its own.
+         */
+        Clone,
     }
 
     data class State(

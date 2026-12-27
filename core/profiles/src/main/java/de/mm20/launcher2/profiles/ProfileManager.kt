@@ -51,7 +51,7 @@ class ProfileManager(
         MutableStateFlow(mapOf<Profile.Type, ProfileWithState>())
 
     /**
-     * List of all profiles, sorted by type (Personal, Work, Private)
+     * List of all profiles, sorted by type (Personal, Work, Private, Clone)
      */
     val profiles: Flow<List<Profile>> = profileMap.map {
         it.values.map { it.profile }.sortedBy { it.type }
@@ -201,6 +201,7 @@ class ProfileManager(
             return when (launcherUserInfo?.userType) {
                 UserManager.USER_TYPE_PROFILE_PRIVATE -> Profile.Type.Private
                 UserManager.USER_TYPE_PROFILE_MANAGED -> Profile.Type.Work
+                UserManager.USER_TYPE_PROFILE_CLONE -> Profile.Type.Clone
                 else -> Profile.Type.Personal
 
             }

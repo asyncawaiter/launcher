@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -39,9 +41,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -67,8 +71,8 @@ internal val UNFOLDED_MAX_WIDTH = 704.dp
  * The home screen's notes and reminders board (Direction C — Clock First, Refined).
  *
  * - **Cover:** Upper glass slab holds fixed Pinned jots + scrollable Today/Morning/Done rows;
- *   lower glass slab houses the compact linear timeline rail (next 3 alerts and any pinned ones always visible, with
- *   a `"N more this week"` expand rail when 5+ alerts are armed) paired with the inset `New jot`
+ *   lower glass slab houses the compact linear timeline rail (every alert while there is room; once the screen is full,
+ *   the next 3 and any pinned ones with a `"N more this week"` expand rail) paired with the inset `New jot`
  *   capture field. On quiet days with zero timed jots, the timeline disappears cleanly and only
  *   the standalone capture bar sits above the dock.
  * - **Unfolded:** Unified `704dp` width matching the dock, hinge-aware two-page split with a
@@ -144,15 +148,31 @@ fun JotBoard(
 
     val mainListState = rememberLazyListState()
     val timedListState = rememberLazyListState()
+    val pinScrollState = rememberScrollState()
+    val railScrollState = rememberScrollState()
+    val railFolded = remember { mutableStateOf(false) }
+
+    // A reminder that was just added or moved may be on a row the Cover timeline had to fold away.
+    val reveal = controller.revealTaskId
+    LaunchedEffect(reveal, model, isUnfolded, controller.timelineExpanded) {
+        if (reveal == null || isUnfolded || controller.timelineExpanded) return@LaunchedEffect
+        if (model.timed.none { it.id == reveal }) return@LaunchedEffect
+        // Whether it fits is only known once the new row has been laid out.
+        withFrameNanos { }
+        withFrameNanos { }
+        if (railFolded.value && model.coverTimed.none { it.id == reveal }) {
+            controller.updateTimelineExpanded(true)
+        } else {
+            controller.consumeReveal(reveal)
+        }
+    }
 
     val currentOnScrollAtTopChanged by rememberUpdatedState(onScrollAtTopChanged)
-    // Many pinned reminders outgrow a fixed column, so then the collapsed timeline scrolls too.
-    val coverTimelineScrolls = controller.timelineExpanded || model.coverTimed.size > 4
-    val atRest by remember(isUnfolded, coverTimelineScrolls) {
+    val showsTimedList = isUnfolded || controller.timelineExpanded
+    val atRest by remember(showsTimedList) {
         derivedStateOf {
-            val mainAtRest = !mainListState.canScrollBackward
-            val timedAtRest = (!isUnfolded && !coverTimelineScrolls) || !timedListState.canScrollBackward
-            mainAtRest && timedAtRest
+            val timedAtRest = if (showsTimedList) !timedListState.canScrollBackward else !railScrollState.canScrollBackward
+            !mainListState.canScrollBackward && !pinScrollState.canScrollBackward && timedAtRest
         }
     }
     LaunchedEffect(atRest) {
@@ -170,6 +190,7 @@ fun JotBoard(
                 Lifecycle.Event.ON_STOP -> {
                     mainListState.requestScrollToItem(0)
                     timedListState.requestScrollToItem(0)
+                    controller.resetTimeline()
                     if (model.timed.isEmpty()) holdEmptyTimedPage = false
                 }
                 else -> Unit
@@ -337,6 +358,7 @@ fun JotBoard(
                                 JotUntimedPane(
                                     model = model,
                                     listState = mainListState,
+                                    pinScrollState = pinScrollState,
                                     showDone = showDone,
                                     brief = false,
                                     controller = controller,
@@ -386,6 +408,7 @@ fun JotBoard(
                             JotUntimedPane(
                                 model = model,
                                 listState = mainListState,
+                                pinScrollState = pinScrollState,
                                 showDone = showDone,
                                 brief = false,
                                 controller = controller,
@@ -414,33 +437,29 @@ fun JotBoard(
             val timed = model.timed
             val foldableTimeline = foldedTimedCount > 0
             val timelineExpanded = foldableTimeline && controller.timelineExpanded
-            val visibleTimed = if (timelineExpanded) timed else model.coverTimed
             val hasUntimed = model.untimedPinned.isNotEmpty() || model.morning.isNotEmpty() ||
                 model.today.isNotEmpty() || model.completed.isNotEmpty()
 
-            // Anchor the whole Cover stack to the bottom right above the dock
-            Column(
+            // Both panels grow with their content until the screen is full. Only then does the
+            // timeline fold, and only then does a list scroll. Anchored right above the dock.
+            JotSplitColumn(
                 modifier = Modifier
                     .weight(1f)
+                    .wrapContentHeight(Alignment.Bottom)
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+                spacing = 8.dp,
             ) {
                 if (hasUntimed) {
                     JotUntimedPane(
                         model = model,
                         listState = mainListState,
+                        pinScrollState = pinScrollState,
                         showDone = showDone,
                         brief = timelineExpanded,
                         controller = controller,
                         onCollapseTimeline = { controller.updateTimelineExpanded(false) },
-                        modifier = if (timelineExpanded) {
-                            Modifier.fillMaxWidth()
-                        } else {
-                            Modifier
-                                .weight(1f, fill = false)
-                                .fillMaxWidth()
-                        },
+                        modifier = Modifier.layoutId(if (timelineExpanded) JotSplit.Rest else JotSplit.First),
                     )
                 }
 
@@ -453,35 +472,14 @@ fun JotBoard(
                     // Shared glass deck: linear timeline rail directly over the inset capture field
                     Column(
                         modifier = Modifier
-                            .then(if (coverTimelineScrolls) Modifier.weight(1f, fill = false) else Modifier)
+                            .layoutId(if (timelineExpanded) JotSplit.First else JotSplit.Rest)
                             .fillMaxWidth()
                             .jotGlass(JotShapes.Panel)
                             .animateContentSize(animationSpec = tween(220)),
                     ) {
-                        if (coverTimelineScrolls) {
-                            JotTimelineList(
-                                tasks = visibleTimed,
-                                state = timedListState,
-                                nowMillis = nowMillis,
-                                twentyFourHours = twentyFourHours,
-                                showHeadlineClock = false,
-                                hasTailBelow = foldableTimeline && !timelineExpanded,
-                                controller = controller,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        } else {
-                            JotTimelineStaticColumn(
-                                tasks = visibleTimed,
-                                nowMillis = nowMillis,
-                                twentyFourHours = twentyFourHours,
-                                hasTailBelow = foldableTimeline,
-                                controller = controller,
-                            )
-                        }
-
-                        if (foldableTimeline) {
+                        val timelineTail = @Composable { hiddenCount: Int ->
                             JotTimelineTail(
-                                label = if (timelineExpanded) "Show less" else "$foldedTimedCount more this week",
+                                label = if (timelineExpanded) "Show less" else "$hiddenCount more this week",
                                 iconRes = if (timelineExpanded) {
                                     R.drawable.keyboard_arrow_down_24px
                                 } else {
@@ -492,6 +490,41 @@ fun JotBoard(
                                 onClick = controller::toggleTimelineExpanded,
                                 onVerticalSwipe = { expandUp -> controller.updateTimelineExpanded(expandUp) },
                             )
+                        }
+                        if (timelineExpanded) {
+                            JotTimelineList(
+                                tasks = timed,
+                                state = timedListState,
+                                nowMillis = nowMillis,
+                                twentyFourHours = twentyFourHours,
+                                showHeadlineClock = false,
+                                hasTailBelow = false,
+                                controller = controller,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            timelineTail(0)
+                        } else {
+                            // A row in use stays, even if opening it is what uses up the room.
+                            val keep = model.coverTimed.mapTo(HashSet()) { it.id }
+                            controller.expandedTaskId?.let(keep::add)
+                            controller.swipedTaskId?.let(keep::add)
+                            JotTimelineRail(
+                                tasks = timed,
+                                keep = keep,
+                                folded = railFolded,
+                                scrollState = railScrollState,
+                                modifier = Modifier.weight(1f, fill = false),
+                                tail = timelineTail,
+                            ) { index, task ->
+                                JotTimelineCoverRow(
+                                    task = task,
+                                    isFirst = index == 0,
+                                    isLast = index == timed.lastIndex,
+                                    nowMillis = nowMillis,
+                                    twentyFourHours = twentyFourHours,
+                                    controller = controller,
+                                )
+                            }
                         }
 
                         JotCaptureBar(

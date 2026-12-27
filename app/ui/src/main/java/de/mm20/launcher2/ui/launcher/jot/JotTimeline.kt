@@ -125,44 +125,31 @@ internal fun JotTimelineList(
     }
 }
 
-/**
- * Non-scrolling compact timeline column for Cover at rest (shows up to 3–4 rows cleanly sized to
- * their exact height without nested scroll overhead).
- */
+/** A row of the Cover timeline while it is not opened up, see [JotTimelineRail]. */
 @Composable
-internal fun JotTimelineStaticColumn(
-    tasks: List<JotTask>,
+internal fun JotTimelineCoverRow(
+    task: JotTask,
+    isFirst: Boolean,
+    isLast: Boolean,
     nowMillis: Long,
     twentyFourHours: Boolean,
-    hasTailBelow: Boolean,
     controller: JotBoardController,
-    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-    ) {
-        tasks.forEachIndexed { index, task ->
-            val isNext = index == 0
-            val isLast = index == tasks.lastIndex
-            JotTimelineRow(
-                task = task,
-                isFirst = isNext,
-                isLast = isLast,
-                showHeadlineClock = false,
-                hasTailBelow = hasTailBelow,
-                gutterWidth = COVER_GUTTER_WIDTH,
-                nowMillis = nowMillis,
-                twentyFourHours = twentyFourHours,
-                expanded = controller.expandedTaskId == task.id,
-                swipedOpen = controller.swipedTaskId == task.id,
-                editing = controller.editDraft?.id == task.id,
-                completing = task.id in controller.completingIds,
-                controller = controller,
-            )
-        }
-    }
+    JotTimelineRow(
+        task = task,
+        isFirst = isFirst,
+        isLast = isLast,
+        showHeadlineClock = false,
+        hasTailBelow = false,
+        gutterWidth = COVER_GUTTER_WIDTH,
+        nowMillis = nowMillis,
+        twentyFourHours = twentyFourHours,
+        expanded = controller.expandedTaskId == task.id,
+        swipedOpen = controller.swipedTaskId == task.id,
+        editing = controller.editDraft?.id == task.id,
+        completing = task.id in controller.completingIds,
+        controller = controller,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

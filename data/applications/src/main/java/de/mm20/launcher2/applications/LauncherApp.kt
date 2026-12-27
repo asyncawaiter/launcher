@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Process
 import android.os.UserHandle
+import android.os.UserManager
 import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.getSystemService
@@ -40,6 +41,7 @@ internal data class LauncherApp(
     internal val userSerialNumber: Long,
     override val labelOverride: String? = null,
     override val score: ResultScore = ResultScore.Unspecified,
+    private val isClone: Boolean = false,
 ) : Application {
 
     override val componentName: ComponentName
@@ -51,7 +53,8 @@ internal data class LauncherApp(
     internal val targetActivity: String?
         get() = if (isAtLeastApiLevel(31)) launcherActivityInfo.activityInfo.targetActivity else null
 
-    override val label: String = launcherActivityInfo.label.toString()
+    // A clone has the same name and icon as the original, and lists like search show no badge.
+    override val label: String = launcherActivityInfo.label.toString().let { if (isClone) "$it 2" else it }
 
     /**
      * Cached result of the normalized label.
@@ -74,6 +77,7 @@ internal data class LauncherApp(
         isSuspended = launcherActivityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SUSPENDED != 0,
         userSerialNumber = launcherActivityInfo.user.getSerialNumber(context),
         score = score,
+        isClone = isCloneProfile(context, launcherActivityInfo.user),
     )
 
     override val user: UserHandle
@@ -345,6 +349,12 @@ internal data class LauncherApp(
 
                 else -> null
             }
+        }
+
+        private fun isCloneProfile(context: Context, user: UserHandle): Boolean {
+            if (user == Process.myUserHandle() || !isAtLeastApiLevel(35)) return false
+            return context.getSystemService<LauncherApps>()?.getLauncherUserInfo(user)?.userType ==
+                    UserManager.USER_TYPE_PROFILE_CLONE
         }
 
         fun getPackageVersionName(context: Context, packageName: String): String? {

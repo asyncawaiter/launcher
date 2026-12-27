@@ -283,7 +283,7 @@ internal class JotBoardController(
     var completingIds by mutableStateOf(emptySet<String>())
         private set
 
-    /** A freshly added task that its list should scroll into view. */
+    /** A freshly added or moved task that its list should bring into view. */
     var revealTaskId by mutableStateOf<String?>(null)
         private set
 
@@ -300,6 +300,11 @@ internal class JotBoardController(
         swipedTaskId = null
         expandedTaskId = null
         timelineExpanded = expanded
+    }
+
+    /** Leaving the home screen folds the timeline again, without the feedback of a tap. */
+    fun resetTimeline() {
+        timelineExpanded = false
     }
 
     fun openSwipe(taskId: String) {
@@ -346,7 +351,6 @@ internal class JotBoardController(
         if (task.waitsInUpcoming()) {
             notifyHiddenBeyondWeek(task)
         } else {
-            revealIfBuriedOnTimeline(task)
             revealTaskId = task.id
         }
     }
@@ -442,7 +446,11 @@ internal class JotBoardController(
         if (swipedTaskId == task.id) swipedTaskId = null
         JotBoardRepository.togglePin(context, task.id)
         val updated = JotBoardRepository.getTask(context, task.id) ?: return
-        if (updated.waitsInUpcoming()) notifyHiddenBeyondWeek(updated) else revealTaskId = task.id
+        when {
+            updated.waitsInUpcoming() -> notifyHiddenBeyondWeek(updated)
+            // Unpinning a reminder lets the Cover timeline fold it away again, so do not chase it.
+            updated.pinned || !updated.hasActiveTrigger -> revealTaskId = task.id
+        }
     }
 
     fun edit(task: JotTask, fromTimed: Boolean = task.hasActiveTrigger) {
@@ -463,7 +471,7 @@ internal class JotBoardController(
             if (saved.waitsInUpcoming()) {
                 notifyHiddenBeyondWeek(saved)
             } else {
-                revealIfBuriedOnTimeline(saved)
+                revealTaskId = saved.id
             }
         }
         return saved
@@ -573,17 +581,8 @@ internal class JotBoardController(
         val moved = updated.dueAt != task.dueAt
         if (moved && updated.waitsInUpcoming()) {
             notifyHiddenBeyondWeek(updated)
-        } else {
-            revealIfBuriedOnTimeline(updated)
-        }
-    }
-
-    /** If a newly scheduled jot lands on a row the collapsed Cover timeline hides, open the rail. */
-    private fun revealIfBuriedOnTimeline(task: JotTask) {
-        if (!task.hasActiveTrigger) return
-        val model = JotBoardModel.from(JotBoardRepository.tasks.value)
-        if (model.timed.any { it.id == task.id } && model.coverTimed.none { it.id == task.id }) {
-            timelineExpanded = true
+        } else if (updated.hasActiveTrigger) {
+            revealTaskId = updated.id
         }
     }
 
