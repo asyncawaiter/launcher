@@ -3,6 +3,7 @@ package de.mm20.launcher2.ui.launcher
 import android.content.Intent
 import com.android.launcher3.GestureNavContract
 import de.mm20.launcher2.ui.launcher.scaffold.ScaffoldPage
+import de.mm20.launcher2.ui.launcher.tent.TentDesk
 
 
 class LauncherActivity: SharedLauncherActivity(LauncherActivityMode.Launcher) {
@@ -19,8 +20,16 @@ class LauncherActivity: SharedLauncherActivity(LauncherActivityMode.Launcher) {
         }
     }
 
+    private val tentDesk by lazy { TentDesk(this) }
+
+    override fun onResume() {
+        super.onResume()
+        tentDesk.start()
+    }
+
     override fun onPause() {
         super.onPause()
+        tentDesk.stop()
         enterHomeTransitionManager.clear()
     }
 }

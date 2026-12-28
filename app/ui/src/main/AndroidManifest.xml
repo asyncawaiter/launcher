@@ -47,6 +47,20 @@
 
         </activity>
 
+        <!-- T3's desk view asks here for Claude's or Gemini's voice mode. -->
+        <activity
+            android:name=".launcher.tent.StartVoiceActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="de.mm20.launcher2.action.START_VOICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".assistant.AssistantActivity"
             android:excludeFromRecents="true"
