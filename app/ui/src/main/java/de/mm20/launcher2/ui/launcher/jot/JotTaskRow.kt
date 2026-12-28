@@ -3,6 +3,7 @@ package de.mm20.launcher2.ui.launcher.jot
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -39,13 +40,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +94,11 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private val PLACEMENT_SPEC = spring(
+    stiffness = Spring.StiffnessMediumLow,
+    visibilityThreshold = IntOffset.VisibilityThreshold,
+)
+
 private const val TYPE_SUB_HEADER = 0
 private const val TYPE_ACTIVE = 1
 private const val TYPE_DONE_HEADER = 2
@@ -124,9 +130,8 @@ internal fun jotSwipeEnd(offset: Float, velocity: Float): JotSwipeEnd {
  * Unified untimed glass slab for Direction C (used on both Cover's upper card and Unfolded's right
  * page).
  *
- * - Up to 3 pinned untimed jots stay fixed above a crisp hairline divider (zero redundant pin
- *   icons).
- * - Below the divider sits a fixed live section header (`Today 8` + `5 above ^` when rows scroll
+ * - Pinned untimed jots stay fixed at the top in an amber card of their own.
+ * - Below it sits a fixed live section header (`Today 8` + `5 above ^` when rows scroll
  *   above the viewport) and a bottom-anchored scrollable list of compact `44dp` rows with snap
  *   fling so rows rest on whole-row boundaries.
  * - When [brief] is true (Cover while the timeline is expanded), the fixed pins remain and the
@@ -143,27 +148,40 @@ internal fun JotUntimedPane(
     onCollapseTimeline: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val scope = rememberCoroutineScope()
+    val reorder = remember(controller, listState) {
+        JotReorderState(
+            scope = scope,
+            onPickUp = controller::beginReorder,
+            onSwap = {
+                controller.reorderStep()
+                // The list would otherwise scroll along with the row at its edge.
+                listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            },
+            onDrop = controller::reorder,
+        )
+    }
     // All untimed pinned jots live in ONE single Pinned block at the top (never split into a
     // second redundant "Pinned 1" section below the divider).
-    val pinnedTasks = model.untimedPinned
+    val pinnedTasks = reorder.arrange(model.untimedPinned)
+    val morning = reorder.arrange(model.morning)
+    val today = reorder.arrange(model.today)
     val hasScrollContent = model.morning.isNotEmpty() ||
         model.today.isNotEmpty() || model.completed.isNotEmpty()
 
     if (pinnedTasks.isEmpty() && !hasScrollContent) return
 
-    val scope = rememberCoroutineScope()
-
     // Bottom-to-top rows for reverseLayout = true (so newest untimed jots rest at the bottom).
-    val scrollRows = remember(model.morning, model.today, model.completed, showDone) {
+    val scrollRows = remember(morning, today, model.completed, showDone) {
         buildList<UntimedListItem> {
             var emittedSection = false
             if (model.morning.isNotEmpty()) {
-                model.morning.forEach { add(UntimedListItem.Active(it, "Morning")) }
+                morning.forEach { add(UntimedListItem.Active(it, "Morning")) }
                 emittedSection = true
             }
             if (model.today.isNotEmpty()) {
                 if (emittedSection) add(UntimedListItem.SubHeader("sub_today", "Today", model.today.size))
-                model.today.forEach { add(UntimedListItem.Active(it, "Today")) }
+                today.forEach { add(UntimedListItem.Active(it, "Today")) }
             }
             if (model.completed.isNotEmpty()) {
                 add(UntimedListItem.DoneHeader(model.completed.size, showDone))
@@ -262,41 +280,46 @@ internal fun JotUntimedPane(
         if (pinnedTasks.isNotEmpty()) {
             Column(
                 modifier = Modifier
-                    .layoutId(JotSplit.Rest)
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 3.dp),
+                    .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (hasScrollContent) 4.dp else 2.dp)
+                    .jotGlass(JotShapes.InsetField, color = JotColors.PinnedCard, border = JotColors.PinnedHairline)
+                    .padding(top = 3.dp, bottom = 3.dp),
             ) {
                 JotPaneSectionHeader(
                     title = "Pinned",
+                    icon = R.drawable.keep_24px,
+                    color = JotColors.SwipePinInk,
                     count = if (pinnedTasks.size > 3) pinnedTasks.size else null,
                 )
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .fillMaxWidth()
-                        // Without anything to scroll, drags are left to the home screen.
+                        // Pinned jots are always all shown, and what is below gives way. This only
+                        // scrolls once they alone are taller than the screen.
                         .verticalScroll(
                             state = pinScrollState,
                             enabled = pinScrollState.canScrollForward || pinScrollState.canScrollBackward,
                         ),
                 ) {
+                    val ids = pinnedTasks.map { it.id }
+                    // shortcut: dragging does not scroll this card, add it if pins outgrow the screen often
                     pinnedTasks.forEach { task ->
-                        JotUntimedRow(
-                            task = task,
-                            expanded = controller.expandedTaskId == task.id,
-                            swipedOpen = controller.swipedTaskId == task.id,
-                            editing = controller.editDraft?.id == task.id,
-                            completing = task.id in controller.completingIds,
-                            controller = controller,
-                        )
+                        // Keyed, or swapping two rows would hand the drag over to the other one.
+                        key(task.id) {
+                            JotUntimedRow(
+                                task = task,
+                                expanded = controller.expandedTaskId == task.id,
+                                swipedOpen = controller.swipedTaskId == task.id,
+                                editing = controller.editDraft?.id == task.id,
+                                completing = task.id in controller.completingIds,
+                                controller = controller,
+                                ids = ids,
+                                modifier = Modifier.jotReorderable(reorder, task.id, ids),
+                            )
+                        }
                     }
                 }
-            }
-            if (hasScrollContent) {
-                HorizontalDivider(
-                    color = JotColors.Divider,
-                    thickness = 1.dp,
-                )
             }
         }
 
@@ -362,6 +385,9 @@ internal fun JotUntimedPane(
                 )
             }
 
+            val morningIds = morning.map { it.id }
+            val todayIds = today.map { it.id }
+            JotReorderAutoScroll(reorder, listState)
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -400,10 +426,19 @@ internal fun JotUntimedPane(
                             editing = controller.editDraft?.id == item.task.id,
                             completing = item.task.id in controller.completingIds,
                             controller = controller,
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = tween(140),
-                                fadeOutSpec = tween(110),
-                            ),
+                            ids = if (item.section == "Morning") morningIds else todayIds,
+                            modifier = Modifier
+                                .jotReorderable(
+                                    reorder,
+                                    item.task.id,
+                                    if (item.section == "Morning") morningIds else todayIds,
+                                )
+                                .animateItem(
+                                    fadeInSpec = tween(140),
+                                    // While reordering, the rows are slid by the drag itself.
+                                    placementSpec = if (reorder.draggedId != null) null else PLACEMENT_SPEC,
+                                    fadeOutSpec = tween(110),
+                                ),
                         )
 
                         is UntimedListItem.DoneHeader -> JotDoneFooterRow(
@@ -475,6 +510,8 @@ private fun JotCountSummaryChip(label: String, count: Int) {
 private fun JotPaneSectionHeader(
     title: String,
     count: Int?,
+    icon: Int? = null,
+    color: Color = JotColors.InkMuted,
     hiddenAboveCount: Int = 0,
     hiddenBelowCount: Int = 0,
     onScrollToTop: (() -> Unit)? = null,
@@ -489,9 +526,17 @@ private fun JotPaneSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
+        if (icon != null) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(15.dp),
+            )
+        }
         Text(
             text = title,
-            color = JotColors.InkMuted,
+            color = color,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -615,12 +660,24 @@ private fun Modifier.fadeClippedScrollEdges(state: LazyListState): Modifier = th
         }
     }
 
-/** The swipe actions for screen readers, which cannot swipe a row. */
-internal fun Modifier.jotSwipeSemantics(task: JotTask, controller: JotBoardController): Modifier = semantics {
+/** The swipe actions, and moving within [ids], for screen readers, which cannot swipe or drag a row. */
+internal fun Modifier.jotSwipeSemantics(
+    task: JotTask,
+    controller: JotBoardController,
+    ids: List<String> = emptyList(),
+): Modifier = semantics {
+    val index = ids.indexOf(task.id)
+    fun move(label: String, to: Int) = CustomAccessibilityAction(label) {
+        controller.reorder(ids.toMutableList().apply { add(to, removeAt(index)) })
+        true
+    }
     customActions = listOf(
         CustomAccessibilityAction(jotPinLabel(task)) { controller.togglePin(task); true },
         CustomAccessibilityAction("Archive") { controller.archive(task); true },
         CustomAccessibilityAction("Delete") { controller.delete(task); true },
+    ) + listOfNotNull(
+        if (index > 0) move("Move up", index - 1) else null,
+        if (index in 0 until ids.lastIndex) move("Move down", index + 1) else null,
     )
 }
 
@@ -878,6 +935,7 @@ private fun JotUntimedRow(
     editing: Boolean,
     completing: Boolean,
     controller: JotBoardController,
+    ids: List<String>,
     modifier: Modifier = Modifier,
 ) {
     val rowBg = when {
@@ -898,7 +956,7 @@ private fun JotUntimedRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
-                    .jotSwipeSemantics(task, controller)
+                    .jotSwipeSemantics(task, controller, ids)
                     .clickable(
                         onClickLabel = if (swipedOpen) "Close actions" else "Edit",
                         onClick = {
@@ -933,7 +991,11 @@ private fun JotUntimedRow(
                     } else {
                         Canvas(modifier = Modifier.size(20.dp)) {
                             drawCircle(
-                                color = Color.White.copy(alpha = 0.62f),
+                                color = if (task.pinned) {
+                                    JotColors.SwipePinInk.copy(alpha = 0.8f)
+                                } else {
+                                    Color.White.copy(alpha = 0.62f)
+                                },
                                 radius = size.minDimension / 2f - 1.dp.toPx(),
                                 style = Stroke(width = 1.8.dp.toPx()),
                             )

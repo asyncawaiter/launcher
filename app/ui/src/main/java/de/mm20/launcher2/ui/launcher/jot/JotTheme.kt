@@ -58,6 +58,7 @@ internal object JotColors {
     val RailLine = Color.White.copy(alpha = 0.24f)
     val RailDotted = Color.White.copy(alpha = 0.36f)
     val EditingHighlight = Color(0xFF7DC8FF).copy(alpha = 0.13f)
+    val DraggedRow = Color(0xFF33363F)
     val ActiveRowHighlight = Color.White.copy(alpha = 0.055f)
 
     val Ink = Color.White
@@ -80,6 +81,10 @@ internal object JotColors {
     val Sky = Color(0xFFA5DCFB)
     val WorldBg = Color(0xFF7DD3FC).copy(alpha = 0.13f)
     val Archive = Color(0xFF5A9DF5)
+
+    // The pinned card, in the amber of the swipe that puts a jot there
+    val PinnedCard = Color(0xFFFFD798).copy(alpha = 0.11f)
+    val PinnedHairline = Color(0xFFFFD798).copy(alpha = 0.24f)
 
     // Overlay swipe action tray tones
     val SwipePinBg = Color(0xFF5A4727)

@@ -52,7 +52,11 @@ data class JotTask(
     val repeat: JotRepeat? = null,
     /** Rings next at this time instead. Set where moving [dueAt] would lose the real due time. */
     val snoozedUntil: Long? = null,
+    /** Where a jot was dragged to, on the scale of [createdAt]. Kept on this device, never synced. */
+    val sortAt: Long? = null,
 ) {
+    val sortKey: Long get() = sortAt ?: createdAt
+
     val isCompleted: Boolean get() = completedAt != null
 
     /** Holds something that a client or server from before these fields does not know about. */
@@ -286,6 +290,9 @@ object JotBoardRepository {
         }
         JotSyncEngine.notifyLocalMutation(context)
     }
+
+    /** @param ids the jots of one section, oldest place first. */
+    fun reorder(context: Context, ids: List<String>) = mutate(context) { it.reordered(ids) }
 
     fun setBucket(context: Context, taskId: String, bucket: JotBucket) {
         val now = System.currentTimeMillis()

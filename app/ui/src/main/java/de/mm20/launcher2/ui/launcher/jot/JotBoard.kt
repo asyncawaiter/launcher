@@ -470,7 +470,7 @@ fun JotBoard(
 
                 if (timed.isNotEmpty()) {
                     // Shared glass deck: linear timeline rail directly over the inset capture field
-                    Column(
+                    JotSplitColumn(
                         modifier = Modifier
                             .layoutId(if (timelineExpanded) JotSplit.First else JotSplit.Rest)
                             .fillMaxWidth()
@@ -500,7 +500,7 @@ fun JotBoard(
                                 showHeadlineClock = false,
                                 hasTailBelow = false,
                                 controller = controller,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.layoutId(JotSplit.First),
                             )
                             timelineTail(0)
                         } else {
@@ -513,7 +513,7 @@ fun JotBoard(
                                 keep = keep,
                                 folded = railFolded,
                                 scrollState = railScrollState,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.layoutId(JotSplit.Rest),
                                 tail = timelineTail,
                             ) { index, task ->
                                 JotTimelineCoverRow(

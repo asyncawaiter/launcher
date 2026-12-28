@@ -24,19 +24,25 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Layout ids for the two children of a [JotSplitColumn] that compete for height. */
+/** Layout ids for the children of a [JotSplitColumn] that give way when the height runs out. */
 internal enum class JotSplit {
     /** Takes what it needs first. The only one that may hold a lazy list, which has no intrinsic height. */
     First,
 
-    /** Gets everything [First] leaves, and is never squeezed below its minimum or half the room. */
+    /** Gets everything [First] leaves. */
     Rest,
 }
+
+/** What [JotSplit.First] is left with at the least: a header, one whole row and the Done line. */
+private val FIRST_MIN_HEIGHT = 116.dp
+
+/** What [JotSplit.Rest] is left with at the least: about one reminder. */
+private val REST_MIN_HEIGHT = 72.dp
 
 /**
  * A column as tall as its content, up to the height it is given. Two weighted children would each
  * be held to half even if the other needed less; here neither gives anything up until the room has
- * actually run out. Children without a [JotSplit] id keep their own height.
+ * actually run out. Children without a [JotSplit] id always keep their full height.
  */
 @Composable
 internal fun JotSplitColumn(
@@ -44,7 +50,11 @@ internal fun JotSplitColumn(
     spacing: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
-    Layout(content = content, modifier = modifier) { measurables, constraints ->
+    Layout(content = content, modifier = modifier, measurePolicy = remember(spacing) { SplitPolicy(spacing) })
+}
+
+private class SplitPolicy(private val spacing: Dp) : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val gap = spacing.roundToPx()
         var used = gap * (measurables.size - 1).coerceAtLeast(0)
@@ -67,13 +77,17 @@ internal fun JotSplitColumn(
             val reserved = if (rest < 0 || room == Constraints.Infinity) {
                 0
             } else {
-                measurables[rest].minIntrinsicHeight(constraints.maxWidth).coerceAtMost(room / 2)
+                val width = constraints.maxWidth
+                // First is owed half, or more if what it may not shrink needs more than that.
+                val spare = minOf(room / 2, room - measurables[first].minIntrinsicHeight(width))
+                val wanted = measurables[rest].maxIntrinsicHeight(width)
+                wanted.coerceAtMost(maxOf(spare, measurables[rest].minIntrinsicHeight(width))).coerceAtMost(room)
             }
             measure(first, if (room == Constraints.Infinity) room else room - reserved)
         }
         if (rest >= 0) measure(rest, room())
 
-        layout(constraints.maxWidth, constraints.constrainHeight(used)) {
+        return layout(constraints.maxWidth, constraints.constrainHeight(used)) {
             var y = 0
             placeables.forEach {
                 it!!.placeRelative(0, y)
@@ -81,6 +95,25 @@ internal fun JotSplitColumn(
             }
         }
     }
+
+    /** With everything that can give way at its smallest. Never asks a lazy list, which would throw. */
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+        height(measurables, width) { (if (it.splitId == JotSplit.First) FIRST_MIN_HEIGHT else REST_MIN_HEIGHT).roundToPx() }
+
+    /** With a timeline folded, which is as much as it may ask for before others have to shrink. */
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+        height(measurables, width) {
+            if (it.splitId == JotSplit.Rest) it.minIntrinsicHeight(width) else FIRST_MIN_HEIGHT.roundToPx()
+        }
+
+    private fun IntrinsicMeasureScope.height(
+        measurables: List<IntrinsicMeasurable>,
+        width: Int,
+        flexible: (IntrinsicMeasurable) -> Int,
+    ) = spacing.roundToPx() * (measurables.size - 1).coerceAtLeast(0) +
+        measurables.sumOf { if (it.splitId != null) flexible(it) else it.minIntrinsicHeight(width) }
+
+    private val IntrinsicMeasurable.splitId get() = (parentData as? LayoutIdParentData)?.layoutId as? JotSplit
 }
 
 private fun Constraints.constrainHeight(height: Int) = height.coerceIn(minHeight, maxHeight)
@@ -130,7 +163,7 @@ internal fun JotTimelineRail(
     )
 }
 
-/** Its minimum height is that of the folded rail, which is what [JotSplitColumn] reserves. */
+/** Its minimum height is that of the folded rail, which is what [JotSplitColumn] asks for. */
 private class RailPolicy(private val folded: MutableState<Boolean>) : MeasurePolicy {
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val rows = measurables[0]

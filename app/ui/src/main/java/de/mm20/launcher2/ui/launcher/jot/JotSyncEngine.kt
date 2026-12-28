@@ -112,7 +112,8 @@ internal fun mergeJotSyncState(
         val localA = archiveMap[id]
         val localT = tombMap[id]
         val local = localB ?: localA
-        val raw = if (id in legacyIds && local != null) record.withDetailsFrom(local) else record
+        val raw = (if (id in legacyIds && local != null) record.withDetailsFrom(local) else record)
+            .copy(sortAt = local?.sortAt)
         val localUpdated = maxOf(
             localB?.updatedAt ?: Long.MIN_VALUE,
             localA?.updatedAt ?: Long.MIN_VALUE,

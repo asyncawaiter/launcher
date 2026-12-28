@@ -47,7 +47,7 @@ internal data class JotBoardModel(
         if (timed.size < 5) timed else timed.filterIndexed { index, task -> index < 3 || task.pinned }
 
     /** Pinned jots without an active scheduled reminder; rendered at the top of the untimed list. */
-    val untimedPinned: List<JotTask> = pinned.filter { !it.hasActiveTrigger }
+    val untimedPinned: List<JotTask> = pinned.filter { !it.hasActiveTrigger }.sortedByDescending { it.sortKey }
 
     private val allArmed: List<JotTask> = (timed + upcoming)
         .filter { it.hasActiveTrigger }
@@ -88,12 +88,12 @@ internal data class JotBoardModel(
                 scheduled = scheduled,
                 morning = unscheduled
                     .filter { it.bucket == JotBucket.Morning }
-                    .sortedBy { it.createdAt },
+                    .sortedBy { it.sortKey },
                 today = unscheduled
                     .filter { it.bucket != JotBucket.Morning }
                     .sortedWith(
-                        compareBy<JotTask> { if (it.bucket == JotBucket.Now) 0 else 1 }
-                            .thenBy { it.createdAt }
+                        compareBy<JotTask> { if (it.sortAt != null || it.bucket == JotBucket.Now) 0 else 1 }
+                            .thenBy { it.sortKey }
                     ),
                 upcoming = upcoming,
                 completed = tasks
@@ -451,6 +451,22 @@ internal class JotBoardController(
             // Unpinning a reminder lets the Cover timeline fold it away again, so do not chase it.
             updated.pinned || !updated.hasActiveTrigger -> revealTaskId = task.id
         }
+    }
+
+    /** A row was picked up to be dragged. */
+    fun beginReorder() {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        expandedTaskId = null
+        swipedTaskId = null
+    }
+
+    fun reorderStep() = haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+
+    /** @param ids one untimed section from top to bottom. */
+    fun reorder(ids: List<String>) {
+        // The Pinned card has its newest jot on top, the lists below have it at the bottom.
+        val newestFirst = ids.firstOrNull()?.let { JotBoardRepository.getTask(context, it) }?.pinned == true
+        JotBoardRepository.reorder(context, if (newestFirst) ids.asReversed() else ids)
     }
 
     fun edit(task: JotTask, fromTimed: Boolean = task.hasActiveTrigger) {
