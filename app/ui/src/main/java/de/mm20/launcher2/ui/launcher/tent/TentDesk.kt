@@ -12,12 +12,16 @@ import androidx.core.content.getSystemService
 import de.mm20.launcher2.ktx.tryStartActivity
 import kotlin.math.abs
 
+internal const val T3_PACKAGE = "com.t3tools.t3code.preview"
+
 /**
- * Standing as a tent: hinge partly open, cover screen in use and on its side. [gy] is gravity along
- * the cover's long edge. The same rule as T3's `isTent`, which decides again once it is open.
+ * Standing as a tent: hinge partly open and the phone on its side. With the big screen in use, also
+ * the hinge on top ([gravity] x) and that screen facing down (z), which tells it from a laptop. The
+ * same rule as T3's `isTent`, which decides again once it is open.
  */
-internal fun isTent(angle: Float?, gy: Float?, smallestWidthDp: Int): Boolean =
-    angle != null && gy != null && smallestWidthDp < 600 && angle in 20f..130f && abs(gy) < 5f
+internal fun isTent(angle: Float?, gravity: FloatArray?, smallestWidthDp: Int): Boolean =
+    angle != null && gravity != null && angle in 20f..130f && abs(gravity[1]) < 5f &&
+        (smallestWidthDp < 600 || (gravity[0] < -4.5f && gravity[2] < -2f))
 
 /**
  * Opens T3's desk view when the phone is stood up as a tent on the home screen. Only the moment it
@@ -29,7 +33,7 @@ internal class TentDesk(private val activity: Activity) : SensorEventListener {
     private val gravity = sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY)
     private val handler = Handler(Looper.getMainLooper())
     private var angle: Float? = null
-    private var gy: Float? = null
+    private var down: FloatArray? = null
     private var pending: Boolean? = null
 
     fun start() {
@@ -43,7 +47,7 @@ internal class TentDesk(private val activity: Activity) : SensorEventListener {
         sensors?.unregisterListener(this)
         handler.removeCallbacksAndMessages(null)
         angle = null
-        gy = null
+        down = null
         pending = null
     }
 
@@ -55,14 +59,14 @@ internal class TentDesk(private val activity: Activity) : SensorEventListener {
                 sensors?.registerListener(this, gravity, SensorManager.SENSOR_DELAY_NORMAL)
             } else if (!couldBe) {
                 sensors?.unregisterListener(this, gravity)
-                gy = null
+                down = null
             }
             angle = event.values[0]
-            if (couldBe && gy == null) return
+            if (couldBe && down == null) return
         } else {
-            gy = event.values[1]
+            down = event.values.clone()
         }
-        val tent = isTent(angle, gy, activity.resources.configuration.smallestScreenWidthDp)
+        val tent = isTent(angle, down, activity.resources.configuration.smallestScreenWidthDp)
         if (tent == pending) return
         pending = tent
         handler.removeCallbacksAndMessages(null)
@@ -82,7 +86,6 @@ internal class TentDesk(private val activity: Activity) : SensorEventListener {
     }
 
     private companion object {
-        const val T3_PACKAGE = "com.t3tools.t3code.preview"
         const val SETTLE_MS = 700L
         const val FOLDING_MS = 5_000L
 

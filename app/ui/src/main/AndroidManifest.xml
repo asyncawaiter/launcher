@@ -61,6 +61,14 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".launcher.tent.EndCoverReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="de.mm20.launcher2.action.END_COVER" />
+            </intent-filter>
+        </receiver>
+
         <activity
             android:name=".assistant.AssistantActivity"
             android:excludeFromRecents="true"
