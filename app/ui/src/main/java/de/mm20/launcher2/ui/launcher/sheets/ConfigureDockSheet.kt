@@ -1,5 +1,6 @@
 package de.mm20.launcher2.ui.launcher.sheets
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -64,11 +65,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.mm20.launcher2.applications.AppRepository
+import de.mm20.launcher2.appshortcuts.AppShortcutRepository
 import de.mm20.launcher2.icons.IconService
 import de.mm20.launcher2.icons.LauncherIcon
 import de.mm20.launcher2.preferences.DockIconSwipeAction
 import de.mm20.launcher2.preferences.ui.UiSettings
 import de.mm20.launcher2.search.Application
+import de.mm20.launcher2.search.SavableSearchable
+import de.mm20.launcher2.services.favorites.FavoritesService
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.DismissableBottomSheet
 import de.mm20.launcher2.ui.component.ShapedLauncherIcon
@@ -79,6 +83,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
@@ -90,8 +95,14 @@ class ConfigureDockSheetVM : ViewModel(), KoinComponent {
     private val uiSettings: UiSettings by inject()
     private val appRepository: AppRepository by inject()
     private val iconService: IconService by inject()
+    private val appShortcutRepository: AppShortcutRepository by inject()
+    private val favoritesService: FavoritesService by inject()
 
     val dockKeys = uiSettings.dockApps
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
+
+    val dockShortcuts = uiSettings.dockApps
+        .flatMapLatest { appShortcutRepository.findByKeys(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
 
     val dockShowBackground = uiSettings.dockShowBackground
@@ -153,7 +164,11 @@ class ConfigureDockSheetVM : ViewModel(), KoinComponent {
         uiSettings.setDockApps(current)
     }
 
-    fun removeKey(key: String) {
+    fun removeKey(key: String, context: Context) {
+        dockShortcuts.value.find { it.key == key }?.let {
+            favoritesService.reset(it)
+            viewModelScope.launch { it.delete(context.applicationContext) }
+        }
         val current = dockKeys.value.filter { it != key }
         uiSettings.setDockApps(current)
     }
@@ -170,7 +185,7 @@ class ConfigureDockSheetVM : ViewModel(), KoinComponent {
         uiSettings.setDockSwipeUpAction(appKey, action)
     }
 
-    fun getIcon(app: Application, size: Int): Flow<LauncherIcon?> {
+    fun getIcon(app: SavableSearchable, size: Int): Flow<LauncherIcon?> {
         return iconService.getIcon(app, size)
     }
 }
@@ -213,8 +228,12 @@ fun ConfigureDockSheet(
         }
 
         val appsByKey = remember(allApps) { allApps.associateBy { it.key } }
-        val selectedApps = remember(dockKeys, appsByKey) {
-            dockKeys.mapNotNull { appsByKey[it] }
+        val dockShortcuts by viewModel.dockShortcuts.collectAsStateWithLifecycle()
+        val itemsByKey = remember(appsByKey, dockShortcuts) {
+            appsByKey + dockShortcuts.associateBy { it.key }
+        }
+        val selectedApps = remember(dockKeys, itemsByKey) {
+            dockKeys.mapNotNull { itemsByKey[it] }
         }
         val filteredApps = remember(allApps, query) {
             val q = query.trim()
@@ -406,7 +425,7 @@ fun ConfigureDockSheet(
                 if (focusedIndex != null) {
                     val key = dockKeys[focusedIndex]
                     val focusedApp = appsByKey[key]
-                    val label = focusedApp?.let { it.labelOverride ?: it.label }.orEmpty()
+                    val label = itemsByKey[key]?.let { it.labelOverride ?: it.label }.orEmpty()
                     val swipeActionDesc = remember(swipeActions[key], appsByKey) {
                         describeDockSwipeAction(context, swipeActions[key], appsByKey)
                     }
@@ -454,7 +473,7 @@ fun ConfigureDockSheet(
                                     )
                                 }
                                 FilledTonalIconButton(
-                                    onClick = { viewModel.removeKey(key) },
+                                    onClick = { viewModel.removeKey(key, context) },
                                     modifier = Modifier.size(36.dp),
                                 ) {
                                     Icon(

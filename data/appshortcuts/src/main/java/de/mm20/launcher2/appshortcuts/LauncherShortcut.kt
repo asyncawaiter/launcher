@@ -135,6 +135,13 @@ internal data class LauncherShortcut(
                     backgroundLayer = ColorLayer()
                 )
             }
+            if (icon.background == null && icon.foreground != null) {
+                // An app's own picture (adaptive bitmap). Only the background layer is cut to shape.
+                return StaticLauncherIcon(
+                    foregroundLayer = TransparentLayer,
+                    backgroundLayer = StaticIconLayer(icon = icon.foreground, scale = 1.5f),
+                )
+            }
             return StaticLauncherIcon(
                 foregroundLayer = icon.foreground?.let {
                     StaticIconLayer(

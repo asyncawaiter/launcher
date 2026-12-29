@@ -58,6 +58,11 @@ interface AppShortcutRepository : SearchableRepository<AppShortcut> {
         limit: Int = 5,
     ): Flow<ImmutableList<AppShortcut>>
 
+    /**
+     * The shortcuts with these [AppShortcut.key]s, from every profile.
+     */
+    fun findByKeys(keys: Collection<String>): Flow<ImmutableList<AppShortcut>>
+
     suspend fun getShortcutsConfigActivities(): List<AppShortcutConfigActivity>
 }
 
@@ -209,6 +214,19 @@ internal class AppShortcutRepositoryImpl(
             .toList()
             .toImmutableList()
     }.flowOn(Dispatchers.Default)
+
+    override fun findByKeys(keys: Collection<String>): Flow<ImmutableList<AppShortcut>> =
+        allShortcuts.map { shortcuts ->
+            shortcuts
+                // Building a LauncherShortcut looks up the app's name, so narrow the list down first
+                .filter { shortcut ->
+                    val key = "${LauncherShortcut.Domain}://${shortcut.info.`package`}/${shortcut.info.id}"
+                    keys.any { it.startsWith(key) }
+                }
+                .map { LauncherShortcut(context, it.info) }
+                .filter { it.key in keys }
+                .toImmutableList()
+        }.flowOn(Dispatchers.Default)
 
     override fun search(query: String, allowNetwork: Boolean): Flow<ImmutableList<AppShortcut>> {
         if (query.length < 2) {

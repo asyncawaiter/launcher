@@ -372,6 +372,12 @@ class UiSettings internal constructor(
         }
     }
 
+    fun addToDock(key: String) {
+        launcherDataStore.update {
+            it.copy(dockApps = (it.dockApps + key).distinct())
+        }
+    }
+
     val dockShowBackground
         get() = launcherDataStore.data.map {
             it.dockShowBackground

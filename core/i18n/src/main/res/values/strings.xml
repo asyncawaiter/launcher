@@ -1213,6 +1213,9 @@
     <string name="dock_rearrange_title">Rearrange dock</string>
     <string name="dock_rearrange_hint">Drag icons left or right to reorder</string>
     <string name="dock_edit_apps">Edit dock apps</string>
+    <string name="dock_remove_shortcut">Remove from home screen</string>
+    <string name="shortcut_added_to_home">Added to your home screen dock</string>
+    <string name="shortcut_add_failed">Couldn\'t add the shortcut</string>
     <string name="dock_swipe_up_title">Swipe-up gesture</string>
     <string name="dock_swipe_up_summary">Choose what happens when you swipe up on %1$s</string>
     <string name="dock_swipe_up_shortcuts_popup">App shortcuts popup (Default)</string>

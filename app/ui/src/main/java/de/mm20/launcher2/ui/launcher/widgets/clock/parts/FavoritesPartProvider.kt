@@ -92,7 +92,9 @@ import de.mm20.launcher2.badges.BadgeService
 import de.mm20.launcher2.icons.IconService
 import de.mm20.launcher2.preferences.DockIconSwipeAction
 import de.mm20.launcher2.preferences.ui.UiSettings
+import de.mm20.launcher2.search.AppShortcut
 import de.mm20.launcher2.search.Application
+import de.mm20.launcher2.search.SavableSearchable
 import de.mm20.launcher2.services.favorites.FavoritesService
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.LauncherCard
@@ -114,6 +116,7 @@ import de.mm20.launcher2.ui.theme.transparency.transparency
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -158,8 +161,11 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
         val allApps by remember { appRepository.findMany() }.collectAsState(emptyList())
 
         val appsByKey = remember(allApps) { allApps.associateBy { it.key } }
-        val dockApps = remember(dockKeys, appsByKey) {
-            dockKeys.mapNotNull { appsByKey[it] }
+        val dockShortcuts by remember(dockKeys) { appShortcutRepository.findByKeys(dockKeys) }
+            .collectAsState(emptyList())
+        val dockApps = remember(dockKeys, appsByKey, dockShortcuts) {
+            val shortcutsByKey = dockShortcuts.associateBy { it.key }
+            dockKeys.mapNotNull { appsByKey[it] ?: shortcutsByKey[it] }
         }
 
         // Interactive dock states
@@ -168,8 +174,8 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
         var draggingKey by remember { mutableStateOf<String?>(null) }
         var dragOffsetX by remember { mutableFloatStateOf(0f) }
 
-        var quickMenuApp by remember { mutableStateOf<Application?>(null) }
-        var fullDetailsPopup by remember { mutableStateOf<Pair<Application, IntRect>?>(null) }
+        var quickMenuApp by remember { mutableStateOf<SavableSearchable?>(null) }
+        var fullDetailsPopup by remember { mutableStateOf<Pair<SavableSearchable, IntRect>?>(null) }
         var gestureConfigApp by remember { mutableStateOf<Application?>(null) }
 
         LaunchedEffect(dockApps.isEmpty()) {
@@ -198,7 +204,7 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
             return true
         }
 
-        fun launchApplication(app: Application, bounds: IntRect?) {
+        fun launchApplication(app: SavableSearchable, bounds: IntRect?) {
             val view = (context as? AppCompatActivity)?.window?.decorView
             val options = if (bounds != null && view != null) {
                 ActivityOptionsCompat.makeScaleUpAnimation(
@@ -216,7 +222,11 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
             }
         }
 
-        fun executeSwipeUpAction(app: Application, bounds: IntRect?) {
+        fun executeSwipeUpAction(app: SavableSearchable, bounds: IntRect?) {
+            if (app !is Application) {
+                quickMenuApp = app
+                return
+            }
             val action = swipeActions[app.key] ?: DockIconSwipeAction.ShortcutsPopup
             when (action) {
                 is DockIconSwipeAction.ShortcutsPopup -> {
@@ -485,7 +495,10 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                 } else {
                     maxFitPerRow.coerceAtMost(gridSettings.columnCount.coerceAtLeast(1))
                 }
-                val visibleApps = dockApps.take(perRow * dockRows)
+                // A full dock grows for shortcuts: hiding one looks like adding it did not work
+                val visibleApps = dockApps.take(
+                    maxOf(perRow * dockRows, dockApps.indexOfLast { it is AppShortcut } + 1)
+                )
                 val rows = remember(visibleApps, perRow) {
                     if (visibleApps.size <= perRow) {
                         listOf(visibleApps)
@@ -609,7 +622,13 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                 onDismiss = { quickMenuApp = null },
                 onConfigureSwipeUp = {
                     quickMenuApp = null
-                    gestureConfigApp = app
+                    gestureConfigApp = app as? Application
+                },
+                onRemoveShortcut = {
+                    quickMenuApp = null
+                    uiSettings.setDockApps(dockKeys - app.key)
+                    favoritesService.reset(app)
+                    scope.launch { (app as? AppShortcut)?.delete(context.applicationContext) }
                 },
                 onRearrangeDock = {
                     quickMenuApp = null
@@ -654,7 +673,7 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DockAppIcon(
-    app: Application,
+    app: SavableSearchable,
     slotSize: Dp,
     iconSize: Dp,
     swipeAction: DockIconSwipeAction,
@@ -696,8 +715,9 @@ private fun DockAppIcon(
     val latestOnDragEnd by rememberUpdatedState(onDragEnd)
 
     HandleEnterHomeTransition {
-        val cn = app.componentName
+        val cn = (app as? Application)?.componentName
         if (
+            cn != null &&
             it.componentName == cn &&
             bounds.right > 0f && bounds.left < windowSize.width &&
             bounds.bottom > 0f && bounds.top < windowSize.height
@@ -848,7 +868,7 @@ private fun DockAppIcon(
 
 @Composable
 private fun DockIconQuickPopup(
-    app: Application,
+    app: SavableSearchable,
     currentSwipeAction: DockIconSwipeAction?,
     appsByKey: Map<String, Application>,
     appShortcutRepository: AppShortcutRepository,
@@ -856,12 +876,14 @@ private fun DockIconQuickPopup(
     favoritesService: FavoritesService,
     onDismiss: () -> Unit,
     onConfigureSwipeUp: () -> Unit,
+    onRemoveShortcut: () -> Unit,
     onRearrangeDock: () -> Unit,
     onEditDockApps: () -> Unit,
     onOpenFullDetails: () -> Unit,
 ) {
     val context = LocalContext.current
     val shortcuts by remember(app.key) {
+        if (app !is Application) return@remember flowOf(emptyList<AppShortcut>())
         appShortcutRepository.findMany(
             componentName = app.componentName,
             user = app.user,
@@ -930,14 +952,16 @@ private fun DockIconQuickPopup(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        IconButton(onClick = {
-                            onDismiss()
-                            app.openAppDetails(context)
-                        }) {
-                            Icon(
-                                painter = painterResource(R.drawable.info_24px),
-                                contentDescription = stringResource(R.string.menu_app_info),
-                            )
+                        if (app is Application) {
+                            IconButton(onClick = {
+                                onDismiss()
+                                app.openAppDetails(context)
+                            }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.info_24px),
+                                    contentDescription = stringResource(R.string.menu_app_info),
+                                )
+                            }
                         }
                     }
 
@@ -983,12 +1007,20 @@ private fun DockIconQuickPopup(
                     )
 
                     // Dock actions
-                    DockQuickMenuRow(
-                        icon = R.drawable.swipe_up_alt_24px,
-                        title = stringResource(R.string.dock_swipe_up_title),
-                        subtitle = swipeSummary,
-                        onClick = onConfigureSwipeUp,
-                    )
+                    if (app is Application) {
+                        DockQuickMenuRow(
+                            icon = R.drawable.swipe_up_alt_24px,
+                            title = stringResource(R.string.dock_swipe_up_title),
+                            subtitle = swipeSummary,
+                            onClick = onConfigureSwipeUp,
+                        )
+                    } else {
+                        DockQuickMenuRow(
+                            icon = R.drawable.delete_24px,
+                            title = stringResource(R.string.dock_remove_shortcut),
+                            onClick = onRemoveShortcut,
+                        )
+                    }
                     DockQuickMenuRow(
                         icon = R.drawable.drag_indicator_24px,
                         title = stringResource(R.string.dock_rearrange_title),
