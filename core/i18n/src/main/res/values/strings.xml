@@ -1210,8 +1210,6 @@
     <string name="dock_selected_count">%1$d app(s) in dock</string>
     <string name="dock_move_left">Move left</string>
     <string name="dock_move_right">Move right</string>
-    <string name="dock_rearrange_title">Rearrange dock</string>
-    <string name="dock_rearrange_hint">Drag icons left or right to reorder</string>
     <string name="dock_edit_apps">Edit dock apps</string>
     <string name="dock_remove_shortcut">Remove from home screen</string>
     <string name="shortcut_added_to_home">Added to your home screen dock</string>

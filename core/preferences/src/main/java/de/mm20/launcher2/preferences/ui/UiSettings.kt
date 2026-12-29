@@ -352,7 +352,7 @@ class UiSettings internal constructor(
 
     val dockRows
         get() = launcherDataStore.data.map {
-            it.homeScreenDockRows
+            it.homeScreenDockRows.coerceIn(1, 2)
         }.distinctUntilChanged()
 
     fun setDockRows(rows: Int) {

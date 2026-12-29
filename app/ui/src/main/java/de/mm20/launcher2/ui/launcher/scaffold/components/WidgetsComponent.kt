@@ -493,6 +493,56 @@ internal class WidgetsComponent(
 }
 
 @Composable
+internal fun PageDots(
+    pageCount: Int,
+    currentPage: Int,
+    onPageSelected: (Int) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        for (index in 0 until pageCount) {
+            val isSelected = index == currentPage
+            val dotWidth by animateDpAsState(
+                targetValue = if (isSelected) 20.dp else 8.dp,
+                label = "widgetPageDotWidth",
+            )
+            val dotColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                },
+                label = "widgetPageDotColor",
+            )
+            val pageDescription = stringResource(R.string.widget_page_label, index + 1)
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { onPageSelected(index) },
+                    )
+                    .semantics { contentDescription = pageDescription }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(dotWidth)
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun WidgetPageIndicator(
     pageCount: Int,
     currentPage: Int,
@@ -513,43 +563,7 @@ private fun WidgetPageIndicator(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            for (index in 0 until pageCount) {
-                val isSelected = index == currentPage
-                val dotWidth by animateDpAsState(
-                    targetValue = if (isSelected) 20.dp else 8.dp,
-                    label = "widgetPageDotWidth",
-                )
-                val dotColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                    },
-                    label = "widgetPageDotColor",
-                )
-                val pageDescription = stringResource(R.string.widget_page_label, index + 1)
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onPageSelected(index) },
-                        )
-                        .semantics { contentDescription = pageDescription }
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(dotWidth)
-                            .height(8.dp)
-                            .clip(CircleShape)
-                            .background(dotColor)
-                    )
-                }
-            }
+            PageDots(pageCount, currentPage, onPageSelected)
             if (showAddButton) {
                 Box(
                     modifier = Modifier

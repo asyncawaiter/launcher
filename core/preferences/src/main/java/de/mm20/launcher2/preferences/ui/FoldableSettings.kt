@@ -34,7 +34,7 @@ class FoldableSettings internal constructor(
             unfoldedGridIconSize = it.unfoldedGridIconSize,
             unfoldedGridLabels = it.unfoldedGridLabels,
             unfoldedHomeScreenDock = it.unfoldedHomeScreenDock,
-            unfoldedHomeScreenDockRows = it.unfoldedHomeScreenDockRows,
+            unfoldedHomeScreenDockRows = it.unfoldedHomeScreenDockRows.coerceIn(1, 2),
             unfoldedHomeScreenWidgets = it.unfoldedHomeScreenWidgets,
             unfoldedSplitHomeLayout = it.unfoldedSplitHomeLayout,
             unfoldedWidgetColumns = it.unfoldedWidgetColumns,
@@ -71,7 +71,7 @@ class FoldableSettings internal constructor(
     }
 
     fun setUnfoldedHomeScreenDockRows(rows: Int) {
-        dataStore.update { it.copy(unfoldedHomeScreenDockRows = rows.coerceIn(1, 6)) }
+        dataStore.update { it.copy(unfoldedHomeScreenDockRows = rows.coerceIn(1, 2)) }
     }
 
     fun setUnfoldedHomeScreenWidgets(enabled: Boolean) {

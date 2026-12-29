@@ -127,7 +127,7 @@ fun FoldableSettingsScreen() {
                                 title = stringResource(R.string.preference_foldable_dock_rows),
                                 value = settings.unfoldedHomeScreenDockRows,
                                 min = 1,
-                                max = 6,
+                                max = 2,
                                 onValueChanged = { viewModel.setUnfoldedHomeScreenDockRows(it) },
                             )
                         }
