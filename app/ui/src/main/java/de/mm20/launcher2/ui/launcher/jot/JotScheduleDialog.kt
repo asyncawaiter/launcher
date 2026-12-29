@@ -847,11 +847,12 @@ private fun JotRepeatChoices(rule: JotRepeat?, start: LocalDate, onPick: (JotRep
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun JotClockDialog(
+internal fun JotClockDialog(
     initial: LocalTime,
     twentyFourHours: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (LocalTime) -> Unit,
+    confirmLabel: (LocalTime) -> String = { "Set time" },
 ) {
     val state = rememberTimePickerState(
         initialHour = initial.hour,
@@ -875,7 +876,7 @@ private fun JotClockDialog(
                 onClick = { onConfirm(LocalTime.of(state.hour, state.minute)) },
                 modifier = Modifier.height(36.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-            ) { Text("Set time", fontSize = 13.sp) }
+            ) { Text(confirmLabel(LocalTime.of(state.hour, state.minute)), fontSize = 13.sp) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.height(36.dp)) {

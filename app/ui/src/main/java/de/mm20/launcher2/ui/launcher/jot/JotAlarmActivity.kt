@@ -35,7 +35,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import de.mm20.launcher2.ui.R
 import kotlinx.coroutines.delay
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -121,14 +125,14 @@ class JotAlarmActivity : ComponentActivity() {
                     }
                     finishAndRemoveTask()
                 },
-                onSnoozeMorning = {
+                onSnoozeUntil = { millis ->
                     val id = taskIdState.value
                     JotAlarmRingManager.stop()
                     if (id.isNotBlank() && id != JotAlarmScheduler.PREVIEW_TASK_ID) {
                         JotBoardRepository.snoozeTask(
                             this,
                             id,
-                            targetTimeMillis = JotTimeParser.nextMorningMillis(),
+                            targetTimeMillis = millis,
                             promoteToAlarm = true,
                         )
                     }
@@ -198,7 +202,7 @@ private fun JotAlarmScreen(
     sourceZoneId: String?,
     onMarkDone: () -> Unit,
     onSnoozeMinutes: (Int) -> Unit,
-    onSnoozeMorning: () -> Unit,
+    onSnoozeUntil: (Long) -> Unit,
     onDismissKeep: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -210,6 +214,7 @@ private fun JotAlarmScreen(
         }
     }
     val twentyFourHours = remember(context) { DateFormat.is24HourFormat(context) }
+    var pickingTime by remember { mutableStateOf(false) }
     val clockLabel = remember(nowMillis / 60_000L, twentyFourHours) {
         val pattern = if (twentyFourHours) "HH:mm" else "h:mm"
         Instant.ofEpochMilli(nowMillis)
@@ -223,6 +228,24 @@ private fun JotAlarmScreen(
             sourceZoneId = sourceZoneId,
             twentyFourHours = twentyFourHours,
         )
+    }
+
+    if (pickingTime) {
+        MaterialTheme(colorScheme = AlarmDialogColors) {
+            JotClockDialog(
+                initial = remember { LocalTime.now().plusHours(1).withMinute(0) },
+                twentyFourHours = twentyFourHours,
+                onDismiss = { pickingTime = false },
+                onConfirm = { onSnoozeUntil(JotTimeParser.nextTimeMillis(it)) },
+                confirmLabel = { time ->
+                    val at = JotTimeParser.nextTimeMillis(time, nowMillis)
+                    val tomorrow = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate() != LocalDate.now()
+                    val pattern = if (twentyFourHours) "HH:mm" else "h:mm a"
+                    val label = time.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+                    if (tomorrow) "Snooze to tomorrow $label" else "Snooze to $label"
+                },
+            )
+        }
     }
 
     // Read in the draw phase only, so the pulse never recomposes the screen.
@@ -365,8 +388,22 @@ private fun JotAlarmScreen(
                 AlarmSnoozeButton("10 min", onClick = { onSnoozeMinutes(10) }, Modifier.weight(1f))
                 AlarmSnoozeButton("30 min", onClick = { onSnoozeMinutes(30) }, Modifier.weight(1f))
                 AlarmSnoozeButton("1 hour", onClick = { onSnoozeMinutes(60) }, Modifier.weight(1f))
-                AlarmSnoozeButton("8 AM", onClick = onSnoozeMorning, Modifier.weight(1f))
+                AlarmSnoozeButton("8 AM", onClick = { onSnoozeUntil(JotTimeParser.nextMorningMillis()) }, Modifier.weight(1f))
             }
+
+            Spacer(Modifier.height(8.dp))
+
+            AlarmSnoozeButton(
+                label = "Custom time",
+                onClick = {
+                    // Nobody can pick a time with the alarm blaring, same as the volume keys
+                    JotAlarmRingManager.stop()
+                    pickingTime = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -418,6 +455,20 @@ private fun JotAlarmScreen(
         }
     }
 }
+
+/** The alarm is always black and white, whatever the launcher's theme is. */
+private val AlarmDialogColors = darkColorScheme(
+    primary = Color.White,
+    onPrimary = Color.Black,
+    primaryContainer = Color.White,
+    onPrimaryContainer = Color.Black,
+    tertiaryContainer = Color.White,
+    onTertiaryContainer = Color.Black,
+    surfaceContainerHigh = JotColors.SheetSurface,
+    surfaceContainerHighest = Color(0xFF2A2F3B),
+    onSurface = Color.White,
+    onSurfaceVariant = Color.White.copy(alpha = 0.80f),
+)
 
 /** No inner padding, so four of these never squeeze their labels on a narrow cover screen. */
 @Composable

@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -14,6 +15,15 @@ class JotTimeParserTest {
     private val zone = ZoneId.of("Asia/Kolkata")
     // 2026-12-17 14:00 IST
     private val baseMillis = ZonedDateTime.of(2026, 12, 17, 14, 0, 0, 0, zone).toInstant().toEpochMilli()
+
+    @Test
+    fun nextTimeIsTodayUntilItHasPassed() {
+        fun at(day: Int, hour: Int, minute: Int) =
+            ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals(at(17, 14, 1), JotTimeParser.nextTimeMillis(LocalTime.of(14, 1), baseMillis, zone))
+        assertEquals(at(18, 14, 0), JotTimeParser.nextTimeMillis(LocalTime.of(14, 0), baseMillis, zone))
+        assertEquals(at(18, 8, 30), JotTimeParser.nextTimeMillis(LocalTime.of(8, 30), baseMillis, zone))
+    }
 
     @Test
     fun parsesRelativeDuration() {

@@ -351,6 +351,17 @@ object JotTimeParser {
         return target.toInstant().toEpochMilli()
     }
 
+    /** The next time the clock shows [time]: later today, or tomorrow once it has passed. */
+    fun nextTimeMillis(
+        time: LocalTime,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val target = today.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        return if (target > nowMillis) target else today.plusDays(1).atTime(time).atZone(zone).toInstant().toEpochMilli()
+    }
+
     fun tonightMillis(nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Long {
         val nowZdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
         val tonight = nowZdt.toLocalDate().atTime(21, 0).atZone(zone)
