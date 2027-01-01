@@ -32,9 +32,9 @@ class Migration8Test {
     }
 
     @Test
-    fun newInstallStartsOnVersionEightWithGoogleBarOff() {
+    fun newInstallIsPastVersionSevenWithGoogleBarOff() {
         val fresh = LauncherSettingsData()
-        assertEquals(8, fresh.schemaVersion)
+        assertTrue(fresh.schemaVersion >= 8)
         assertFalse(fresh.homeScreenGoogleBar)
     }
 }

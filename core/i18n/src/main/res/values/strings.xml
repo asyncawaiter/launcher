@@ -1211,6 +1211,8 @@
     <string name="dock_move_left">Move left</string>
     <string name="dock_move_right">Move right</string>
     <string name="dock_edit_apps">Edit dock apps</string>
+    <string name="dock_toggle_usb_debugging">USB debugging</string>
+    <string name="dock_toggle_wireless_debugging">Wireless debugging</string>
     <string name="dock_remove_shortcut">Remove from home screen</string>
     <string name="shortcut_added_to_home">Added to your home screen dock</string>
     <string name="shortcut_add_failed">Couldn\'t add the shortcut</string>

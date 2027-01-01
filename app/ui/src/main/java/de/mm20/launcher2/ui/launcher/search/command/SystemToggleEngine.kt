@@ -34,6 +34,7 @@ enum class SystemToggle(val adbOnly: Boolean = false) {
     AlwaysOnDisplay(adbOnly = true),
     HighRefreshRate(adbOnly = true),
     WirelessDebugging(adbOnly = true),
+    UsbDebugging(adbOnly = true),
 }
 
 sealed interface ToggleStatus {
@@ -242,6 +243,7 @@ object SystemToggleEngine {
             }
 
             SystemToggle.WirelessDebugging -> Settings.Global.getInt(resolver, AdbWifiEnabled, 0) == 1
+            SystemToggle.UsbDebugging -> Settings.Global.getInt(resolver, Settings.Global.ADB_ENABLED, 0) == 1
             else -> null
         }
     }
@@ -281,6 +283,9 @@ object SystemToggleEngine {
 
             SystemToggle.WirelessDebugging ->
                 Settings.Global.putInt(resolver, AdbWifiEnabled, if (on) 1 else 0)
+
+            SystemToggle.UsbDebugging ->
+                Settings.Global.putInt(resolver, Settings.Global.ADB_ENABLED, if (on) 1 else 0)
 
             else -> Unit
         }

@@ -233,9 +233,10 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
         val appsByKey = remember(allApps) { allApps.associateBy { it.key } }
         val dockShortcuts by remember(dockKeys) { appShortcutRepository.findByKeys(dockKeys) }
             .collectAsState(emptyList())
+        val dockToggles = remember { DockToggle.all(context).associateBy { it.key } }
         val dockApps = remember(dockKeys, appsByKey, dockShortcuts) {
             val shortcutsByKey = dockShortcuts.associateBy { it.key }
-            dockKeys.mapNotNull { appsByKey[it] ?: shortcutsByKey[it] }
+            dockKeys.mapNotNull { appsByKey[it] ?: shortcutsByKey[it] ?: dockToggles[it] }
         }
 
         // Hold an icon to pick it up; moving drags it, lifting without moving opens its menu
@@ -670,13 +671,14 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
             shownApps.find { it.key == dragKey }?.let { app ->
                 val iconPx = iconSize.dp.toPixels().toInt()
                 val icon by remember(app, iconPx) { iconService.getIcon(app, iconPx) }.collectAsState(null)
-                ShapedLauncherIcon(
+                DockItemIcon(
+                    item = app,
                     modifier = Modifier
                         .align(AbsoluteAlignment.TopLeft)
                         .absoluteOffset { (dragCenter.value - Offset(iconPx / 2f, iconPx / 2f)).round() }
                         .scale(1.14f),
                     size = iconSize.dp,
-                    icon = { icon },
+                    icon = icon,
                 )
             }
         }
@@ -698,8 +700,10 @@ class FavoritesPartProvider : PartProvider, KoinComponent {
                 onRemoveShortcut = {
                     quickMenuApp = null
                     uiSettings.setDockApps(dockKeys - app.key)
-                    favoritesService.reset(app)
-                    scope.launch { (app as? AppShortcut)?.delete(context.applicationContext) }
+                    if (app is AppShortcut) {
+                        favoritesService.reset(app)
+                        scope.launch { app.delete(context.applicationContext) }
+                    }
                 },
                 onEditDockApps = {
                     quickMenuApp = null
@@ -889,7 +893,8 @@ private fun DockAppIcon(
             },
         contentAlignment = Alignment.Center,
     ) {
-        ShapedLauncherIcon(
+        DockItemIcon(
+            item = app,
             modifier = Modifier
                 .padding(4.dp)
                 .onGloballyPositioned {
@@ -897,7 +902,7 @@ private fun DockAppIcon(
                 },
             size = iconSize,
             badge = { badge },
-            icon = { icon },
+            icon = icon,
         )
     }
 }
@@ -975,9 +980,10 @@ private fun DockIconQuickPopup(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ShapedLauncherIcon(
+                        DockItemIcon(
+                            item = app,
                             size = 36.dp,
-                            icon = { appIcon },
+                            icon = appIcon,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
@@ -1061,11 +1067,13 @@ private fun DockIconQuickPopup(
                         title = stringResource(R.string.dock_edit_apps),
                         onClick = onEditDockApps,
                     )
-                    DockQuickMenuRow(
-                        icon = R.drawable.tune_24px,
-                        title = stringResource(R.string.dock_quick_menu_details),
-                        onClick = onOpenFullDetails,
-                    )
+                    if (app !is DockToggle) {
+                        DockQuickMenuRow(
+                            icon = R.drawable.tune_24px,
+                            title = stringResource(R.string.dock_quick_menu_details),
+                            onClick = onOpenFullDetails,
+                        )
+                    }
                 }
             }
         }

@@ -75,9 +75,10 @@ import de.mm20.launcher2.search.SavableSearchable
 import de.mm20.launcher2.services.favorites.FavoritesService
 import de.mm20.launcher2.ui.R
 import de.mm20.launcher2.ui.component.DismissableBottomSheet
-import de.mm20.launcher2.ui.component.ShapedLauncherIcon
 import de.mm20.launcher2.ui.component.preferences.SwitchPreference
 import de.mm20.launcher2.ui.ktx.toPixels
+import de.mm20.launcher2.ui.launcher.widgets.clock.parts.DockItemIcon
+import de.mm20.launcher2.ui.launcher.widgets.clock.parts.DockToggle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -229,24 +230,26 @@ fun ConfigureDockSheet(
 
         val appsByKey = remember(allApps) { allApps.associateBy { it.key } }
         val dockShortcuts by viewModel.dockShortcuts.collectAsStateWithLifecycle()
+        val dockToggles = remember { DockToggle.all(context) }
         val itemsByKey = remember(appsByKey, dockShortcuts) {
-            appsByKey + dockShortcuts.associateBy { it.key }
+            appsByKey + dockShortcuts.associateBy { it.key } + dockToggles.associateBy { it.key }
         }
         val selectedApps = remember(dockKeys, itemsByKey) {
             dockKeys.mapNotNull { itemsByKey[it] }
         }
         val filteredApps = remember(allApps, query) {
             val q = query.trim()
+            val items: List<SavableSearchable> = dockToggles + allApps
             if (q.isEmpty()) {
-                allApps
+                items
             } else {
-                allApps
+                items
                     .filter { app ->
                         val name = app.labelOverride ?: app.label
                         name.contains(q, ignoreCase = true) || app.label.contains(q, ignoreCase = true)
                     }
                     .sortedWith(
-                        compareByDescending<Application> {
+                        compareByDescending<SavableSearchable> {
                             (it.labelOverride ?: it.label).startsWith(q, ignoreCase = true)
                         }.thenBy { (it.labelOverride ?: it.label).lowercase() }
                     )
@@ -407,9 +410,10 @@ fun ConfigureDockSheet(
                                         }
                                 ) {
                                     Box(modifier = Modifier.padding(6.dp)) {
-                                        ShapedLauncherIcon(
+                                        DockItemIcon(
+                                            item = app,
                                             size = 44.dp,
-                                            icon = { icon },
+                                            icon = icon,
                                         )
                                     }
                                 }
@@ -604,9 +608,10 @@ fun ConfigureDockSheet(
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ShapedLauncherIcon(
+                            DockItemIcon(
+                                item = app,
                                 size = 36.dp,
-                                icon = { icon },
+                                icon = icon,
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
