@@ -10,6 +10,7 @@ import de.mm20.launcher2.preferences.migrations.Migration6
 import de.mm20.launcher2.preferences.migrations.Migration7
 import de.mm20.launcher2.preferences.migrations.Migration8
 import de.mm20.launcher2.preferences.migrations.Migration10
+import de.mm20.launcher2.preferences.migrations.Migration11
 import de.mm20.launcher2.preferences.migrations.Migration9
 import de.mm20.launcher2.settings.BaseSettings
 
@@ -29,6 +30,7 @@ internal class LauncherDataStore(
         Migration8(),
         Migration9(context),
         Migration10(),
+        Migration11(),
     ),
     corruptionHandler = ReplaceFileCorruptionHandler { LauncherSettingsData() }
 ) {

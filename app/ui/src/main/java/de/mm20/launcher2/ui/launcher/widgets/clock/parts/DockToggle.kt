@@ -78,7 +78,7 @@ internal data class DockToggle(
     override fun getSerializer() = NullSerializer()
 
     companion object {
-        /** The keys are stored in the dock order, and in Migration10. */
+        /** The keys are stored in the dock order, and in Migration10 and 11. */
         fun all(context: Context) = listOf(
             DockToggle(
                 SystemToggle.WirelessDebugging, "toggle://wireless_debugging",
