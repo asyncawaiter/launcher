@@ -34,7 +34,7 @@ enum class SystemToggle(val adbOnly: Boolean = false) {
     AlwaysOnDisplay(adbOnly = true),
     HighRefreshRate(adbOnly = true),
     WirelessDebugging(adbOnly = true),
-    UsbDebugging(adbOnly = true),
+    BankingMode(adbOnly = true),
 }
 
 sealed interface ToggleStatus {
@@ -243,7 +243,7 @@ object SystemToggleEngine {
             }
 
             SystemToggle.WirelessDebugging -> Settings.Global.getInt(resolver, AdbWifiEnabled, 0) == 1
-            SystemToggle.UsbDebugging -> Settings.Global.getInt(resolver, Settings.Global.ADB_ENABLED, 0) == 1
+            SystemToggle.BankingMode -> BankingMode.of(context).isOn
             else -> null
         }
     }
@@ -281,11 +281,13 @@ object SystemToggleEngine {
                 }
             }
 
-            SystemToggle.WirelessDebugging ->
+            SystemToggle.WirelessDebugging -> {
+                // On its own it would leave USB debugging off, so it ends banking mode first
+                if (on) BankingMode.of(context).run { if (isOn) set(false) }
                 Settings.Global.putInt(resolver, AdbWifiEnabled, if (on) 1 else 0)
+            }
 
-            SystemToggle.UsbDebugging ->
-                Settings.Global.putInt(resolver, Settings.Global.ADB_ENABLED, if (on) 1 else 0)
+            SystemToggle.BankingMode -> BankingMode.of(context).set(on)
 
             else -> Unit
         }

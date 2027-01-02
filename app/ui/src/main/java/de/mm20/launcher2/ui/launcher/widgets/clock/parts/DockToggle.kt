@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,15 +79,15 @@ internal data class DockToggle(
     override fun getSerializer() = NullSerializer()
 
     companion object {
-        /** The keys are stored in the dock order, and in Migration10 and 11. */
+        /** The keys are stored in the dock order, and in Migration10 to 12. */
         fun all(context: Context) = listOf(
             DockToggle(
                 SystemToggle.WirelessDebugging, "toggle://wireless_debugging",
                 context.getString(R.string.dock_toggle_wireless_debugging), R.drawable.wifi_24px,
             ),
             DockToggle(
-                SystemToggle.UsbDebugging, "toggle://usb_debugging",
-                context.getString(R.string.dock_toggle_usb_debugging), R.drawable.usb_24px,
+                SystemToggle.BankingMode, "toggle://banking_mode",
+                context.getString(R.string.dock_toggle_banking_mode), R.drawable.account_balance_24px,
             ),
         )
     }
@@ -142,9 +143,10 @@ private fun DockToggleIcon(item: DockToggle, size: Dp, modifier: Modifier) {
                     }
                 },
         )
-        // Both icons mean something else on their own, such as plain Wi-Fi
+        // The icons mean something else on their own, such as plain Wi-Fi
+        val caption = if (item.toggle == SystemToggle.BankingMode) stringResource(R.string.dock_toggle_banking_mode_short) else "ADB"
         val fontSize = with(LocalDensity.current) { (size * 0.2f).toSp() }
-        Text(text = "ADB", color = ink, fontSize = fontSize, lineHeight = fontSize, fontWeight = FontWeight.Bold)
+        Text(text = caption, color = ink, fontSize = fontSize, lineHeight = fontSize, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -154,7 +156,9 @@ private fun isOn(toggle: SystemToggle): Boolean {
     val context = LocalContext.current
     fun read() = (SystemToggleEngine.status(context, toggle) as? ToggleStatus.Ready)?.on == true
     var on by remember(toggle) { mutableStateOf(read()) }
-    DisposableEffect(toggle) {
+    // Banking mode can change without any system setting changing
+    val revision by SystemToggleEngine.revision.collectAsState()
+    DisposableEffect(toggle, revision) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 on = read()
